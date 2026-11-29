@@ -1,0 +1,64 @@
+"""Test configuration.
+
+* Adds backend/ to sys.path.
+* The legacy test scripts (test_*.py at this level) call sys.exit() at import time, so they are
+  not collected directly; tests/security/test_legacy_scripts.py runs each of them as a subprocess.
+* If psycopg is not installed (offline CI sandbox), a minimal stub is registered ONLY so that
+  pure functions in auth.py / database.py can be imported. No test talks to a database and no
+  test bypasses authentication: the access-control decisions are tested in access.py /
+  credentials.py, which have no database dependency.
+* Every test's description, expected result and outcome is written to the JSON report named in
+  $AI_SHIELD_TEST_REPORT (used to build SECURITY_TEST_RESULTS).
+"""
+import json
+import os
+import sys
+import types
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, BACKEND)
+
+collect_ignore = ["test_categories.py", "test_intelligence.py", "test_pdf.py", "test_policy.py", "test_scanner.py"]
+
+try:
+    import psycopg  # noqa: F401
+except ImportError:
+    psycopg = types.ModuleType("psycopg")
+    psycopg.connect = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no database in unit tests"))
+    psycopg.OperationalError = type("OperationalError", (Exception,), {})
+    psycopg.Error = type("Error", (Exception,), {})
+    psycopg.errors = types.SimpleNamespace(
+        UniqueViolation=type("UniqueViolation", (psycopg.Error,), {}),
+        UndefinedTable=type("UndefinedTable", (psycopg.Error,), {}),
+        UndefinedColumn=type("UndefinedColumn", (psycopg.Error,), {}))
+    rows = types.ModuleType("psycopg.rows")
+    rows.dict_row = object()
+    tjson = types.ModuleType("psycopg.types.json")
+    tjson.Jsonb = lambda v: v
+    ptypes = types.ModuleType("psycopg.types")
+    sys.modules.update({"psycopg": psycopg, "psycopg.rows": rows, "psycopg.types": ptypes, "psycopg.types.json": tjson})
+
+_RESULTS = []
+
+
+def pytest_runtest_makereport(item, call):
+    if call.when != "call" and not (call.when == "setup" and call.excinfo is not None):
+        return
+    doc = (item.function.__doc__ or "").strip().splitlines()
+    what = doc[0] if doc else item.name
+    expected = next((l.split(":", 1)[1].strip() for l in doc if l.strip().lower().startswith("expected:")), "")
+    case = getattr(item, "callspec", None)
+    if case is not None:
+        for v in case.params.values():
+            if isinstance(v, dict) and "desc" in v:
+                what = f"{what} — {v['desc']}"
+                expected = v.get("expect", expected) if isinstance(v.get("expect"), str) else expected
+    outcome = "passed" if call.excinfo is None else ("skipped" if call.excinfo.typename == "Skipped" else "failed")
+    _RESULTS.append({"id": item.nodeid, "what": what, "expected": expected, "outcome": outcome})
+
+
+def pytest_sessionfinish(session, exitstatus):
+    path = os.getenv("AI_SHIELD_TEST_REPORT")
+    if path:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(_RESULTS, fh, ensure_ascii=False, indent=1)

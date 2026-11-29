@@ -32,11 +32,11 @@ logger = logging.getLogger("nexguard.auth")
 
 SESSION_COOKIE = "ng_session"
 SESSION_HOURS = 8
-REMEMBER_DAYS = 30
+REMEMBER_DAYS = 14
 RESET_MINUTES = 30
 INVITE_HOURS = 72
 OAUTH_STATE_MINUTES = 10
-PASSWORD_MIN = 10
+PASSWORD_MIN = 12
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,63}$")
 
 
@@ -72,7 +72,15 @@ def password_problem(password: str) -> str | None:
         return "Ο κωδικός είναι πολύ μεγάλος."
     if password.lower() == password or password.upper() == password or not re.search(r"\d", password):
         return "Ο κωδικός πρέπει να έχει κεφαλαία, πεζά και τουλάχιστον έναν αριθμό."
+    if password.lower() in COMMON_PASSWORDS or len(set(password)) < 5:
+        return "Ο κωδικός είναι πολύ συνηθισμένος ή προβλέψιμος."
     return None
+
+
+COMMON_PASSWORDS = {
+    "password123", "password1!", "qwerty12345", "welcome123", "admin12345", "letmein123", "changeme123",
+    "summer2026!", "winter2026!", "p@ssw0rd123", "abc1234567", "test123456", "nexguard123", "1234567890a",
+}
 
 
 # ------------------------------------------------------------------ passwords
@@ -165,15 +173,13 @@ def bootstrap_users() -> None:
             if not password:
                 logger.warning("%s_EMAIL is set but %s_PASSWORD is empty: the %s account was not created.", prefix, prefix, role)
                 continue
-            # Demo only: DEMO_ALLOW_WEAK_PASSWORD=true lets the demo user (never the admin) keep a
-            # short password such as "test". Every other account still follows the password rules.
-            weak_ok = prefix == "DEMO_USER" and os.getenv("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true"
-            create_user(email, os.getenv(f"{prefix}_NAME", "") or email.split("@")[0], role, password,
-                        enforce_policy=not weak_ok)
+            # Every account, including the demo user, must pass the password policy
+            # (the old DEMO_ALLOW_WEAK_PASSWORD escape hatch was removed).
+            if (problem := password_problem(password)):
+                logger.error("%s_PASSWORD rejected (%s): the %s account was not created.", prefix, problem, role)
+                continue
+            create_user(email, os.getenv(f"{prefix}_NAME", "") or email.split("@")[0], role, password)
             logger.info("Created %s account %s", role, email)
-            if weak_ok and password_problem(password):
-                logger.warning("DEMO account %s has a WEAK password (DEMO_ALLOW_WEAK_PASSWORD=true). "
-                               "Use it only for local demos, never on a server reachable by others.", email)
         except Exception as exc:
             logger.warning("Could not create %s account from .env: %s", role, exc)
     try:
@@ -194,11 +200,14 @@ def ensure_first_admin() -> None:
         return
     if active_admins_except(user["id"]) > 0:
         return
+    # Never promote an account whose configured password is weak (e.g. the old test/test demo user).
+    for prefix in ("ADMIN", "DEMO_USER"):
+        if normalize_email(os.getenv(f"{prefix}_EMAIL", "")) == email and password_problem(os.getenv(f"{prefix}_PASSWORD", "")):
+            logger.error("Account %s was NOT made admin: its configured password does not meet the policy.", email)
+            return
     update_user(user["id"], role="admin")
     log_activity("system", "ROLE", email, "admin από ADMIN_EMAIL (.env), πρώτη εκκίνηση")
     logger.info("Account %s is now admin (ADMIN_EMAIL, no administrator existed).", email)
-    if email == normalize_email(os.getenv("DEMO_USER_EMAIL", "")) and password_problem(os.getenv("DEMO_USER_PASSWORD", "")):
-        logger.warning("ADMIN account %s has a WEAK demo password. Use it only for local demos.", email)
 
 
 # ------------------------------------------------------------------ sessions

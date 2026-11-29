@@ -1,9 +1,12 @@
-/* AI Shield Prompt Guard — Reversible Privacy Engine.
- * The prompt is inspected only on an explicit Send/Enter action by the user's local
- * AI Shield backend (no model API is called). Sensitive values are replaced with
- * consistent pseudonyms ([PERSON_001], [AFM_001], [ACCOUNT_001]) before sending.
- * When the AI answers, the pseudonyms are swapped back to the real values ONLY in
- * this page's display; the provider never receives the real values.
+/* AI Shield Prompt Guard — mandatory, server-driven (NO SCAN — NO SEND).
+ * Every Send/Enter/form submit and every attached file is inspected by the AI Shield
+ * backend before it can leave. Sensitive values are replaced with consistent pseudonyms
+ * ([PERSON_001], [AFM_001]) before sending. The guard cannot be switched off from the
+ * extension settings; if the check cannot run, nothing is sent.
+ *
+ * PRIVACY: the AI page only ever contains pseudonyms. Real values are NEVER written into
+ * the AI site's DOM (its own scripts could read them). They are shown only in the
+ * extension's own "Restore" view, which this content script cannot access.
  */
 (() => {
   const ext = globalThis.browser || globalThis.chrome;
@@ -47,11 +50,12 @@
   }
 
   const Pseudo = globalThis.AIShieldPseudo;
-  let settings = { promptGuardEnabled: false, teamLabel: "Unassigned", restoreResponses: true };
+  let settings = {};
   let settingsReady = false;
   let settingsLoadFailed = false;
   let busy = false;
   let bypassButton = null;
+  let bypassSubmitForm = null;
   let bypassEnterTarget = null;
   let lastToast = null;
 
@@ -160,14 +164,17 @@
       const disabled = btn && (btn.disabled || btn.getAttribute("aria-disabled") === "true");
       if (btn && !disabled) {
         bypassButton = btn;
-        btn.click();
+        // The native submit triggered synchronously by this click is ours: let it through once.
+        bypassSubmitForm = btn.closest("form");
+        try { btn.click(); } finally { bypassSubmitForm = null; }
         return true;
       }
       await new Promise(r => setTimeout(r, 50));
     }
     const form = composer && composer.closest("form");
     if (form && typeof form.requestSubmit === "function") {
-      form.requestSubmit();
+      bypassSubmitForm = form;
+      try { form.requestSubmit(); } finally { bypassSubmitForm = null; }
       return true;
     }
     // No button and no form: replay Enter on the (already pseudonymized) composer.
@@ -222,10 +229,7 @@
         toast("Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
         return;
       }
-      if (!settings.promptGuardEnabled) {
-        await sendAgain(button, composer);
-        return;
-      }
+      // Prompt Guard is mandatory (server policy): there is no "disabled" path here.
 
       const prompt = readText(composer).trim();
       if (!prompt) return;
@@ -303,7 +307,7 @@
         const more = pseudo.replaced.length > 6 ? ` +${pseudo.replaced.length - 6}` : "";
         const n = pseudo.replaced.length;
         const head = action === "WARN" ? "⚠️ WARN (επιβεβαιώθηκε) + ✂️ REDACT" : "✂️ REDACT";
-        toast(`${head} · ${n} ${n === 1 ? "στοιχείο στάλθηκε ως ψευδώνυμο" : "στοιχεία στάλθηκαν ως ψευδώνυμα"}: ${list}${more}. Στην απάντηση θα εμφανιστούν οι πραγματικές τιμές μόνο σε σένα.`, "success");
+        toast(`${head} · ${n} ${n === 1 ? "στοιχείο στάλθηκε ως ψευδώνυμο" : "στοιχεία στάλθηκαν ως ψευδώνυμα"}: ${list}${more}. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο AI Shield → «Επαναφορά».`, "success");
       } else {
         // Text unchanged (ALLOW, or WARN confirmed without pseudonyms): still let the page's
         // own state catch up, and make sure exactly the text that was scanned is what goes out.
@@ -338,19 +342,18 @@
     const button = event.target?.closest?.('button,[role="button"]');
     if (!button) return;
     if (bypassButton === button) { bypassButton = null; return; }
-    if (!settings.promptGuardEnabled && settingsReady && !settingsLoadFailed) return;
     if (!looksLikeSendButton(button)) return;
     const composer = findComposer(button);
     if (composer) runGuard(event, composer, button);
   }, true);
 
   document.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Ctrl/⌘+Enter also sends on several AI sites, so it is guarded too (only Shift+Enter = newline).
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     if (bypassEnterTarget && event.target === bypassEnterTarget) return; // our own replay
     const target = event.target;
     const composer = isComposer(target) ? target : findComposer(null);
     if (!composer || !visible(composer) || !readText(composer).trim()) return;
-    if (settingsReady && !settingsLoadFailed && !settings.promptGuardEnabled) return;
     const button = findSendButton(composer, null);
     // Fail closed: a chat composer (textarea / contenteditable) is guarded even when
     // its send button cannot be found. Plain <input> fields (search, rename) are not.
@@ -358,21 +361,29 @@
     runGuard(event, composer, button);
   }, true);
 
-  // ------------------- PDF attachments: same DLP rules as typed prompts -------------------
-  // A PDF attached via the file picker, drag & drop or paste is held back until the local
-  // AI Shield backend has read its text and applied the policy:
-  //   BLOCK  -> the file is not attached.
+  // A form submit that did not come from a guarded click/Enter (e.g. a site shortcut) is
+  // also held and checked. Our own requestSubmit() after a successful check is let through.
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (bypassSubmitForm === form) { bypassSubmitForm = null; return; }
+    const composer = [...form.querySelectorAll(selectors.join(","))].find(el => isComposer(el) && visible(el));
+    if (!composer || !readText(composer).trim()) return;
+    runGuard(event, composer, findSendButton(composer, null));
+  }, true);
+
+  // ------------------- ALL attachments: same DLP rules as typed prompts -------------------
+  // Every file attached via the file picker, drag & drop or paste is held back until the
+  // AI Shield backend has detected its REAL type, extracted its text (OCR for images) and
+  // applied the policy:
+  //   BLOCK  -> the file is not attached (also: unknown/unsupported type, cannot be inspected).
   //   WARN   -> the user must confirm; then the original file is attached.
-  //   REDACT -> the PDF itself is NOT attached (it contains the real values); its text goes
-  //             into the message with consistent pseudonyms ([AFM_001]) instead, and the AI's
-  //             answer is de-anonymized on screen like any other message.
+  //   REDACT -> the file itself is NOT attached (it contains the real values); its text goes
+  //             into the message with consistent pseudonyms ([AFM_001]) instead.
   //   ALLOW  -> the original file is attached.
-  // Files that cannot be inspected (encrypted, too large, scanner unreachable) are not attached.
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ourEvents = new WeakSet();   // events we re-dispatch after the check
   let fileBusy = false;
-  const isPdf = f => !!f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name || ""));
-  const guardOff = () => settingsReady && !settingsLoadFailed && !settings.promptGuardEnabled;
 
   async function loadSettingsNow() {
     if (settingsReady) return;
@@ -401,17 +412,18 @@
       reader.readAsDataURL(file);
     });
   }
-  function scanFile(contentBase64, confirmWarning = false, warnIncidentId = null) {
-    return ext.runtime.sendMessage({ type: "AI_SHIELD_SCAN_FILE", contentBase64, providerKey: provider, confirmWarning, warnIncidentId });
+  function scanFile(contentBase64, filename, confirmWarning = false, warnIncidentId = null) {
+    return ext.runtime.sendMessage({ type: "AI_SHIELD_SCAN_FILE", contentBase64, filename, providerKey: provider, confirmWarning, warnIncidentId });
   }
-  async function inspectPdf(file) {
-    const name = file.name || "έγγραφο.pdf";
+  async function inspectFile(file) {
+    const name = file.name || "αρχείο";
     const stop = msg => ({ keep: false, danger: true, msg: `🛑 ${name}: ${msg} Δεν επισυνάφθηκε.` });
     if (file.size > MAX_FILE_BYTES) return stop("ξεπερνά τα 10 MB και δεν μπορεί να ελεγχθεί.");
+    if (!file.size) return stop("είναι κενό.");
     let b64, result;
     try {
       b64 = await fileToBase64(file);
-      result = await scanFile(b64);
+      result = await scanFile(b64, file.name || null);
       if (!result || result.error) throw new Error(result?.error || "Καμία απάντηση από τον scanner.");
     } catch (error) {
       return stop(`δεν ήταν δυνατός ο έλεγχος (${error.message}).`);
@@ -420,15 +432,16 @@
     if (action === "BLOCK") return stop(`BLOCK · ${result.reason || "Η πολιτική DLP δεν επιτρέπει αυτό το αρχείο."}`);
     if (action === "WARN") {
       const approved = window.confirm(
-        `⚠️ AI Shield · Προειδοποίηση DLP για συνημμένο\n\n📄 ${name}\n${result.reason || "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."}` +
+        `⚠️ AI Shield · Προειδοποίηση DLP για συνημμένο\n\n📎 ${name}\n${result.reason || "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."}` +
         `\n\nΘέλεις να το στείλεις στο AI;`);
       if (!approved) return { keep: false, danger: true, msg: `${name}: η επισύναψη ακυρώθηκε από εσένα.` };
       try {
-        result = await scanFile(b64, true, Number.isInteger(result.incident_id) ? result.incident_id : null);
+        result = await scanFile(b64, file.name || null, true, Number.isInteger(result.incident_id) ? result.incident_id : null);
         if (!result || result.error) throw new Error(result?.error || "Καμία απάντηση.");
       } catch (error) {
         return stop(`η επιβεβαίωση απέτυχε (${error.message}).`);
       }
+      if (String(result.action || "").toUpperCase() === "BLOCK") return stop(`BLOCK · ${result.reason || ""}`);
     } else if (action !== "REDACT" && action !== "ALLOW") {
       return stop("άγνωστη απόφαση πολιτικής.");
     }
@@ -437,7 +450,7 @@
       return { keep: true, msg: action === "WARN" ? `⚠️ ${name}: επισυνάπτεται μετά από επιβεβαίωσή σου.`
         : `✅ ${name}: δεν βρέθηκαν ευαίσθητα δεδομένα, επισυνάπτεται.` };
     }
-    // Sensitive values inside: the original PDF never leaves; its text goes in pseudonymized.
+    // Sensitive values inside: the original file never leaves; its text goes in pseudonymized.
     if (typeof result.text !== "string" || !Array.isArray(result.entities) || !result.entities.length) {
       return stop("δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων.");
     }
@@ -454,8 +467,8 @@
     return {
       keep: false,
       // The file name is NOT included: it may itself contain personal data.
-      text: `📄 Συνημμένο PDF (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το AI Shield):\n\n${pseudo.text}`,
-      msg: `✂️ ${action === "WARN" ? "WARN + " : ""}REDACT · ${name}: το PDF δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα (${list}${more}). Έλεγξέ το και πάτησε Αποστολή.`
+      text: `📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το AI Shield):\n\n${pseudo.text}`,
+      msg: `✂️ ${action === "WARN" ? "WARN + " : ""}REDACT · ${name}: το αρχείο δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα (${list}${more}). Έλεγξέ το και πάτησε Αποστολή.`
     };
   }
   function toFileList(files) {
@@ -476,14 +489,11 @@
     try {
       await loadSettingsNow();
       if (settingsLoadFailed) { reject(); toast("Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το αρχείο ΔΕΝ επισυνάφθηκε.", "danger"); return; }
-      if (!settings.promptGuardEnabled) { replay(files); return; }
-      const pdfCount = files.filter(isPdf).length;
-      toast(`Έλεγχος ${pdfCount === 1 ? "του PDF" : `${pdfCount} PDF`} τοπικά πριν επισυναφθεί…`);
+      toast(`Έλεγχος ${files.length === 1 ? "του αρχείου" : `${files.length} αρχείων`} πριν επισυναφθούν…`);
       const keep = [], texts = [], msgs = [];
       let danger = false;
       for (const file of files) {
-        if (!isPdf(file)) { keep.push(file); continue; }
-        const r = await inspectPdf(file);
+        const r = await inspectFile(file);
         if (r.keep) keep.push(file);
         if (r.text) texts.push(r.text);
         msgs.push(r.msg);
@@ -495,7 +505,7 @@
       } else reject();
       if (texts.length) {
         await settleEditor();
-        if (!insertIntoComposer(texts)) { msgs.push("Δεν βρέθηκε πεδίο μηνύματος για το κείμενο του PDF."); danger = true; }
+        if (!insertIntoComposer(texts)) { msgs.push("Δεν βρέθηκε πεδίο μηνύματος για το κείμενο του αρχείου."); danger = true; }
       }
       toast(msgs.join("  •  "), danger ? "danger" : "success");
     } catch (error) {
@@ -505,8 +515,8 @@
       fileBusy = false;
     }
   }
-  function holdIfPdf(event, files) {
-    if (ourEvents.has(event) || !files.some(isPdf) || guardOff()) return false;
+  function holdIfFiles(event, files) {
+    if (ourEvents.has(event) || !files.length) return false;
     pauseEvent(event);
     if (fileBusy) { toast("Ολοκληρώνεται ο έλεγχος προηγούμενου αρχείου. Δοκίμασε ξανά σε λίγο.", "danger"); return false; }
     return true;
@@ -518,14 +528,14 @@
     if (!(input instanceof HTMLInputElement) || input.type !== "file") return;
     const files = [...(input.files || [])];
     if (event.type === "input") {
-      if (!ourEvents.has(event) && files.some(isPdf) && !guardOff()) pauseEvent(event);
+      if (!ourEvents.has(event) && files.length) pauseEvent(event);
       return;
     }
-    if (!holdIfPdf(event, files)) { if (!ourEvents.has(event) && files.some(isPdf) && !guardOff()) input.value = ""; return; }
+    if (!holdIfFiles(event, files)) { if (!ourEvents.has(event) && files.length) input.value = ""; return; }
     handleAttach(files, keep => {
       if (keep.length !== files.length) {
         try { input.files = toFileList(keep).files; }
-        catch { input.value = ""; toast("Ο browser δεν επέτρεψε να κρατηθούν μόνο τα επιτρεπτά αρχεία: επισύναψέ τα ξανά χωρίς το PDF.", "danger"); return; }
+        catch { input.value = ""; toast("Ο browser δεν επέτρεψε να κρατηθούν μόνο τα επιτρεπτά αρχεία: επισύναψέ τα ξανά.", "danger"); return; }
       }
       for (const type of ["input", "change"]) {
         const ev = new Event(type, { bubbles: true });
@@ -540,7 +550,7 @@
   // 2) Drag & drop onto the chat.
   window.addEventListener("drop", event => {
     const files = [...(event.dataTransfer?.files || [])];
-    if (!holdIfPdf(event, files)) return;
+    if (!holdIfFiles(event, files)) return;
     const target = event.target, { clientX, clientY } = event;
     const where = () => (target && target.isConnected ? target : (findComposer(null) || document.body));
     handleAttach(files, keep => {
@@ -555,10 +565,10 @@
     });
   }, true);
 
-  // 3) Pasting a file (copied in the file manager) into the chat.
+  // 3) Pasting a file or image (screenshot) into the chat.
   window.addEventListener("paste", event => {
     const files = [...(event.clipboardData?.files || [])];
-    if (!holdIfPdf(event, files)) return;
+    if (!holdIfFiles(event, files)) return;
     const target = event.target;
     handleAttach(files, keep => {
       let ev;
@@ -569,103 +579,14 @@
     }, () => {});
   }, true);
 
-  // ------------------- De-anonymize AI responses (display only) -------------------
-  // Text nodes are changed in place (nodeValue), never re-parented, so the chat
-  // app's own renderer keeps working while it streams. If the app rewrites a node
-  // back to the token, the observer simply restores it again.
-  let vaultTokens = {};
-  let tokenRegex = null;
-  const restoredNodes = new Map(); // Text node -> [[start,end],...] of restored values
-  const writtenText = new WeakMap(); // Text node -> value we wrote (ignore our own mutation)
-  const HIGHLIGHT = "ai-shield-restored";
-  const canHighlight = typeof CSS !== "undefined" && CSS.highlights && typeof Highlight === "function";
-  let pending = new Set();
-  let flushTimer = null;
-
-  function skipNode(node) {
-    const parent = node.parentElement;
-    if (!parent) return true;
-    // Never write real values into the composer or any editable field: they would be re-sent.
-    return !!parent.closest('textarea, input, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], script, style, noscript, [data-ai-shield]');
-  }
-  function restoreNode(node) {
-    if (!tokenRegex || node.nodeType !== Node.TEXT_NODE || skipNode(node)) return;
-    const res = Pseudo.restoreText(vaultTokens, tokenRegex, node.nodeValue);
-    if (!res) return;
-    writtenText.set(node, res.text);
-    node.nodeValue = res.text;
-    restoredNodes.set(node, res.ranges);
-  }
-  function restoreTree(root) {
-    if (!root || !tokenRegex) return;
-    if (root.nodeType === Node.TEXT_NODE) { restoreNode(root); return; }
-    if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = walker.nextNode())) restoreNode(n);
-  }
-  function refreshHighlight() {
-    if (!canHighlight) return;
-    const hl = new Highlight();
-    for (const [node, ranges] of restoredNodes) {
-      if (!node.isConnected) { restoredNodes.delete(node); continue; }
-      for (const [s, e] of ranges) {
-        if (e > node.nodeValue.length) continue;
-        const r = document.createRange();
-        r.setStart(node, s); r.setEnd(node, e);
-        hl.add(r);
-      }
-    }
-    CSS.highlights.set(HIGHLIGHT, hl);
-  }
-  function flush() {
-    flushTimer = null;
-    const batch = pending; pending = new Set();
-    for (const n of batch) if (n.isConnected) restoreTree(n);
-    refreshHighlight();
-  }
-  function schedule(node) {
-    pending.add(node);
-    if (!flushTimer) flushTimer = setTimeout(flush, 40);
-  }
-  const observer = new MutationObserver(mutations => {
-    if (!tokenRegex) return;
-    for (const m of mutations) {
-      if (m.type === "characterData") {
-        if (writtenText.get(m.target) === m.target.nodeValue) continue; // our own restore
-        // Text changed again (streaming / re-render): forget old ranges, re-check.
-        restoredNodes.delete(m.target);
-        schedule(m.target);
-      } else {
-        for (const n of m.addedNodes) schedule(n);
-      }
-    }
-  });
-  function applyVault(tokens) {
-    vaultTokens = tokens && typeof tokens === "object" ? tokens : {};
-    const active = settings.restoreResponses !== false && Object.keys(vaultTokens).length > 0;
-    tokenRegex = active ? Pseudo.buildTokenRegex(vaultTokens) : null;
-    if (!tokenRegex) { observer.disconnect(); return; }
-    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    schedule(document.body || document.documentElement);
-  }
-  if (canHighlight) {
-    const style = document.createElement("style");
-    style.textContent = `::highlight(${HIGHLIGHT}){background-color:rgba(84,214,207,.28);text-decoration:underline dotted rgba(84,214,207,.9);}`;
-    (document.head || document.documentElement).appendChild(style);
-  }
-  ext.runtime.onMessage.addListener(message => {
-    if (message && message.type === "AI_SHIELD_VAULT_UPDATED") applyVault(message.tokens);
-  });
-  function loadVaultSnapshot() {
-    Promise.resolve(ext.runtime.sendMessage({ type: "AI_SHIELD_VAULT_SNAPSHOT" }))
-      .then(res => applyVault(res && res.tokens)).catch(() => {});
-  }
+  // ------------------- AI responses -------------------
+  // Intentionally NO de-anonymization in this page: writing real values into the AI site's
+  // DOM would expose them to that site's own scripts. The page keeps the pseudonyms; the
+  // user opens AI Shield → «Επαναφορά» (an extension page) to see the real values locally.
 
   ext.storage.local.get(["settings"]).then(data => {
     settings = { ...settings, ...(data.settings || {}) };
     settingsReady = true;
-    loadVaultSnapshot();
   }).catch(() => {
     settingsLoadFailed = true;
     settingsReady = true;
@@ -673,10 +594,7 @@
 
   if (ext.storage.onChanged) {
     ext.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes.settings) {
-        settings = { ...settings, ...(changes.settings.newValue || {}) };
-        loadVaultSnapshot();
-      }
+      if (area === "local" && changes.settings) settings = { ...settings, ...(changes.settings.newValue || {}) };
     });
   }
 })();

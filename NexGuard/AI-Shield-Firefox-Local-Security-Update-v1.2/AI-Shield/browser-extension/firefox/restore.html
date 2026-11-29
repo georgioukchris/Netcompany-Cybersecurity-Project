@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Shield — Επαναφορά τιμών</title>
+<link rel="stylesheet" href="options.css">
+<style>
+  body{min-width:420px} .app{max-width:640px} textarea{width:100%;min-height:140px}
+  pre#restored{white-space:pre-wrap;word-break:break-word;min-height:60px}
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="card glass">
+    <div class="card-head"><div><div class="eyebrow">ΙΔΙΩΤΙΚΟΤΗΤΑ</div><h2>Επαναφορά πραγματικών τιμών</h2></div></div>
+    <p class="note">Η σελίδα του AI δείχνει μόνο ψευδώνυμα (π.χ. [AFM_001]). Επικόλλησε εδώ την απάντηση για να δεις τις
+      πραγματικές τιμές. Η αντιστοίχιση γίνεται μόνο μέσα στο extension (τοπικά, στη μνήμη) και δεν εμφανίζεται ποτέ στη σελίδα του AI.</p>
+    <textarea id="input" maxlength="100000" placeholder="Επικόλλησε την απάντηση του AI…"></textarea>
+    <div class="row-end"><span class="muted" id="count"></span><button type="button" class="btn primary" id="restoreBtn">Επαναφορά</button></div>
+    <pre id="restored" aria-live="polite"></pre>
+    <div class="row-end"><button type="button" class="btn ghost" id="copyBtn">Αντιγραφή</button>
+      <button type="button" class="btn danger" id="clearBtn">Καθαρισμός</button></div>
+  </section>
+</div>
+<script src="restore.js"></script>
+</body>
+</html>

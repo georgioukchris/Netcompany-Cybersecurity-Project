@@ -16,6 +16,27 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
+CHAT_SEPARATOR = "\n\n"
+
+
+def split_entities(entities: list[dict[str, Any]], lengths: list[int],
+                   separator: str = CHAT_SEPARATOR) -> list[list[dict[str, Any]]]:
+    """Map entities found in the JOINED conversation back to each message (fixes the
+    context-split leak: a value recognisable only with a label from another message is
+    still pseudonymized in the message where it appears)."""
+    out, pos = [], 0
+    for length in lengths:
+        lo, hi = pos, pos + length
+        local = []
+        for e in entities:
+            s0, e0 = max(e["start"], lo), min(e["end"], hi)
+            if s0 < e0:
+                local.append({**e, "start": s0 - lo, "end": e0 - lo})
+        out.append(local)
+        pos = hi + len(separator)
+    return out
+
+
 TOKEN_RE = re.compile(r"\[?\b([A-Z]+(?:_[A-Z]+)*)_(\d{1,6})\b\]?")
 
 

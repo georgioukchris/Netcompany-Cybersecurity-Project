@@ -1,12 +1,13 @@
 
 services:
   db:
+    # Pin by digest in production (docker buildx imagetools inspect postgres:16).
     image: postgres:16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_shield}
       POSTGRES_USER: ${POSTGRES_USER:-ai_shield}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env (32+ random characters)}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
@@ -15,6 +16,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
 
   backend:
     build:
@@ -25,15 +28,29 @@ services:
       - path: .env
         required: false
     environment:
-      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?Set a strong ADMIN_API_TOKEN in .env}
-      SHADOW_INGEST_TOKEN: ${SHADOW_INGEST_TOKEN:?Add SHADOW_INGEST_TOKEN to .env}
+      # Optional READ-ONLY automation token (GET endpoints only). Leave empty to disable.
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ai_shield}:${POSTGRES_PASSWORD:-change_me}@db:5432/${POSTGRES_DB:-ai_shield}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ai_shield}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    # Container hardening: non-root user (Dockerfile), read-only root FS, no extra privileges.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   postgres_data:

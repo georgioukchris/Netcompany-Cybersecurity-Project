@@ -19,12 +19,18 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from urllib.parse import quote, urlsplit
 
+import access
 import auth
+import config_check
+import file_scan
+import installs
+import limits
+import security_log
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
-from scanner import scan_prompt, TOKEN_PREFIX
+from scanner import scan_prompt, TOKEN_PREFIX, ScanInputTooLarge
 from policy import evaluate_policy, rule_for, REDACT_RULES, POLICY_TABLE, CATEGORY_LABELS
-from pseudonymizer import Vault, pseudonymize, restore
-from pdf_extract import MAX_PDF_BYTES, PdfInspectionError, extract_pdf_text, is_pdf
+from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
 from database import (
     init_db, save_incident, get_recent_incidents,
     get_shadow_catalog, record_shadow_event, get_shadow_inventory,
@@ -63,12 +69,18 @@ def prepare_database(attempts: int = 1) -> bool:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Secure defaults: refuse to start with placeholder / weak secrets.
+    config_check.enforce()
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
     yield
 
-app = FastAPI(title="AI Shield API", version="2.0.0",
+_DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+app = FastAPI(title="AI Shield API", version="2.1.0",
               description="Secure AI gateway with prompt scanning and policy enforcement",
-              lifespan=lifespan)
+              lifespan=lifespan,
+              # The OpenAPI schema / Swagger UI are only exposed in development.
+              docs_url="/docs" if _DEBUG else None, redoc_url=None,
+              openapi_url="/openapi.json" if _DEBUG else None)
 
 
 
@@ -142,7 +154,7 @@ DASHBOARD_CSP = "; ".join([
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data:",
-    "connect-src 'self' http://localhost:* http://127.0.0.1:*",
+    "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -166,23 +178,24 @@ async def security_headers(request, call_next):
 
 app.add_middleware(
     CORSMiddleware,
+    # Only the explicitly configured origins. The dashboards use same-origin requests and the
+    # browser extension calls the API from its background worker under host_permissions, so
+    # neither needs a wildcard or an extension-origin allow-list.
     allow_origins=cors_origins,
-    # Localhost aliases/ports are accepted for development. Browser extension
-    # origins are accepted because the opt-in extension talks to this API.
-    # The dashboard itself uses same-origin relative API paths (see script.js).
-    allow_origin_regex=(
-        r"^(?:(?:chrome-extension|moz-extension)://[A-Za-z0-9_-]+|"
-        r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)$"
-    ),
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "Authorization", "X-Admin-Token", "X-Discovery-Token"],
+    allow_headers=["Content-Type", "Accept", "Authorization", "X-Extension-Version"],
 )
+# DNS-rebinding protection: only known Host headers are served.
+ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+# Request-size limits (HTTP 413) before any parsing.
+app.add_middleware(limits.BodySizeLimitMiddleware)
 
 class ScanRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
-    user_id: str = Field(default="demo-user", max_length=100)
-    tool_name: str = Field(default="unknown", max_length=100)
+    # The caller's identity comes from its session / extension credential, never from the body.
+    tool_name: str = Field(default="unknown", max_length=40, pattern=r"^[A-Za-z0-9 ._-]{1,40}$")
     confirm_warning: bool = False
     warn_incident_id: int | None = None
 
@@ -198,7 +211,8 @@ class ChatMessage(BaseModel):
 
 class ShadowEventRequest(BaseModel):
     domain: str = Field(min_length=3, max_length=255)
-    install_id: str = Field(min_length=8, max_length=80)
+    # Legacy fields, ignored: the install and its team come from the extension credential.
+    install_id: str | None = Field(default=None, max_length=80)
     team_label: str = Field(default="Unassigned", max_length=40)
 
     @field_validator("domain")
@@ -212,7 +226,7 @@ class ShadowEventRequest(BaseModel):
     @field_validator("install_id")
     @classmethod
     def valid_install_id(cls, value):
-        if not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", value):
+        if value is not None and not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", value):
             raise ValueError("invalid extension installation identifier")
         return value
 
@@ -331,7 +345,6 @@ class ChatRequest(BaseModel):
     provider: str = Field(default="gemini", max_length=30)
     model: str | None = None
     messages: list[ChatMessage] = Field(min_length=1, max_length=20)
-    user_id: str = Field(default="demo-user", max_length=100)
     confirm_warning: bool = False
     warn_incident_id: int | None = None
 
@@ -368,14 +381,21 @@ def check_same_origin(request: Request):
 
 def require_admin(request: Request, x_admin_token: str | None = Header(default=None)):
     """FastAPI dependency, run BEFORE the body is validated (unauthenticated -> always 401).
-    Accepts the admin token (automation / API) or a signed-in admin session (the console)."""
+    A signed-in admin session can do everything. The static ADMIN_API_TOKEN is limited to
+    READ-ONLY automation (GET): it can never create users, change roles, revoke installs or
+    change policy, because it carries no personal identity."""
     if x_admin_token:
         verify_admin(x_admin_token)
+        if request.method not in ("GET", "HEAD"):
+            security_log.event("admin_token_write_denied", path=request.url.path, ip=client_ip(request))
+            raise HTTPException(status_code=403, detail="Το ADMIN_API_TOKEN επιτρέπει μόνο ανάγνωση. "
+                                                        "Οι αλλαγές γίνονται από συνδεδεμένο διαχειριστή.")
         return
     user = session_user_from(request)
     if user is None:
         raise HTTPException(status_code=401, detail="Admin authentication required")
     if user["role"] != "admin":
+        security_log.event("admin_denied", path=request.url.path, user=user["email"])
         raise HTTPException(status_code=403, detail="Admin role required")
     check_same_origin(request)
 
@@ -388,11 +408,51 @@ def require_user(request: Request):
     check_same_origin(request)
 
 
-def require_discovery(x_discovery_token: str | None = Header(default=None)):
-    """Same for the browser-extension endpoints (X-Discovery-Token)."""
-    expected = os.getenv("SHADOW_INGEST_TOKEN", "")
-    if not expected or not x_discovery_token or not same_secret(x_discovery_token, expected):
-        raise HTTPException(status_code=401, detail="Invalid discovery token")
+# ---------------------------------------------------------------- scan clients
+def _lookup_install(uid: str) -> dict | None:
+    return installs.get_install_by_uid(uid)
+
+
+def _revoke_reused(row: dict) -> None:
+    installs.revoke(row["id"], "credential reuse detected")
+    installs.audit("system", "INSTALL_REVOKED", row["install_uid"], "επαναχρησιμοποίηση παλιού credential (πιθανή κλοπή)")
+    security_log.event("install_revoked", reason="credential_reuse", install=row["install_uid"])
+
+
+def scan_client(request: Request, allow_session: bool = True, allow_install: bool = True) -> access.Client:
+    try:
+        client = access.resolve_scan_client(
+            session_user_from(request) if allow_session else None, request.headers.get("authorization"),
+            _lookup_install, _revoke_reused, allow_session=allow_session, allow_install=allow_install)
+    except access.AccessDenied as exc:
+        security_log.event("access_denied", path=request.url.path, reason=exc.reason, ip=client_ip(request))
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    if client.kind == "user":
+        check_same_origin(request)
+    return client
+
+
+def require_scan_client(request: Request) -> access.Client:
+    """Dashboard user (session) or enrolled extension. No anonymous scanning."""
+    return scan_client(request)
+
+
+def require_extension(request: Request) -> access.Client:
+    """Enrolled browser-extension install only (per-install, revocable credential)."""
+    client = scan_client(request, allow_session=False)
+    try:
+        installs.touch_install(client.install_id, guard_state="on", version=request.headers.get("x-extension-version"))
+    except Exception:
+        logger.exception("Could not update install heartbeat")
+    return client
+
+
+def enforce_rate(bucket: limits.TokenBucket, client: access.Client, request: Request) -> None:
+    if not bucket.allow(client.key):
+        security_log.event("rate_limited", path=request.url.path, client=client.audit_id)
+        raise HTTPException(status_code=429, detail="Πάρα πολλά αιτήματα. Δοκίμασε ξανά σε λίγο.",
+                            headers={"Retry-After": str(bucket.retry_after(client.key))})
+
 
 def record_event(user_id, provider, action, risk, findings, content_type="text"):
     try:
@@ -433,13 +493,32 @@ def mask_text(text: str, entities: list[dict]) -> str:
     return text
 
 
+def guarded_scan(text: str, max_chars: int = limits.MAX_SCAN_REQUEST_CHARS) -> dict:
+    """Every scan goes through here: size cap (413), bounded concurrency (503), linear-time scanner."""
+    if len(text) > max_chars:
+        raise HTTPException(status_code=413, detail=f"Το κείμενο ξεπερνά το όριο των {max_chars} χαρακτήρων.")
+    try:
+        with limits.text_gate.slot():
+            return scan_prompt(text)
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Ο scanner είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
+    except ScanInputTooLarge as exc:
+        raise HTTPException(status_code=413, detail="Το κείμενο είναι υπερβολικά μεγάλο για έλεγχο.") from exc
+
+
 def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
-                 content_type: str = "text"):
-    scan = scan_prompt(text)
+                 content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
+                 image: bool = False):
+    scan = guarded_scan(text, max_chars)
     if vault_matches:
         scan["findings"] = merge_vault_findings(scan["findings"], vault_matches)
     policy = evaluate_policy(scan["findings"])
+    if image and policy["redact_types"] and policy["action"] != "BLOCK":
+        # Values cannot be pseudonymized inside a picture: the image itself must not leave.
+        policy = {**policy, "action": "BLOCK", "risk": "HIGH",
+                  "reason": "Η εικόνα περιέχει " + ", ".join(CATEGORY_LABELS.get(t, t) for t in policy["redact_types"])
+                            + " που δεν μπορούν να αφαιρεθούν από την εικόνα. Δεν επισυνάπτεται."}
     action = policy["action"]
     # BLOCK is never forwarded; WARN only after the user confirmed.
     allowed = action in {"ALLOW", "REDACT"} or (action == "WARN" and confirm_warning)
@@ -458,20 +537,26 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                 incident = confirm_warning_incident(incident["id"], user_id, provider) or incident
             except Exception:
                 logger.exception("Could not record WARN confirmation")
+    security_log.event("scan", client=user_id, provider=provider, action=action, risk=policy["risk"],
+                       types=[f["type"] for f in scan["findings"]], chars=len(text), content_type=content_type,
+                       incident=incident["id"])
     return scan, policy, allowed, safe_text, incident
 
 @app.get("/health")
 def health():
-    return {"status":"ok","service":"AI Shield","version":"2.0.0"}
+    return {"status":"ok","service":"AI Shield","version":"2.1.0"}
 
 @app.get("/api/providers")
 def providers():
     return {"providers": SUPPORTED_PROVIDERS}
 
 @app.post("/api/scan")
-def scan(request: ScanRequest):
+def scan(request: ScanRequest, http_request: Request, client: access.Client = Depends(require_scan_client)):
+    """Authenticated scan (signed-in user or enrolled extension). The audit identity comes
+    from the session / credential; a user_id in the body is ignored."""
+    enforce_rate(limits.scan_rate, client, http_request)
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
-        request.prompt, request.user_id, request.tool_name,
+        request.prompt, client.audit_id, request.tool_name,
         request.confirm_warning, warn_incident_id=request.warn_incident_id)
     return {
         "incident_id": incident["id"], "action": policy["action"],
@@ -482,17 +567,21 @@ def scan(request: ScanRequest):
         "entities": scan_result["entities"] if allowed else [],
     }
 
+
 @app.post("/api/chat", dependencies=[Depends(require_user)])
 def chat(request: ChatRequest, http_request: Request):
     user = session_user_from(http_request)
-    request.user_id = (user["email"] if user else request.user_id)[:100]
+    client = access.client_from_session(user)
+    if client is None:
+        raise HTTPException(status_code=401, detail="Απαιτείται σύνδεση.")
+    enforce_rate(limits.scan_rate, client, http_request)
     provider = request.provider.lower().strip()
     if provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(status_code=400, detail="Μη υποστηριζόμενος AI provider.")
     # Scan the entire context that will be forwarded, not only the latest turn.
-    combined = "\n\n".join(m.content for m in request.messages)
+    combined = CHAT_SEPARATOR.join(m.content for m in request.messages)
     scan_result, policy, allowed, _, incident = policy_check(
-        combined, request.user_id, provider, request.confirm_warning,
+        combined, client.audit_id, provider, request.confirm_warning,
         warn_incident_id=request.warn_incident_id)
     action = policy["action"]
     if not allowed:
@@ -506,12 +595,20 @@ def chat(request: ChatRequest, http_request: Request):
     # Reversible pseudonymization: one in-memory vault for the whole request, so the
     # same person/AFM/account gets the same token in every message of the context.
     vault = Vault()
+    per_message = split_entities(scan_result["entities"], [len(m.content) for m in request.messages])
     outgoing = []
-    for message in request.messages:
-        content = message.content
-        if action in {"REDACT", "WARN"}:
-            content = pseudonymize(content, redact_entities(scan_prompt(content)["entities"]), vault)
+    for message, local in zip(request.messages, per_message, strict=True):
+        content = pseudonymize(message.content, local, vault) if local else message.content
         outgoing.append({"role": message.role, "content": content})
+    # NO SCAN - NO SEND: verify that no value that had to be hidden is still in the outgoing text.
+    for message, local, out in zip(request.messages, per_message, outgoing, strict=True):
+        for e in local:
+            value = message.content[e["start"]:e["end"]].strip()
+            if len(value) >= 4 and value in out["content"]:
+                security_log.event("pseudonymization_failed", client=client.audit_id, type=e["type"])
+                return {"status": "blocked", "incident_id": incident["id"], "action": "BLOCK", "risk": "HIGH",
+                        "reason": "Η ψευδωνυμοποίηση δεν ολοκληρώθηκε με ασφάλεια. Το μήνυμα δεν στάλθηκε.",
+                        "findings": scan_result["findings"], "reply": None}
 
     try:
         answer = ai_chat(provider, request.model, outgoing)
@@ -519,17 +616,18 @@ def chat(request: ChatRequest, http_request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("AI provider request failed")
-        message = str(exc)[:300] if os.getenv("DEBUG", "false").lower() == "true" else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
+        message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
         raise HTTPException(status_code=502, detail=message) from exc
 
     # Scan provider output (still containing tokens) for NEW sensitive data the model
-    # produced itself; mask that irreversibly. Then restore the user's own values.
-    response_scan = scan_prompt(answer)
+    # produced itself; mask that irreversibly. Then restore the user's own values
+    # (this is the gateway's own page, not a third-party AI site).
+    response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
     response_policy = evaluate_policy(response_scan["findings"])
     if response_policy["action"] == "BLOCK":
         answer = "Η απάντηση αποκλείστηκε από το AI Shield επειδή περιείχε ευαίσθητα δεδομένα."
     else:
-        answer = mask_text(answer, redact_entities(response_scan["entities"]))
+        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"]))
     answer = restore(answer, vault)
 
     return {
@@ -643,13 +741,12 @@ def shadow_catalog():
         raise HTTPException(status_code=503, detail="Shadow AI catalog unavailable") from exc
 
 
-@app.post("/api/shadow/events", dependencies=[Depends(require_discovery)])
-def ingest_shadow_event(request: ShadowEventRequest, x_discovery_token: str | None = Header(default=None)):
-    expected = os.getenv("SHADOW_INGEST_TOKEN", "")
-    if not expected or not x_discovery_token or not same_secret(x_discovery_token, expected):
-        raise HTTPException(status_code=401, detail="Invalid discovery token")
+@app.post("/api/shadow/events")
+def ingest_shadow_event(request: ShadowEventRequest, http_request: Request,
+                        client: access.Client = Depends(require_extension)):
+    enforce_rate(limits.scan_rate, client, http_request)
     try:
-        result = record_shadow_event(request.domain, request.install_id, request.team_label)
+        result = record_shadow_event(request.domain, f"install-{client.install_id}", client.team)
         if result is None:
             return {"recorded": False, "recognized": False, "message": "Domain is not in the AI tool catalog"}
         return {"recognized": True, **result}
@@ -658,20 +755,23 @@ def ingest_shadow_event(request: ShadowEventRequest, x_discovery_token: str | No
         raise HTTPException(status_code=503, detail="Shadow AI event could not be recorded") from exc
 
 
-@app.post("/api/shadow/scan-prompt", dependencies=[Depends(require_discovery)])
-def shadow_scan_prompt(request: ShadowPromptScanRequest,
-                       x_discovery_token: str | None = Header(default=None)):
-    """Inspect a prompt locally before an AI website sends it to its provider.
+def _redact_token_types() -> list[str]:
+    return sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE})
+
+
+@app.post("/api/shadow/scan-prompt")
+def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
+                       client: access.Client = Depends(require_extension)):
+    """Inspect a prompt before an AI website sends it to its provider.
 
     The raw prompt is processed in memory only. The incident audit stores provider,
-    team label, policy action/risk and finding types/counts, never prompt text or matches.
+    team (bound to the install server-side), policy action/risk and finding types/counts,
+    never prompt text or matches.
     """
-    expected = os.getenv("SHADOW_INGEST_TOKEN", "")
-    if not expected or not x_discovery_token or not same_secret(x_discovery_token, expected):
-        raise HTTPException(status_code=401, detail="Invalid discovery token")
+    enforce_rate(limits.scan_rate, client, http_request)
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
         request.prompt,
-        user_id=f"team:{request.team_label}",
+        user_id=client.audit_id,
         provider=request.provider_key,
         confirm_warning=request.confirm_warning,
         vault_matches=request.vault_matches,
@@ -680,7 +780,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest,
     return {
         "incident_id": incident["id"],
         "provider": request.provider_key,
-        "team_label": request.team_label,
+        "team_label": client.team,
         "action": policy["action"],
         "risk": policy["risk"],
         "reason": policy["reason"],
@@ -688,22 +788,25 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest,
         "block_types": policy["block_types"], "warn_types": policy["warn_types"],
         "redact_types": policy["redact_types"],
         # Pseudonym prefixes the extension may apply from its vault (e.g. AFM, IBAN).
-        "redact_token_types": sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE}),
+        "redact_token_types": _redact_token_types(),
         "findings": scan_result["findings"],
         "forward_allowed": allowed,
         "safe_prompt": safe_prompt if allowed else None,
         # Positions only (code-point offsets + token type) of values whose DLP rule is
         # REDACT / WARN_REDACT. The extension replaces them with [AFM_001]-style tokens.
         "entities": scan_result["entities"] if allowed else [],
+        "credential_rotate": client.rotate,
     }
 
 
 class ShadowFileScanRequest(BaseModel):
-    """A file the user is attaching on an AI website (PDF only). Sent base64-encoded by the
-    extension to this local backend; processed in memory, never stored (not even its name)."""
-    content_base64: str = Field(min_length=8, max_length=(MAX_PDF_BYTES * 4) // 3 + 4096)
+    """A file the user is attaching on an AI website. Sent base64-encoded by the extension
+    to this backend; processed in memory (isolated worker), never stored or logged."""
+    content_base64: str = Field(min_length=4, max_length=(file_scan.MAX_FILE_BYTES * 4) // 3 + 4096)
+    # Used only to detect a disguised file (extension vs real content). Never stored or logged.
+    filename: str | None = Field(default=None, max_length=255)
     provider_key: str = Field(min_length=2, max_length=80)
-    team_label: str = Field(default="Unassigned", max_length=40)
+    team_label: str = Field(default="Unassigned", max_length=40)     # legacy, ignored
     confirm_warning: bool = False
     warn_incident_id: int | None = None
 
@@ -716,91 +819,117 @@ class ShadowFileScanRequest(BaseModel):
         return value
 
 
-@app.post("/api/shadow/scan-file", dependencies=[Depends(require_discovery)])
-def shadow_scan_file(request: ShadowFileScanRequest):
-    """DLP for a PDF attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
+def incident_content_type(kind: str) -> str:
+    if kind == "pdf":
+        return "pdf"
+    if kind in file_scan.IMAGE_KINDS:
+        return "image"
+    if kind in file_scan.OOXML_KINDS or kind in {"xls", "doc"}:
+        return "office"
+    if kind in file_scan.TEXT_KINDS:
+        return "data"
+    return "file"
 
-    upload_original=True  -> the extension may let the original PDF upload (ALLOW, or WARN
-                             confirmed with nothing to pseudonymize).
-    text + entities       -> REDACT-type data inside: the PDF must NOT upload; the extension
+
+@app.post("/api/shadow/scan-file")
+def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
+                     client: access.Client = Depends(require_extension)):
+    """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
+
+    The REAL type is detected from the content (not the name). Supported: PDF, DOCX, XLSX,
+    PPTX, XLS, CSV, TXT, JSON, XML, PNG, JPEG, WEBP (images via local OCR).
+    upload_original=True  -> the original file may be attached (ALLOW, or WARN confirmed with
+                             nothing to pseudonymize).
+    text + entities       -> REDACT-type data inside: the file must NOT be attached; the extension
                              pseudonymizes this text locally and puts it in the message instead.
-    Files that cannot be inspected completely are never let through silently (fail closed).
+    Anything that cannot be inspected completely is blocked and logged (NO SCAN - NO SEND).
     """
+    enforce_rate(limits.file_rate, client, http_request)
     try:
         data = base64.b64decode(request.content_base64, validate=True)
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).")
-    if len(data) > MAX_PDF_BYTES:
-        raise HTTPException(status_code=413, detail=f"Το PDF ξεπερνά τα {MAX_PDF_BYTES // (1024 * 1024)} MB.")
-    if not is_pdf(data):
-        raise HTTPException(status_code=415, detail="Υποστηρίζονται μόνο αρχεία PDF.")
-    base = {"provider": request.provider_key, "team_label": request.team_label, "incident_id": None,
+    if len(data) > file_scan.MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+    base = {"provider": request.provider_key, "team_label": client.team, "incident_id": None,
             "findings": [], "entities": [], "text": None, "rules": [], "block_types": [],
-            "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None}
+            "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None}
     try:
-        extracted = extract_pdf_text(data)
-    except PdfInspectionError as exc:
-        # Encrypted, corrupt or too large to inspect in full: blocked, never forwarded unchecked.
-        return {**base, "inspection": exc.code, "action": "BLOCK", "risk": "HIGH",
-                "reason": f"{exc.message} Για ασφάλεια δεν ανεβαίνει.",
+        with limits.file_gate.slot():
+            extracted = file_scan.inspect_file(data, request.filename)
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
+    except file_scan.FileInspectionError as exc:
+        findings = [{"type": "UNINSPECTABLE_FILE", "severity": "high", "count": 1}]
+        incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file")
+        security_log.event("file_blocked", client=client.audit_id, provider=request.provider_key,
+                           reason=exc.code, size=len(data), incident=incident["id"])
+        return {**base, "inspection": exc.code, "action": "BLOCK", "risk": "HIGH", "findings": findings,
+                "incident_id": incident["id"], "reason": f"{exc.message} Για ασφάλεια δεν αποστέλλεται.",
                 "forward_allowed": False, "upload_original": False}
     finally:
         del data
-    text = extracted["text"]
+    kind, text = extracted["kind"], extracted.get("text") or ""
+    content_type = incident_content_type(kind)
     if not text.strip():
-        # Image-only PDF (e.g. a scan): there is no text to inspect. Treated as WARN.
-        return {**base, "inspection": "no_text", "pages": extracted["pages"], "action": "WARN", "risk": "MEDIUM",
-                "reason": "Το PDF δεν έχει αναγνώσιμο κείμενο (π.χ. σκαναρισμένο έγγραφο ή εικόνα), οπότε το περιεχόμενό του δεν μπορεί να ελεγχθεί.",
+        # Inspected, but there is no text at all (e.g. a photo, or a scan where OCR found nothing).
+        findings = [{"type": "NO_TEXT_CONTENT", "severity": "medium", "count": 1}]
+        incident = None
+        if request.confirm_warning and request.warn_incident_id:
+            incident = confirm_warning_incident(request.warn_incident_id, client.audit_id, request.provider_key)
+        if incident is None:
+            incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type)
+            if request.confirm_warning:
+                incident = confirm_warning_incident(incident["id"], client.audit_id, request.provider_key) or incident
+        return {**base, "kind": kind, "inspection": "no_text", "pages": extracted.get("pages"), "action": "WARN",
+                "risk": "MEDIUM", "findings": findings, "incident_id": incident["id"],
+                "reason": "Το αρχείο δεν περιέχει αναγνώσιμο κείμενο, οπότε το περιεχόμενό του (π.χ. φωτογραφία) "
+                          "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
                 "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
+    is_image = kind in file_scan.IMAGE_KINDS
     scan_result, policy, allowed, _, incident = policy_check(
-        text, user_id=f"team:{request.team_label}", provider=request.provider_key,
+        text, user_id=client.audit_id, provider=request.provider_key,
         confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
-        content_type="pdf")
+        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image)
     entities = scan_result["entities"] if allowed else []
     return {
         **base,
-        "inspection": "ok",
-        "pages": extracted["pages"],
+        "kind": kind,
+        "inspection": "ocr" if extracted.get("ocr") else "ok",
+        "pages": extracted.get("pages"),
         "chars": len(text),
         "incident_id": incident["id"],
         "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
         "rules": policy["rules"], "block_types": policy["block_types"],
         "warn_types": policy["warn_types"], "redact_types": policy["redact_types"],
-        "redact_token_types": sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE}),
+        "redact_token_types": _redact_token_types(),
         "findings": scan_result["findings"],
         "forward_allowed": allowed,
         "upload_original": allowed and not entities,
         # Only when values must be pseudonymized: the text goes back to the user's own browser.
-        "text": text if entities else None,
-        "entities": entities,
+        "text": text if (entities and not is_image) else None,
+        "entities": entities if not is_image else [],
     }
-
-
-def verify_discovery(token: str | None):
-    expected = os.getenv("SHADOW_INGEST_TOKEN", "")
-    if not expected or not token or not same_secret(token, expected):
-        raise HTTPException(status_code=401, detail="Invalid discovery token")
 
 
 class PolicyPreviewRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=5000)
 
 
-@app.get("/api/shadow/policy", dependencies=[Depends(require_discovery)])
-def shadow_policy(x_discovery_token: str | None = Header(default=None)):
-    """DLP matrix for the extension's settings page. Also used to validate the extension token."""
-    verify_discovery(x_discovery_token)
+@app.get("/api/shadow/policy")
+def shadow_policy(client: access.Client = Depends(require_extension)):
+    """DLP matrix for the extension's settings page."""
     return {"rows": [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]}
                      for row in POLICY_TABLE]}
 
 
-@app.post("/api/shadow/policy-preview", dependencies=[Depends(require_discovery)])
-def shadow_policy_preview(request: PolicyPreviewRequest,
-                          x_discovery_token: str | None = Header(default=None)):
+@app.post("/api/shadow/policy-preview")
+def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
+                          client: access.Client = Depends(require_extension)):
     """Dry run from the extension's settings page: what would the DLP policy do with this text?
     Nothing is stored (no incident) and nothing is sent to any AI provider."""
-    verify_discovery(x_discovery_token)
-    scan = scan_prompt(request.prompt)
+    enforce_rate(limits.scan_rate, client, http_request)
+    scan = guarded_scan(request.prompt)
     policy = evaluate_policy(scan["findings"])
     entities = redact_entities(scan["entities"]) if policy["action"] != "BLOCK" else []
     return {
@@ -808,6 +937,108 @@ def shadow_policy_preview(request: PolicyPreviewRequest,
         "rules": [{**r, "label": CATEGORY_LABELS.get(r["type"], r["type"])} for r in policy["rules"]],
         "findings": scan["findings"], "entities": entities, "stored": False,
     }
+
+
+# ------------------------- Extension identity & central policy -------------------------
+# The SERVER is the source of truth for the extension's security settings. The extension
+# cannot switch Prompt Guard off; it applies this policy and fails closed without it.
+EXTENSION_POLICY = {
+    "policy_version": "2026-11-29.1",
+    "prompt_guard_required": True,
+    "user_can_disable": False,
+    "file_inspection_required": True,
+    "block_unknown_files": True,
+    "max_file_bytes": file_scan.MAX_FILE_BYTES,
+    "supported_kinds": sorted(file_scan.SUPPORTED_KINDS - {"doc"}),
+    # Real values are never written into the AI site's page; they are shown only in the
+    # extension's own "Restore" view.
+    "restore_in_page": False,
+    "fail_closed": True,
+}
+
+
+class EnrollRequest(BaseModel):
+    code: str = Field(min_length=16, max_length=40)
+    extension_version: str | None = Field(default=None, max_length=20, pattern=r"^[0-9A-Za-z.\-]{1,20}$")
+
+
+@app.post("/api/extension/enroll")
+def extension_enroll(body: EnrollRequest, request: Request):
+    """One-time enrolment code (from an admin) -> this install's own credential."""
+    ip = client_ip(request)
+    if not limits.enroll_rate.allow(f"ip:{ip}"):
+        raise HTTPException(status_code=429, detail="Πάρα πολλές προσπάθειες. Δοκίμασε ξανά αργότερα.")
+    result = installs.enroll(body.code, body.extension_version)
+    if result is None:
+        security_log.event("enroll_failed", ip=ip)
+        raise HTTPException(status_code=400, detail="Ο κωδικός εγγραφής δεν είναι έγκυρος, έχει λήξει ή έχει χρησιμοποιηθεί.")
+    install, credential = result
+    installs.audit(install["created_by"] or "admin", "INSTALL_ENROLLED", install["install_uid"], f"ομάδα {install['team_label']}")
+    security_log.event("install_enrolled", install=install["install_uid"], team=install["team_label"])
+    return {"credential": credential, "install_uid": install["install_uid"], "team_label": install["team_label"],
+            "expires_at": install["expires_at"], "policy": EXTENSION_POLICY}
+
+
+@app.post("/api/extension/rotate")
+def extension_rotate(request: Request, client: access.Client = Depends(require_extension)):
+    """New secret for this install; the old one stops working at once (reuse => revocation)."""
+    result = installs.rotate(client.install_id, client.install_hash)
+    if result is None:
+        raise HTTPException(status_code=409, detail="Η ανανέωση των credentials δεν ήταν δυνατή.")
+    credential, expires = result
+    security_log.event("install_rotated", client=client.audit_id)
+    return {"credential": credential, "expires_at": expires}
+
+
+@app.get("/api/extension/policy")
+def extension_policy(client: access.Client = Depends(require_extension)):
+    return {**EXTENSION_POLICY, "team_label": client.team, "credential_rotate": client.rotate}
+
+
+class EnrollCodeRequest(BaseModel):
+    team_label: str = Field(default="Unassigned", max_length=40)
+
+    @field_validator("team_label")
+    @classmethod
+    def valid_team(cls, value):
+        value = value.strip() or "Unassigned"
+        if not re.fullmatch(r"[\w .-]{1,40}", value):
+            raise ValueError("Use a team code/name only; do not enter an employee name")
+        return value
+
+
+@app.post("/api/admin/installs/enroll-code", dependencies=[Depends(require_admin)])
+def admin_create_enroll_code(body: EnrollCodeRequest, request: Request):
+    actor, _ = admin_actor(request)
+    code, expires = installs.create_enrollment_code(body.team_label, actor)
+    installs.audit(actor, "ENROLL_CODE_CREATED", body.team_label, f"λήγει {expires.isoformat(timespec='minutes')}")
+    # Shown once; only its hash is stored.
+    return {"code": code, "team_label": body.team_label, "expires_at": expires}
+
+
+@app.get("/api/admin/installs", dependencies=[Depends(require_admin)])
+def admin_list_installs():
+    return {"installs": installs.list_installs()}
+
+
+class RevokeRequest(BaseModel):
+    reason: str = Field(default="revoked by admin", min_length=3, max_length=120)
+
+
+@app.post("/api/admin/installs/{install_id}/revoke", dependencies=[Depends(require_admin)])
+def admin_revoke_install(install_id: int, body: RevokeRequest, request: Request):
+    actor, _ = admin_actor(request)
+    row = installs.revoke(install_id, body.reason)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Install not found")
+    installs.audit(actor, "INSTALL_REVOKED", row["install_uid"], body.reason)
+    security_log.event("install_revoked", reason="admin", install=row["install_uid"], actor=actor)
+    return {"ok": True, "install_uid": row["install_uid"], "revoked_at": row["revoked_at"]}
+
+
+@app.get("/api/admin/security-audit", dependencies=[Depends(require_admin)])
+def admin_security_audit(limit: int = 100):
+    return {"events": installs.recent_audit(max(1, min(limit, 500)))}
 
 
 @app.get("/api/admin/shadow/inventory", dependencies=[Depends(require_admin)])
@@ -829,10 +1060,12 @@ def admin_shadow_events(limit: int = 100, x_admin_token: str | None = Header(def
 
 
 @app.patch("/api/admin/shadow/tools/{tool_id}", dependencies=[Depends(require_admin)])
-def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest,
-                             x_admin_token: str | None = Header(default=None)):
+def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, http_request: Request):
+    actor, _ = admin_actor(http_request)
     try:
         tool = update_shadow_tool_status(tool_id, request.status)
+        if tool is not None:
+            installs.audit(actor, "AI_TOOL_STATUS", tool["domain"], request.status)
     except Exception as exc:
         logger.exception("Could not update Shadow AI policy")
         raise HTTPException(status_code=503, detail="Could not update AI tool status") from exc
@@ -866,16 +1099,25 @@ EXTENSION_DIR = _find_extension_dir()
 EXTENSION_BROWSERS = {"firefox": "Mozilla Firefox (121+)", "chrome": "Google Chrome / Edge / Brave"}
 
 
+_ZIP_CACHE: dict[tuple[str, str], bytes] = {}
+
+
 def _extension_zip(browser: str) -> bytes:
-    """Zip of the extension folder, built on request so it always matches the running version.
+    """Zip of the extension folder, built once per browser+version (cached), so unauthenticated
+    callers cannot make the server rebuild archives on every request.
     manifest.json sits at the root of the archive (required by Firefox and Chrome)."""
     folder = EXTENSION_DIR / browser
+    version = json.loads((folder / "manifest.json").read_text(encoding="utf-8")).get("version", "")
+    cached = _ZIP_CACHE.get((browser, version))
+    if cached is not None:
+        return cached
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(folder.rglob("*")):
             if path.is_file() and not path.name.startswith(".") and "__pycache__" not in path.parts:
                 zf.write(path, path.relative_to(folder).as_posix())
-    return buf.getvalue()
+    _ZIP_CACHE[(browser, version)] = buf.getvalue()
+    return _ZIP_CACHE[(browser, version)]
 
 
 @app.get("/api/extension/info")
@@ -955,16 +1197,19 @@ def auth_login(body: LoginRequest, request: Request):
     check_same_origin(request)
     email, ip = auth.normalize_email(body.email), client_ip(request)
     if auth.login_by_email.blocked(email) or auth.login_by_ip.blocked(ip):
+        security_log.event("login_throttled", user=email, ip=ip)
         raise HTTPException(status_code=429, detail="Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε 15 λεπτά.")
     user = auth.get_user_by_email(email)
     ok = auth.verify_password(body.password, user["password_hash"] if user else None)
     if not ok or user is None or user["disabled"]:
         auth.login_by_email.hit(email)
         auth.login_by_ip.hit(ip)
+        security_log.event("login_failed", user=email, ip=ip)
         # Same message whether the email exists, the password is wrong or the account is disabled.
         raise HTTPException(status_code=401, detail="Λάθος email ή κωδικός.")
     auth.login_by_email.clear(email)
     token, max_age = auth.create_session(user["id"], body.remember)
+    security_log.event("login_ok", user=email, ip=ip)
     payload = {"user": auth.public_user(user), "redirect": safe_next(body.next, user)}
     return with_session(JSONResponse(payload), request, token, max_age)
 
@@ -1132,6 +1377,7 @@ def admin_update_user(user_id: int, body: UserUpdateRequest, request: Request):
     auth.update_user(user_id, body.role, body.disabled, body.name)
     if body.role is not None and body.role != user["role"]:
         auth.log_activity(actor, "ROLE", user["email"], f"{ROLE_EL[user['role']]} → {ROLE_EL[body.role]}")
+        auth.delete_user_sessions(user_id)          # privilege change: sign in again with the new role
     if body.disabled is not None and body.disabled != user["disabled"]:
         auth.log_activity(actor, "DISABLE" if body.disabled else "ENABLE", user["email"])
         if body.disabled:

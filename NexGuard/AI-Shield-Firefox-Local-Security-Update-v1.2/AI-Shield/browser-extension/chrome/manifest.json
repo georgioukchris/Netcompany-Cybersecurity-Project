@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AI Shield — Shadow Radar",
-  "version": "1.5.1",
-  "description": "AI domain discovery and reversible pseudonymization ([PERSON_001]) of prompts and attached PDFs, with local de-anonymization of AI responses.",
+  "version": "2.0.0",
+  "description": "Mandatory DLP for AI sites: every prompt and file is checked by your AI Shield backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
   "permissions": [
     "tabs",
     "storage"
@@ -33,5 +33,15 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "action": {
+    "default_title": "AI Shield — Επαναφορά τιμών",
+    "default_popup": "restore.html"
+  },
+  "storage": {
+    "managed_schema": "managed_schema.json"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  }
 }

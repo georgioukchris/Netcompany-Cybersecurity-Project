@@ -43,12 +43,12 @@ The local scanner uses regular expressions and conservative phrase heuristics. I
 ## Firefox setup
 
 1. Copy `.env.example` to `.env` in the project root.
-2. Set strong random values for `POSTGRES_PASSWORD`, `ADMIN_API_TOKEN`, and `SHADOW_INGEST_TOKEN`. For example, generate values with `openssl rand -hex 32`. Do not paste these values into support chats or commit `.env`.
+2. Set a strong random `POSTGRES_PASSWORD` (32+ characters) and the first admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`). Generate secrets with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Do not commit `.env`.
 3. Start the stack from the project directory: `docker compose up --build -d`.
 4. Verify `http://localhost:8000/health` returns `status: ok`, then open `http://localhost:8000/app/`.
 5. Open `about:debugging#/runtime/this-firefox`.
 6. Choose **This Firefox** → **Load Temporary Add-on…** and select `browser-extension/firefox/manifest.json`.
-7. Open the extension's options page. Set API URL to `http://localhost:8000`, paste the value of `SHADOW_INGEST_TOKEN`, choose a team label, and enable Prompt Guard.
+7. In the Admin Console → **Browser extensions**, create a one-time enrolment code for the team. Open the extension's options page, set API URL to `http://localhost:8000`, paste the code and press **Εγγραφή**. Prompt Guard is mandatory and has no switch.
 8. Reload any already-open ChatGPT.com tab after enabling the extension.
 
 ## Privacy and network behavior
@@ -56,7 +56,7 @@ The local scanner uses regular expressions and conservative phrase heuristics. I
 - The prompt is sent to the configured AI Shield backend only at the moment the user presses Send/Enter.
 - With this Docker configuration, the backend port is bound to `127.0.0.1` and is not exposed on the LAN.
 - Prompt contents and matched values are processed in memory. Incident records contain provider, team label, policy action/risk and finding types/counts, not raw prompt text.
-- The extension stores its local settings and shared local-backend token in Firefox extension storage.
+- The extension stores its backend URL and its own per-install credential in extension storage (never shared with other installs). The pseudonym vault lives only in memory (`storage.session`, trusted contexts) and real values are shown only in the extension's Restore view, never in the AI page.
 - The Gemini API key is optional for this ChatGPT.com workflow. It is used only by the separate User Dashboard's Gemini chat.
 
 ## Important limitations

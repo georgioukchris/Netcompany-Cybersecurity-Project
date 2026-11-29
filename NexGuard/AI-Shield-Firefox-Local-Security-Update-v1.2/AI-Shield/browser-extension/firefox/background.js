@@ -1,34 +1,115 @@
-/* AI Shield Shadow Radar — metadata-only browser discovery
- * + Reversible Privacy Engine vault (pseudonym <-> real value, memory only). */
+/* AI Shield Shadow Radar — background worker.
+ *  - Per-install identity: enrolled with a one-time code, own revocable credential (no shared token).
+ *  - The SERVER policy is the source of truth: Prompt Guard is always on and cannot be disabled here.
+ *  - Reversible Privacy Engine vault (pseudonym <-> real value) lives ONLY in this worker's memory /
+ *    storage.session (trusted contexts). Real values are never sent to content scripts or AI pages;
+ *    they are revealed only to the extension's own pages (Restore view).
+ */
 const api = globalThis.browser || globalThis.chrome;
 // Chrome MV3 service worker loads the shared engine here; Firefox lists it in manifest.background.scripts.
 if (!globalThis.AIShieldPseudo && typeof importScripts === "function") importScripts("pseudonym-core.js");
 const Pseudo = globalThis.AIShieldPseudo;
 const DEFAULT_API = "http://localhost:8000";
+const ROTATE_BEFORE_MS = 7 * 24 * 3600 * 1000;
 let catalogCache = [];
 let catalogFetchedAt = 0;
-let installIdCache = null;
 
-async function getSettings() {
-  const data = await api.storage.local.get(["settings"]);
-  return data.settings || { apiBase: DEFAULT_API, discoveryToken: "", teamLabel: "Unassigned" };
+// ------------------------------------------------------------------ settings & identity
+async function managedSettings() {
+  // Enterprise policy (chrome.storage.managed / Firefox policies.json) overrides local settings.
+  try { return (api.storage.managed && (await api.storage.managed.get(null))) || {}; } catch { return {}; }
 }
-async function getInstallId() {
-  if (installIdCache) return installIdCache;
-  const data = await api.storage.local.get(["installId"]);
-  installIdCache = data.installId || crypto.randomUUID();
-  if (!data.installId) await api.storage.local.set({ installId: installIdCache });
-  return installIdCache;
+async function getSettings() {
+  const local = (await api.storage.local.get(["settings"])).settings || {};
+  const managed = await managedSettings();
+  // promptGuardEnabled is NOT a user setting any more: it is always true.
+  return { apiBase: DEFAULT_API, ...local, ...managed, promptGuardEnabled: true };
+}
+async function getIdentity() {
+  return (await api.storage.local.get(["identity"])).identity || null;
+}
+async function setIdentity(identity) {
+  await api.storage.local.set({ identity });
 }
 function normalizedBase(value) {
   return String(value || DEFAULT_API).trim().replace(/\/+$/, "");
 }
+function extensionVersion() {
+  try { return api.runtime.getManifest().version; } catch { return ""; }
+}
+
+async function apiFetch(path, { method = "GET", body, auth = true, timeout = 30000 } = {}) {
+  const settings = await getSettings();
+  const headers = { "X-Extension-Version": extensionVersion() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (auth) {
+    const id = await getIdentity();
+    if (!id || !id.credential) throw new Error("Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του AI Shield και βάλε τον κωδικό εγγραφής από τον διαχειριστή.");
+    headers.Authorization = `Bearer ${id.credential}`;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const response = await fetch(`${normalizedBase(settings.apiBase)}${path}`, {
+      method, headers, cache: "no-store", signal: ctrl.signal,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && auth) {
+      // Revoked / expired / reused credential: forget it so the user must enrol again.
+      const id = await getIdentity();
+      if (id) await setIdentity({ ...id, credential: null, invalidReason: data.detail || "401" });
+    }
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    if (auth && data && data.credential_rotate === true) rotateCredential().catch(() => {});
+    return data;
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("Λήξη χρόνου ελέγχου.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function enroll(code) {
+  const data = await apiFetch("/api/extension/enroll", {
+    method: "POST", auth: false, body: { code: String(code || "").trim(), extension_version: extensionVersion() }
+  });
+  await setIdentity({ credential: data.credential, installUid: data.install_uid, team: data.team_label,
+                      expiresAt: data.expires_at, enrolledAt: new Date().toISOString() });
+  await api.storage.local.set({ serverPolicy: data.policy || null });
+  return { installUid: data.install_uid, team: data.team_label, expiresAt: data.expires_at };
+}
+
+let rotating = null;
+async function rotateCredential() {
+  if (rotating) return rotating;
+  rotating = (async () => {
+    const id = await getIdentity();
+    if (!id || !id.credential) return null;
+    const data = await apiFetch("/api/extension/rotate", { method: "POST", body: {} });
+    await setIdentity({ ...id, credential: data.credential, expiresAt: data.expires_at });
+    return data.expires_at;
+  })().finally(() => { rotating = null; });
+  return rotating;
+}
+async function rotateIfDue() {
+  const id = await getIdentity();
+  if (id && id.credential && id.expiresAt && Date.parse(id.expiresAt) - Date.now() < ROTATE_BEFORE_MS) {
+    try { await rotateCredential(); } catch { /* retried on next use */ }
+  }
+}
+
+async function refreshPolicy() {
+  const policy = await apiFetch("/api/extension/policy");
+  await api.storage.local.set({ serverPolicy: policy });
+  return policy;
+}
+
+// ------------------------------------------------------------------ Shadow Radar
 async function loadCatalog(force = false) {
   if (!force && catalogCache.length && Date.now() - catalogFetchedAt < 10 * 60 * 1000) return catalogCache;
-  const settings = await getSettings();
-  const response = await fetch(`${normalizedBase(settings.apiBase)}/api/shadow/catalog`, { cache: "no-store" });
-  if (!response.ok) throw new Error(`Catalog request failed: HTTP ${response.status}`);
-  const data = await response.json();
+  const data = await apiFetch("/api/shadow/catalog", { auth: false });
   catalogCache = Array.isArray(data.tools) ? data.tools : [];
   catalogFetchedAt = Date.now();
   return catalogCache;
@@ -37,27 +118,10 @@ function matchDomain(hostname, catalog) {
   const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
   return catalog.find(item => host === item.domain || host.endsWith(`.${item.domain}`));
 }
-async function sendDomainEvent(domain) {
-  const settings = await getSettings();
-  if (!settings.discoveryToken) throw new Error("Discovery token is not configured");
-  const response = await fetch(`${normalizedBase(settings.apiBase)}/api/shadow/events`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Discovery-Token": settings.discoveryToken
-    },
-    body: JSON.stringify({
-      domain,
-      install_id: await getInstallId(),
-      team_label: settings.teamLabel || "Unassigned"
-    })
-  });
-  if (!response.ok) throw new Error(`Event ingestion failed: HTTP ${response.status}`);
-}
 async function inspectTab(tabId, rawUrl) {
+  const stored = await api.storage.local.get(["lastDomainByTab"]);
+  const lastByTab = stored.lastDomainByTab || {};
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-    const stored = await api.storage.local.get(["lastDomainByTab"]);
-    const lastByTab = stored.lastDomainByTab || {};
     lastByTab[String(tabId)] = "";
     await api.storage.local.set({ lastDomainByTab: lastByTab });
     return;
@@ -68,27 +132,20 @@ async function inspectTab(tabId, rawUrl) {
   let catalog;
   try { catalog = await loadCatalog(); } catch { return; }
   const match = matchDomain(hostname, catalog);
-  const stored = await api.storage.local.get(["lastDomainByTab"]);
-  const lastByTab = stored.lastDomainByTab || {};
-  const previous = lastByTab[String(tabId)] || "";
   if (!match) {
     lastByTab[String(tabId)] = "";
     await api.storage.local.set({ lastDomainByTab: lastByTab });
     return;
   }
-  if (previous === match.domain) return;
+  if ((lastByTab[String(tabId)] || "") === match.domain) return;
   try {
-    // Mark the domain as seen only after the backend confirms the event.
-    // This permits retries after an offline backend or invalid token.
-    await sendDomainEvent(match.domain);
+    await apiFetch("/api/shadow/events", { method: "POST", body: { domain: match.domain } });
     lastByTab[String(tabId)] = match.domain;
     await api.storage.local.set({ lastDomainByTab: lastByTab });
   } catch (error) {
-    // Do not log URLs, titles or page content. Only a generic error is exposed in extension console.
     console.warn("AI Shield discovery event could not be sent.", error.message);
   }
 }
-
 api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === "complete" && tab && tab.url) inspectTab(tabId, tab.url);
 });
@@ -105,12 +162,11 @@ api.tabs.onRemoved.addListener(async tabId => {
   await api.storage.local.set({ lastDomainByTab: lastByTab });
 });
 
-// --------------------- Reversible Privacy Engine vault ---------------------
-// The mapping [PERSON_001] -> "John Smith" never leaves this browser. It is kept in
-// storage.session (RAM only, wiped when the browser closes) so it survives the
-// background/service worker being suspended. It is never sent to the backend.
+// ------------------------------------------------------------------ vault (memory only)
 const VAULT_KEY = "aiShieldVault";
 const sessionArea = api.storage && api.storage.session ? api.storage.session : null;
+// Explicitly keep storage.session away from content scripts (Chrome default, made explicit).
+try { if (sessionArea && sessionArea.setAccessLevel) sessionArea.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }); } catch { /* Firefox: session is extension-only */ }
 let vaultMem = null;
 let vaultLock = Promise.resolve();
 
@@ -133,134 +189,160 @@ function withVault(fn) {
   vaultLock = run.catch(() => {});
   return run;
 }
-async function broadcastVault() {
-  const tokens = { ...(await loadVault()).byToken };
-  let tabs = [];
-  try { tabs = await api.tabs.query({}); } catch { return; }
-  for (const tab of tabs) {
-    if (tab.id === undefined) continue;
-    // Only tabs running prompt-guard.js (the supported AI sites) have a listener.
-    Promise.resolve(api.tabs.sendMessage(tab.id, { type: "AI_SHIELD_VAULT_UPDATED", tokens })).catch(() => {});
-  }
+
+// ------------------------------------------------------------------ messaging
+function fromThisExtension(sender) {
+  return !!sender && sender.id === api.runtime.id;
+}
+/** Extension pages only (options / restore popup): never a content script in a web page. */
+function fromExtensionPage(sender) {
+  if (!fromThisExtension(sender) || sender.tab) return false;
+  const origin = api.runtime.getURL("");
+  return typeof sender.url === "string" && sender.url.startsWith(origin);
+}
+// Messages that reveal real vault values or manage identity: extension pages only.
+const PAGE_ONLY = new Set(["AI_SHIELD_RESTORE", "AI_SHIELD_VAULT_SNAPSHOT", "AI_SHIELD_VAULT_CLEAR",
+  "AI_SHIELD_ENROLL", "AI_SHIELD_STATUS", "AI_SHIELD_POLICY_ROWS", "AI_SHIELD_POLICY_PREVIEW", "AI_SHIELD_FORGET_IDENTITY"]);
+
+function respond(promise, sendResponse) {
+  promise.then(sendResponse).catch(error => sendResponse({ error: error.message }));
+  return true;
+}
+
+async function vaultMatchesFor(prompt) {
+  // Values already in the vault will be pseudonymized too: tell the backend only TYPES and counts.
+  const out = [];
+  try {
+    const probe = Pseudo.pseudonymize(JSON.parse(JSON.stringify(await loadVault())), String(prompt || ""), []);
+    const counts = {};
+    for (const r of probe.replaced) {
+      const m = /^\[([A-Z_]+)_\d+\]$/.exec(r.token);
+      if (m) counts[m[1]] = (counts[m[1]] || 0) + 1;
+    }
+    for (const [token_type, count] of Object.entries(counts)) out.push({ token_type, count });
+  } catch { /* vault unavailable: the scan still runs */ }
+  return out;
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message && message.type === "AI_SHIELD_PSEUDONYMIZE") {
-    withVault(async vault => {
-      const result = Pseudo.pseudonymize(vault, String(message.prompt || ""), message.entities || [],
-        Array.isArray(message.allowedPrefixes) ? message.allowedPrefixes : undefined);
-      if (result.replaced.length) await saveVault();
-      return result;
-    }).then(async result => {
-      sendResponse(result);
-      if (result.replaced.length) await broadcastVault();
-    }).catch(error => sendResponse({ error: error.message }));
-    return true;
+  if (!message || typeof message.type !== "string" || !fromThisExtension(sender)) return false;
+  if (PAGE_ONLY.has(message.type) && !fromExtensionPage(sender)) {
+    sendResponse({ error: "Not allowed from a web page context." });
+    return false;
   }
-  if (message && message.type === "AI_SHIELD_VAULT_SNAPSHOT") {
-    loadVault().then(v => sendResponse({ tokens: { ...v.byToken } }))
-      .catch(error => sendResponse({ error: error.message, tokens: {} }));
-    return true;
-  }
-  if (message && message.type === "AI_SHIELD_VAULT_CLEAR") {
-    withVault(async () => { vaultMem = Pseudo.newVault(); await saveVault(); })
-      .then(async () => { sendResponse({ ok: true }); await broadcastVault(); })
-      .catch(error => sendResponse({ error: error.message }));
-    return true;
-  }
-  if (message && message.type === "AI_SHIELD_SCAN_PROMPT") {
-    (async () => {
-      const settings = await getSettings();
-      if (!settings.promptGuardEnabled) throw new Error("Το Prompt Guard δεν είναι ενεργοποιημένο στις ρυθμίσεις επέκτασης.");
-      if (!settings.discoveryToken) throw new Error("Δεν έχει ρυθμιστεί το Discovery token.");
-      // Values already in the local vault (e.g. a client named in an earlier message)
-      // will be pseudonymized too. Tell the backend only their TYPES and counts so the
-      // audit log is accurate; the values and tokens never leave the browser.
-      const vaultMatches = [];
-      try {
-        const probe = Pseudo.pseudonymize(JSON.parse(JSON.stringify(await loadVault())), String(message.prompt || ""), []);
-        const counts = {};
-        for (const r of probe.replaced) {
-          const m = /^\[([A-Z_]+)_\d+\]$/.exec(r.token);
-          if (m) counts[m[1]] = (counts[m[1]] || 0) + 1;
-        }
-        for (const [token_type, count] of Object.entries(counts)) vaultMatches.push({ token_type, count });
-      } catch { /* vault unavailable: the scan still runs */ }
-      const response = await fetch(`${normalizedBase(settings.apiBase)}/api/shadow/scan-prompt`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Discovery-Token": settings.discoveryToken
-        },
-        body: JSON.stringify({
-          prompt: String(message.prompt || ""),
-          provider_key: String(message.providerKey || "unknown-ai"),
-          team_label: settings.teamLabel || "Unassigned",
-          confirm_warning: message.confirmWarning === true,
-          warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null,
-          vault_matches: vaultMatches
-        })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || `Prompt scanner HTTP ${response.status}`);
-      return data;
-    })().then(sendResponse).catch(error => sendResponse({ error: error.message }));
-    return true;
-  }
-  if (message && message.type === "AI_SHIELD_SCAN_FILE") {
-    // A PDF the user is attaching on an AI site: sent ONLY to the local AI Shield backend,
-    // which extracts its text in memory and applies the same DLP policy as for prompts.
-    (async () => {
-      const settings = await getSettings();
-      if (!settings.promptGuardEnabled) throw new Error("Το Prompt Guard δεν είναι ενεργοποιημένο στις ρυθμίσεις επέκτασης.");
-      if (!settings.discoveryToken) throw new Error("Δεν έχει ρυθμιστεί το Discovery token.");
-      const response = await fetch(`${normalizedBase(settings.apiBase)}/api/shadow/scan-file`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Discovery-Token": settings.discoveryToken },
-        body: JSON.stringify({
+  switch (message.type) {
+    case "AI_SHIELD_PSEUDONYMIZE":
+      // Returns pseudonymized TEXT and the list of TOKENS only; never real values.
+      return respond(withVault(async vault => {
+        const result = Pseudo.pseudonymize(vault, String(message.prompt || ""), message.entities || [],
+          Array.isArray(message.allowedPrefixes) ? message.allowedPrefixes : undefined);
+        if (result.replaced.length) await saveVault();
+        return { text: result.text, changed: result.changed, replaced: result.replaced.map(r => ({ token: r.token, type: r.type })) };
+      }), sendResponse);
+
+    case "AI_SHIELD_SCAN_PROMPT":
+      return respond((async () => {
+        await rotateIfDue();
+        return apiFetch("/api/shadow/scan-prompt", {
+          method: "POST",
+          body: {
+            prompt: String(message.prompt || ""),
+            provider_key: String(message.providerKey || "unknown-ai"),
+            confirm_warning: message.confirmWarning === true,
+            warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null,
+            vault_matches: await vaultMatchesFor(message.prompt)
+          }
+        });
+      })(), sendResponse);
+
+    case "AI_SHIELD_SCAN_FILE":
+      // Any attached file: sent ONLY to the AI Shield backend, which detects its real type,
+      // extracts the text in an isolated worker and applies the same DLP policy as for prompts.
+      return respond(apiFetch("/api/shadow/scan-file", {
+        method: "POST", timeout: 60000,
+        body: {
           content_base64: String(message.contentBase64 || ""),
+          filename: typeof message.filename === "string" ? message.filename.slice(0, 255) : null,
           provider_key: String(message.providerKey || "unknown-ai"),
-          team_label: settings.teamLabel || "Unassigned",
           confirm_warning: message.confirmWarning === true,
           warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null
-        })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || `File scanner HTTP ${response.status}`);
-      return data;
-    })().then(sendResponse).catch(error => sendResponse({ error: error.message }));
-    return true;
-  }
-  if (message && message.type === "AI_SHIELD_SETTINGS_UPDATED") {
-    catalogFetchedAt = 0;
-    return (async () => {
-      try {
-        await api.storage.local.set({ lastDomainByTab: {} });
-        await loadCatalog(true);
-        const tabs = await api.tabs.query({});
-        for (const tab of tabs) if (tab.id !== undefined && tab.url) await inspectTab(tab.id, tab.url);
-      } catch { /* The API may be offline; later tab navigation will retry. */ }
-    })();
+        }
+      }), sendResponse);
+
+    case "AI_SHIELD_GUARD_STATE":
+      // Content scripts learn only whether they may operate (enrolled), never the credential.
+      return respond((async () => {
+        const id = await getIdentity();
+        return { enrolled: !!(id && id.credential), guard: true };
+      })(), sendResponse);
+
+    case "AI_SHIELD_RESTORE":
+      // Extension page only: real values are shown inside the extension, never in the AI site.
+      return respond((async () => {
+        const vault = await loadVault();
+        const regex = Pseudo.buildTokenRegex(vault.byToken);
+        const res = Pseudo.restoreText(vault.byToken, regex, String(message.text || "").slice(0, 100000));
+        return { text: res ? res.text : String(message.text || ""), restored: res ? res.ranges.length : 0 };
+      })(), sendResponse);
+
+    case "AI_SHIELD_VAULT_SNAPSHOT":
+      // Pseudonyms only (for the settings page counter); values are not included.
+      return respond(loadVault().then(v => ({ tokens: Object.keys(v.byToken) })), sendResponse);
+
+    case "AI_SHIELD_VAULT_CLEAR":
+      return respond(withVault(async () => { vaultMem = Pseudo.newVault(); await saveVault(); return { ok: true }; }), sendResponse);
+
+    case "AI_SHIELD_ENROLL":
+      return respond(enroll(message.code), sendResponse);
+
+    case "AI_SHIELD_FORGET_IDENTITY":
+      return respond(setIdentity(null).then(() => ({ ok: true })), sendResponse);
+
+    case "AI_SHIELD_STATUS":
+      return respond((async () => {
+        const id = await getIdentity();
+        const settings = await getSettings();
+        let backend = false, policy = null, error = null;
+        try { await apiFetch("/health", { auth: false, timeout: 5000 }); backend = true; } catch (e) { error = e.message; }
+        if (backend && id && id.credential) {
+          try { policy = await refreshPolicy(); } catch (e) { error = e.message; }
+        }
+        return {
+          apiBase: normalizedBase(settings.apiBase), managed: Object.keys(await managedSettings()).length > 0,
+          backend, enrolled: !!(id && id.credential), team: id && id.team, installUid: id && id.installUid,
+          expiresAt: id && id.expiresAt, invalidReason: id && id.invalidReason, policy, error
+        };
+      })(), sendResponse);
+
+    case "AI_SHIELD_POLICY_ROWS":
+      return respond(apiFetch("/api/shadow/policy"), sendResponse);
+
+    case "AI_SHIELD_POLICY_PREVIEW":
+      return respond(apiFetch("/api/shadow/policy-preview", { method: "POST", body: { prompt: String(message.prompt || "") } }), sendResponse);
+
+    case "AI_SHIELD_SETTINGS_UPDATED":
+      catalogFetchedAt = 0;
+      api.storage.local.set({ lastDomainByTab: {} }).catch(() => {});
+      return false;
+
+    default:
+      return false;
   }
 });
 
-if (api.runtime && api.runtime.onStartup) {
-  api.runtime.onStartup.addListener(async () => {
-    try {
-      await api.storage.local.set({ lastDomainByTab: {} });
-      await loadCatalog(true);
-      const tabs = await api.tabs.query({});
-      for (const tab of tabs) if (tab.id !== undefined && tab.url) await inspectTab(tab.id, tab.url);
-    } catch { /* Extension remains idle until a matching AI domain is visited. */ }
-  });
+async function startup() {
+  try {
+    await api.storage.local.set({ lastDomainByTab: {} });
+    await loadCatalog(true);
+    const tabs = await api.tabs.query({});
+    for (const tab of tabs) if (tab.id !== undefined && tab.url) await inspectTab(tab.id, tab.url);
+  } catch { /* Backend may not be running yet; later navigation retries. */ }
+  // Zero-touch enrolment through enterprise policy (managed storage key "enrollmentCode").
+  try {
+    const managed = await managedSettings();
+    const id = await getIdentity();
+    if (managed.enrollmentCode && !(id && id.credential)) await enroll(managed.enrollmentCode);
+  } catch { /* the code may already be used: an admin issues a new one */ }
 }
-if (api.runtime && api.runtime.onInstalled) {
-  api.runtime.onInstalled.addListener(async () => {
-    try {
-      await api.storage.local.set({ lastDomainByTab: {} });
-      await loadCatalog(true);
-      const tabs = await api.tabs.query({});
-      for (const tab of tabs) if (tab.id !== undefined && tab.url) await inspectTab(tab.id, tab.url);
-    } catch { /* Backend may not be running at installation time; later navigation retries. */ }
-  });
-}
+if (api.runtime && api.runtime.onStartup) api.runtime.onStartup.addListener(startup);
+if (api.runtime && api.runtime.onInstalled) api.runtime.onInstalled.addListener(startup);

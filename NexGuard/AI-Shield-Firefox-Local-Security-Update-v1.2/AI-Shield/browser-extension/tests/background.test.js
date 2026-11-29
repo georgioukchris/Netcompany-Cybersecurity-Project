@@ -1,0 +1,108 @@
+// Dynamic tests of the background worker with a fake WebExtension API (node --test).
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const DIR = path.join(__dirname, "..", "chrome");
+const EXT_ID = "ext-id-123";
+const ORIGIN = `chrome-extension://${EXT_ID}/`;
+
+function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".repeat(43), team: "Finance" }, fetchImpl } = {}) {
+  const store = { identity };
+  const session = {};
+  let listener = null;
+  const requests = [];
+  const chrome = {
+    runtime: {
+      id: EXT_ID, getURL: p => ORIGIN + p, getManifest: () => ({ version: "2.0.0" }),
+      onMessage: { addListener: fn => { listener = fn; } },
+      onStartup: { addListener() {} }, onInstalled: { addListener() {} }
+    },
+    storage: {
+      local: { get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map(k => [k, store[k]])), set: async o => Object.assign(store, o) },
+      session: { get: async k => ({ [k]: session[k] }), set: async o => Object.assign(session, o), setAccessLevel() {} },
+      managed: { get: async () => ({}) }
+    },
+    tabs: { onUpdated: { addListener() {} }, onActivated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [], get: async () => ({}) }
+  };
+  const fetch = fetchImpl || (async (url, opts) => { requests.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ action: "ALLOW" }) }; });
+  const ctx = { chrome, fetch, console, setTimeout, clearTimeout, AbortController, URL, Date, JSON, Promise, Object, Array, String, Number, Set, Map, Math, RegExp, Error };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(DIR, "pseudonym-core.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(DIR, "background.js"), "utf8"), ctx);
+  const send = (message, sender) => new Promise(resolve => {
+    const async = listener(message, sender, resolve);
+    if (async !== true) resolve(undefined);
+  });
+  return { send, store, session, requests };
+}
+const contentScript = { id: EXT_ID, tab: { id: 5 }, url: "https://chatgpt.com/c/1" };
+const extensionPage = { id: EXT_ID, url: ORIGIN + "restore.html" };
+const otherExtension = { id: "evil", url: "chrome-extension://evil/x.html" };
+
+test("content script receives pseudonymized text but never real values", async () => {
+  const bg = load();
+  const res = await bg.send({ type: "AI_SHIELD_PSEUDONYMIZE", prompt: "ΑΦΜ 094014201", entities: [{ type: "AFM", token_type: "AFM", start: 4, end: 13 }] }, contentScript);
+  assert.strictEqual(res.text, "ΑΦΜ [AFM_001]");
+  assert.ok(!JSON.stringify(res).includes("094014201"));
+});
+
+test("content script cannot read the vault or restore values (DOM exposure)", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_PSEUDONYMIZE", prompt: "ΑΦΜ 094014201", entities: [{ type: "AFM", token_type: "AFM", start: 4, end: 13 }] }, contentScript);
+  for (const type of ["AI_SHIELD_RESTORE", "AI_SHIELD_VAULT_SNAPSHOT", "AI_SHIELD_VAULT_CLEAR", "AI_SHIELD_ENROLL"]) {
+    const res = await bg.send({ type, text: "[AFM_001]" }, contentScript);
+    assert.ok(res && res.error, type);
+  }
+});
+
+test("extension page can restore values locally", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_PSEUDONYMIZE", prompt: "ΑΦΜ 094014201", entities: [{ type: "AFM", token_type: "AFM", start: 4, end: 13 }] }, contentScript);
+  const res = await bg.send({ type: "AI_SHIELD_RESTORE", text: "Ο [AFM_001] είναι έγκυρος" }, extensionPage);
+  assert.strictEqual(res.text, "Ο 094014201 είναι έγκυρος");
+});
+
+test("vault snapshot lists pseudonyms only", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_PSEUDONYMIZE", prompt: "ΑΦΜ 094014201", entities: [{ type: "AFM", token_type: "AFM", start: 4, end: 13 }] }, contentScript);
+  const res = await bg.send({ type: "AI_SHIELD_VAULT_SNAPSHOT" }, extensionPage);
+  assert.deepStrictEqual([...res.tokens], ["[AFM_001]"]);
+});
+
+test("messages from another extension are ignored", async () => {
+  const bg = load();
+  const res = await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "x" }, otherExtension);
+  assert.strictEqual(res, undefined);
+});
+
+test("NO SCAN - NO SEND: without enrolment the scan fails (content script must block)", async () => {
+  const bg = load({ identity: null });
+  const res = await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "hello", providerKey: "chatgpt" }, contentScript);
+  assert.ok(res.error && /εγγεγραμμένο/.test(res.error));
+});
+
+test("scan requests carry the per-install credential, never a shared token", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "hello", providerKey: "chatgpt" }, contentScript);
+  const req = bg.requests.find(r => r.url.endsWith("/api/shadow/scan-prompt"));
+  assert.match(req.opts.headers.Authorization, /^Bearer ngx1\./);
+  assert.ok(!("X-Discovery-Token" in req.opts.headers));
+});
+
+test("a revoked credential (401) is forgotten so the extension cannot keep sending", async () => {
+  const bg = load({ fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ detail: "revoked" }) }) });
+  const res = await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "hello", providerKey: "chatgpt" }, contentScript);
+  assert.ok(res.error);
+  assert.strictEqual(bg.store.identity.credential, null);
+});
+
+test("file scans include the file name hint for real-type checking", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "chatgpt" }, contentScript);
+  const req = bg.requests.find(r => r.url.endsWith("/api/shadow/scan-file"));
+  assert.strictEqual(JSON.parse(req.opts.body).filename, "a.txt");
+});

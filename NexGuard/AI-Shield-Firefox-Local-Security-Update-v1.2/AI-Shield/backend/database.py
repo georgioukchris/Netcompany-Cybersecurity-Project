@@ -9,13 +9,14 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://ai_shield:dev_password@db:5432/ai_shield",
-)
+# No built-in default credentials: DATABASE_URL must be provided (docker-compose builds it
+# from POSTGRES_PASSWORD, which the API validates at start-up).
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 
 def get_connection():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set")
     return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5)
 
 
@@ -48,6 +49,9 @@ INCIDENT_COLUMNS = """id, user_id, tool_name, action, risk, findings, created_at
     status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type"""
 
 
+CONTENT_TYPES = {"text", "pdf", "image", "office", "data", "file"}
+
+
 def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings: list[dict],
                   content_type: str = "text") -> dict:
     # ALLOW (clean, or only low-risk basic data such as names) is logged for statistics
@@ -60,7 +64,7 @@ def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings
     """
     with get_connection() as conn:
         return conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
-                                    "pdf" if content_type == "pdf" else "text")).fetchone()
+                                    content_type if content_type in CONTENT_TYPES else "file")).fetchone()
 
 
 def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> dict | None:

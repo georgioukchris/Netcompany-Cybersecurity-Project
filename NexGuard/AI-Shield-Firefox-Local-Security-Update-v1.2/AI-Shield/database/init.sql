@@ -35,7 +35,8 @@ ALTER TABLE incidents ADD COLUMN IF NOT EXISTS user_confirmed_at TIMESTAMPTZ;
 -- What was inspected: a typed prompt ('text') or an attached PDF ('pdf'). Never the file name or content.
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS content_type VARCHAR(8) NOT NULL DEFAULT 'text';
 ALTER TABLE incidents DROP CONSTRAINT IF EXISTS incidents_content_type_check;
-ALTER TABLE incidents ADD CONSTRAINT incidents_content_type_check CHECK (content_type IN ('text', 'pdf'));
+ALTER TABLE incidents ADD CONSTRAINT incidents_content_type_check
+    CHECK (content_type IN ('text', 'pdf', 'image', 'office', 'data', 'file'));
 -- Clean or low-risk scans (ALLOW) need no investigation.
 UPDATE incidents SET status = 'AUTO_CLOSED' WHERE status = 'OPEN' AND action = 'ALLOW';
 
@@ -169,3 +170,45 @@ CREATE TABLE IF NOT EXISTS account_activity (
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_account_activity_time ON account_activity (created_at DESC);
+
+
+-- ===================== Per-install extension credentials (no shared token) =====================
+-- One-time enrolment codes created by an admin (only the SHA-256 is stored, valid 24 h).
+CREATE TABLE IF NOT EXISTS enrollment_codes (
+    code_hash    CHAR(64)     PRIMARY KEY,
+    team_label   VARCHAR(40)  NOT NULL DEFAULT 'Unassigned',
+    created_by   VARCHAR(254) NOT NULL,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    expires_at   TIMESTAMPTZ  NOT NULL,
+    used_at      TIMESTAMPTZ,
+    install_id   BIGINT
+);
+-- Each browser-extension install has its own revocable, expiring, rotatable credential.
+CREATE TABLE IF NOT EXISTS extension_installs (
+    id                    BIGSERIAL PRIMARY KEY,
+    install_uid           VARCHAR(40)  NOT NULL UNIQUE,
+    secret_hash           CHAR(64)     NOT NULL,
+    previous_secret_hash  CHAR(64),
+    team_label            VARCHAR(40)  NOT NULL DEFAULT 'Unassigned',
+    label                 VARCHAR(80),
+    created_by            VARCHAR(254),
+    created_at            TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    last_seen_at          TIMESTAMPTZ,
+    expires_at            TIMESTAMPTZ  NOT NULL,
+    revoked_at            TIMESTAMPTZ,
+    revoked_reason        VARCHAR(120),
+    guard_state           VARCHAR(12),
+    extension_version     VARCHAR(20)
+);
+CREATE INDEX IF NOT EXISTS idx_extension_installs_team ON extension_installs (team_label);
+
+-- Every change of security policy / credentials: who, what, when. Never values or prompts.
+CREATE TABLE IF NOT EXISTS security_policy_audit (
+    id          BIGSERIAL PRIMARY KEY,
+    actor       VARCHAR(254) NOT NULL,
+    action      VARCHAR(40)  NOT NULL,
+    target      VARCHAR(120) NOT NULL,
+    detail      VARCHAR(300),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_security_policy_audit_time ON security_policy_audit (created_at DESC);
