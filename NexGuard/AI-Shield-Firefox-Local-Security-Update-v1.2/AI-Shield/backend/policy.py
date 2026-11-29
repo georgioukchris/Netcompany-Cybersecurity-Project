@@ -31,6 +31,8 @@ CATEGORY_LABELS = {
     "SOURCE_CODE": "πηγαίος κώδικας",
     "LEGAL_DOCUMENT": "νομικά / στρατηγικά έγγραφα (συμβάσεις, NDA, M&A)",
     "INTERNAL_COMMS": "εσωτερική επικοινωνία διοίκησης / αδημοσίευτα δελτία τύπου",
+    "OBFUSCATED_TEXT": "αόρατοι χαρακτήρες μέσα σε λέξεις/αριθμούς (πιθανή απόκρυψη δεδομένων)",
+    "UNINSPECTABLE_FILE": "αρχείο που δεν μπορεί να ελεγχθεί με ασφάλεια",
 }
 
 CRITICAL_TYPES = {
@@ -69,6 +71,10 @@ POLICY_RULES: dict[str, str] = {
     # Εταιρικό Απόρρητο: NDAs, συμβόλαια, εσωτερικά emails -> WARN
     "LEGAL_DOCUMENT": "WARN", "INTERNAL_COMMS": "WARN", "CONFIDENTIAL": "WARN",
     "PROMPT_INJECTION": "WARN", "SOURCE_CODE": "WARN",   # (*) security signals (unchanged behaviour)
+    # Evasion signal: invisible characters inside words/numbers -> the user must confirm.
+    "OBFUSCATED_TEXT": "WARN",
+    # NO SCAN - NO SEND: a file that cannot be inspected safely is never forwarded.
+    "UNINSPECTABLE_FILE": "BLOCK",
     # Βασικά Δεδομένα: ονοματεπώνυμο, διευθύνσεις -> ALLOW
     "PERSON_NAME": "ALLOW", "ADDRESS": "ALLOW",
 }
@@ -80,6 +86,8 @@ WARN_RULES = {"WARN", "WARN_REDACT"}
 POLICY_TABLE = [
     {"category": "Διαπιστευτήρια & Secrets", "types": ["API_SECRET", "PASSWORD", "PRIVATE_KEY", "CONNECTION_STRING"],
      "action": "BLOCK", "why": "Καμία νόμιμη χρήση σε LLMs· η διαρροή σημαίνει άμεση παραβίαση."},
+    {"category": "Αρχεία που δεν ελέγχονται", "types": ["UNINSPECTABLE_FILE"],
+     "action": "BLOCK", "why": "NO SCAN — NO SEND: ό,τι δεν μπορεί να ελεγχθεί πλήρως δεν αποστέλλεται."},
     {"category": "Οικονομικά & Πληρωμές", "types": ["CREDIT_CARD", "CARD_CVV", "CARD_EXPIRY"],
      "action": "BLOCK", "why": "PCI-DSS: τα πλήρη στοιχεία καρτών δεν διακινούνται ακάλυπτα."},
     {"category": "Ευαίσθητα Προσωπικά (PII)", "types": ["AFM", "AMKA", "ID_CARD", "PASSPORT", "PERSONAL_NUMBER", "EMAIL", "PHONE", "CARD_MASKED"],
@@ -88,7 +96,7 @@ POLICY_TABLE = [
      "action": "WARN", "why": "Πλαίσιο HR/ασφαλιστικών: απαιτείται προειδοποίηση και επιβεβαίωση."},
     {"category": "Τραπεζικοί Λογαριασμοί", "types": ["IBAN", "BIC_SWIFT", "ACCOUNT_NUMBER", "FINANCIAL_SALARY", "FINANCIAL_DOCUMENT"],
      "action": "WARN_REDACT", "why": "Αναγκαία για πληρωμές: προειδοποίηση και αποστολή ως ψευδώνυμα."},
-    {"category": "Εταιρικό Απόρρητο", "types": ["LEGAL_DOCUMENT", "INTERNAL_COMMS", "CONFIDENTIAL", "PROMPT_INJECTION", "SOURCE_CODE"],
+    {"category": "Εταιρικό Απόρρητο", "types": ["LEGAL_DOCUMENT", "INTERNAL_COMMS", "CONFIDENTIAL", "PROMPT_INJECTION", "SOURCE_CODE", "OBFUSCATED_TEXT"],
      "action": "WARN", "why": "Προειδοποίηση για αποφυγή ακούσιας διαρροής εκτός εταιρείας."},
     {"category": "Βασικά Δεδομένα", "types": ["PERSON_NAME", "ADDRESS"],
      "action": "ALLOW", "why": "Χαμηλός κίνδυνος, απαραίτητα για την καθημερινή επικοινωνία."},

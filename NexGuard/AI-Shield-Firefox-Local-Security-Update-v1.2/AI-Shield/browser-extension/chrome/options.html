@@ -18,7 +18,7 @@
   <!-- live status -->
   <section class="status-grid" aria-label="Κατάσταση">
     <div class="tile glass" id="stBackend"><span class="ico i1">⇄</span><div><small>Backend</small><b>—</b><em></em></div></div>
-    <div class="tile glass" id="stToken"><span class="ico i2">🔑</span><div><small>Token επέκτασης</small><b>—</b><em></em></div></div>
+    <div class="tile glass" id="stToken"><span class="ico i2">🔑</span><div><small>Εγγραφή extension</small><b>—</b><em></em></div></div>
     <div class="tile glass" id="stGuard"><span class="ico i3">🛡</span><div><small>Prompt Guard</small><b>—</b><em></em></div></div>
     <div class="tile glass" id="stVault"><span class="ico i4">⛁</span><div><small>Vault ψευδωνύμων</small><b>—</b><em></em></div></div>
   </section>
@@ -33,18 +33,12 @@
         <label for="apiBase">API Base URL</label>
         <input id="apiBase" type="url" placeholder="http://localhost:8000" required>
 
-        <label for="discoveryToken">Token επέκτασης <span class="muted">(SHADOW_INGEST_TOKEN από το .env)</span></label>
+        <label for="enrollCode">Κωδικός εγγραφής <span class="muted">(μίας χρήσης, από Admin Console → Extensions)</span></label>
         <div class="with-btn">
-          <input id="discoveryToken" type="password" autocomplete="off" spellcheck="false" required>
-          <button type="button" class="icon" id="toggleToken" aria-label="Εμφάνιση token" title="Εμφάνιση / απόκρυψη">👁</button>
+          <input id="enrollCode" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40">
+          <button type="button" class="btn primary" id="enrollBtn">Εγγραφή</button>
         </div>
-
-        <label for="teamLabel">Ομάδα <span class="muted">(εμφανίζεται στο dashboard · όχι όνομα εργαζομένου)</span></label>
-        <input id="teamLabel" maxlength="40" placeholder="π.χ. Finance" pattern="[\p{L}\p{N} _\-]{1,40}">
-        <div class="chips" id="teamChips">
-          <button type="button">Engineering</button><button type="button">Finance</button><button type="button">HR</button>
-          <button type="button">Legal</button><button type="button">Customer-Operations</button><button type="button">Marketing</button>
-        </div>
+        <p class="note" id="identityNote">Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή.</p>
 
         <div class="test-out" id="testOut" hidden></div>
       </form>
@@ -52,14 +46,12 @@
       <!-- protection -->
       <section class="card glass">
         <div class="card-head"><div><div class="eyebrow">ΠΡΟΣΤΑΣΙΑ</div><h2>Prompt Guard</h2></div></div>
-        <label class="switch-row">
-          <span><b>Έλεγχος πριν από κάθε Send</b><small>Το μήνυμα και κάθε συνημμένο PDF ελέγχονται τοπικά με την ίδια πολιτική DLP. Ένα PDF με ευαίσθητα στοιχεία δεν ανεβαίνει: μπαίνει το κείμενό του με ψευδώνυμα. Αν ο έλεγχος αποτύχει, δεν στέλνεται τίποτα.</small></span>
-          <input type="checkbox" id="promptGuardEnabled" form="settingsForm"><i class="switch"></i>
-        </label>
-        <label class="switch-row">
-          <span><b>Επαναφορά πραγματικών τιμών στις απαντήσεις</b><small>Τα ψευδώνυμα (π.χ. [AFM_001]) γίνονται ξανά πραγματικές τιμές μόνο στη δική σου οθόνη.</small></span>
-          <input type="checkbox" id="restoreResponses" form="settingsForm"><i class="switch"></i>
-        </label>
+        <ul class="privacy">
+          <li><b>Υποχρεωτικό:</b> ορίζεται κεντρικά από τον server και δεν απενεργοποιείται από εδώ.</li>
+          <li>Ελέγχεται κάθε μήνυμα (Send, Enter, Ctrl/⌘+Enter) και κάθε συνημμένο αρχείο (PDF, Office, CSV/TXT/JSON/XML, εικόνες με OCR).</li>
+          <li>NO SCAN — NO SEND: αν ο έλεγχος δεν μπορεί να γίνει, δεν στέλνεται τίποτα.</li>
+          <li>Η σελίδα του AI δείχνει μόνο ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις από το εικονίδιο AI Shield → «Επαναφορά».</li>
+        </ul>
         <div class="sites">
           <div class="site"><span class="logo s1">C</span><div><b>ChatGPT</b><small>chatgpt.com · chat.openai.com</small></div></div>
           <div class="site"><span class="logo s2">G</span><div><b>Gemini</b><small>gemini.google.com</small></div></div>
@@ -71,13 +63,13 @@
       <section class="card glass">
         <div class="card-head"><div><div class="eyebrow">ΙΔΙΩΤΙΚΟΤΗΤΑ</div><h2>Vault ψευδωνύμων</h2></div>
           <button type="button" class="btn danger" id="clearVaultBtn">Διαγραφή vault</button></div>
-        <p class="note">Η αντιστοίχιση ψευδώνυμο ↔ τιμή υπάρχει μόνο στη μνήμη του browser, σβήνει όταν τον κλείσεις και δεν στέλνεται ποτέ στο backend ή στο AI. Μετά τη διαγραφή, οι παλιές απαντήσεις δείχνουν μόνο τα ψευδώνυμα.</p>
+        <p class="note">Η αντιστοίχιση ψευδώνυμο ↔ τιμή υπάρχει μόνο στη μνήμη του extension, σβήνει όταν κλείσεις τον browser και δεν στέλνεται ποτέ στο backend, στο AI ή στη σελίδα του AI. Μετά τη διαγραφή δεν γίνεται πια επαναφορά παλιών απαντήσεων.</p>
         <div class="token-list" id="vaultTokens"><span class="muted">Κενό</span></div>
         <ul class="privacy">
           <li>Shadow Radar: καταγράφεται μόνο το domain του AI και η ομάδα.</li>
           <li>Prompt Guard: το κείμενο ελέγχεται στη μνήμη· στη βάση μένουν μόνο τύποι και πλήθη ευρημάτων, ποτέ το prompt.</li>
-          <li>Συνημμένα PDF: διαβάζονται στη μνήμη από το δικό σου AI Shield backend· δεν αποθηκεύονται ούτε το αρχείο ούτε το όνομά του.</li>
-          <li>Το κουμπί «Copy» των σελίδων AI αντιγράφει το κείμενο με τα ψευδώνυμα.</li>
+          <li>Συνημμένα αρχεία: διαβάζονται στη μνήμη από το AI Shield backend· δεν αποθηκεύονται ούτε το αρχείο ούτε το όνομά του.</li>
+          <li>Οι πραγματικές τιμές δεν γράφονται ποτέ μέσα στη σελίδα του AI.</li>
         </ul>
       </section>
     </div>

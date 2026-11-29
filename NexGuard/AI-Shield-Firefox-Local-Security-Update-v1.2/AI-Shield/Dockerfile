@@ -1,20 +1,33 @@
-
+# Pin by digest in production: FROM python:3.12-slim@sha256:<digest>
 FROM python:3.12-slim
 
 WORKDIR /app
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Local OCR for image / scanned-PDF inspection (Greek + English). Without it, images are blocked.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ell tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
-
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ .
 COPY database/init.sql ./init.sql
 COPY frontend/ ./frontend/
-COPY browser-extension/ ./browser-extension/
+COPY browser-extension/chrome/ ./browser-extension/chrome/
+COPY browser-extension/firefox/ ./browser-extension/firefox/
+RUN rm -rf ./tests
+
+# Never run as root.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nexguard \
+ && chown -R root:root /app && chmod -R a-w /app
+USER 10001
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--limit-concurrency", "100", "--timeout-keep-alive", "5"]

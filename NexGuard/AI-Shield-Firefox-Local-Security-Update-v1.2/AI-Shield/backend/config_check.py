@@ -1,0 +1,60 @@
+"""Start-up validation of secrets and security settings. The API refuses to start with
+placeholder, short or known-default secrets (secure defaults, fail closed)."""
+from __future__ import annotations
+
+import os
+import re
+
+MIN_SECRET_LEN = 32
+KNOWN_WEAK = {
+    "change_this_admin_token", "change_this_local_password", "my_token", "change_me", "changeme", "test",
+    "password", "admin", "secret", "local_test_key", "dev_password", "dev_password_123",
+    "replace_with_a_long_random_admin_token", "replace_with_a_long_random_database_password",
+    "replace_with_a_long_random_extension_token",
+}
+PLACEHOLDER_RE = re.compile(r"^(?:change|replace|your|example|placeholder|xxx|<)", re.I)
+
+REQUIRED_SECRETS = ("POSTGRES_PASSWORD",)
+OPTIONAL_SECRETS = ("ADMIN_API_TOKEN",)       # automation token: optional, but strong if set
+
+
+class ConfigError(RuntimeError):
+    pass
+
+
+def secret_problem(name: str, value: str | None) -> str | None:
+    if not value:
+        return f"{name} δεν έχει οριστεί"
+    if value.strip().lower() in KNOWN_WEAK or PLACEHOLDER_RE.match(value.strip()):
+        return f"{name} έχει προεπιλεγμένη/placeholder τιμή"
+    if len(value) < MIN_SECRET_LEN:
+        return f"{name} πρέπει να έχει τουλάχιστον {MIN_SECRET_LEN} χαρακτήρες"
+    if len(set(value)) < 10:
+        return f"{name} έχει πολύ χαμηλή εντροπία"
+    return None
+
+
+def validate_environment(env: dict[str, str] | None = None) -> list[str]:
+    """Returns the list of problems (empty = OK)."""
+    env = dict(os.environ) if env is None else env
+    problems = []
+    for name in REQUIRED_SECRETS:
+        if (p := secret_problem(name, env.get(name))):
+            problems.append(p)
+    for name in OPTIONAL_SECRETS:
+        if env.get(name) and (p := secret_problem(name, env.get(name))):
+            problems.append(p)
+    if env.get("SHADOW_INGEST_TOKEN"):
+        problems.append("SHADOW_INGEST_TOKEN δεν υποστηρίζεται πλέον: κάθε extension παίρνει δικά του, ανακλήσιμα "
+                        "credentials μέσω enrolment code (Admin Console → Extensions)")
+    if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
+        problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
+    if env.get("DEBUG", "").lower() == "true" and env.get("PUBLIC_BASE_URL", "").startswith("https://"):
+        problems.append("DEBUG=true δεν επιτρέπεται σε δημόσια (HTTPS) εγκατάσταση")
+    return problems
+
+
+def enforce(env: dict[str, str] | None = None) -> None:
+    problems = validate_environment(env)
+    if problems:
+        raise ConfigError("Μη ασφαλής ρύθμιση — ο server δεν ξεκινά:\n  - " + "\n  - ".join(problems))

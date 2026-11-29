@@ -164,6 +164,24 @@
   <ol class="acct-log" id="acctLog"><li class="muted">—</li></ol>
 </section>
 
+<section class="panel" id="extensions">
+  <div class="panel-head">
+    <div><div class="eyebrow">EXTENSION IDENTITIES</div><h3>Browser extensions</h3>
+    <p>Κάθε extension εγγράφεται με κωδικό μίας χρήσης (24 ώρες) και παίρνει δικά του credentials, που ανανεώνονται αυτόματα και ανακαλούνται από εδώ.</p></div>
+    <button class="btn btn-outline" type="button" id="refreshInstallsBtn">↻ Ανανέωση</button>
+  </div>
+  <form id="enrollForm" class="invite-form" autocomplete="off">
+    <label for="enrollTeam">Ομάδα</label>
+    <input id="enrollTeam" maxlength="40" placeholder="π.χ. Finance" required>
+    <button class="btn btn-primary" type="submit">Νέος κωδικός εγγραφής</button>
+  </form>
+  <div class="invite-result" id="enrollResult" hidden></div>
+  <div class="table-wrap"><table><thead><tr><th>INSTALL</th><th>ΟΜΑΔΑ</th><th>ΤΕΛΕΥΤΑΙΑ ΕΠΑΦΗ</th><th>ΛΗΞΗ</th><th>ΚΑΤΑΣΤΑΣΗ</th><th></th></tr></thead>
+  <tbody id="installRows"><tr class="static"><td colspan="6" class="empty">—</td></tr></tbody></table></div>
+  <h4>Αλλαγές πολιτικής ασφαλείας</h4>
+  <ul class="acct-log" id="policyAudit"><li class="muted">—</li></ul>
+</section>
+
 
 <footer>NexGuard Security Console <span>•</span> Security today. Trust tomorrow.</footer>
 </main>
@@ -194,6 +212,6 @@
   </form>
   <div class="case-actions" id="caseActions"></div>
 </dialog>
-<script src="script.js?v=1.9.1"></script>
+<script src="script.js?v=2.0.0"></script>
 </body>
 </html>
