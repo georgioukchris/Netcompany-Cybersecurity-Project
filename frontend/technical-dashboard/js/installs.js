@@ -48,4 +48,4 @@ export async function load() {
   }
 }
 
-export default { id: "installs", init, load };
+export default { id: "extensions", init, load };

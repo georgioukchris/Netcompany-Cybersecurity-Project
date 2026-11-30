@@ -105,3 +105,37 @@ def test_install_heartbeat_is_throttled():
     assert seen() == first                                   # nothing changed: no write
     installs.touch_install(install["id"], guard_state="on", version="2.2.1")
     assert scalar("SELECT extension_version FROM extension_installs WHERE id = %s", (install["id"],)) == "2.2.1"
+
+
+def test_honeytoken_lifecycle_against_a_real_database():
+    """Create -> a prompt carrying it is blocked and the hit names the document -> revoke."""
+    import honeytokens
+    from api import services
+    row, value = honeytokens.create("IBAN", f"Συμβόλαιο IT-{uuid.uuid4().hex[:6]}", "it@example.com")
+    stored = scalar("SELECT value_digest FROM honeytokens WHERE id = %s", (row["id"],))
+    assert value.replace(" ", "") not in stored and row["value_hint"].startswith("…")
+    scan, policy, allowed, _, incident = services.policy_check(
+        f"Πλήρωσε στο {value} σήμερα", user_id="team:IT", provider="chatgpt", confirm_warning=False)
+    assert policy["action"] == "BLOCK" and not allowed
+    assert [h["id"] for h in honeytokens.hits_for_incident(incident["id"])] == [row["id"]]
+    listed = next(t for t in honeytokens.list_tokens() if t["id"] == row["id"])
+    assert listed["hits"] == 1
+    honeytokens.revoke(row["id"])
+    _, policy, _, _, _ = services.policy_check(
+        f"Πλήρωσε στο {value} σήμερα", user_id="team:IT", provider="chatgpt", confirm_warning=True)
+    assert policy["action"] == "WARN"            # revoked: just an IBAN again (WARN_REDACT)
+
+
+def test_safe_redirect_against_a_real_database():
+    import handoffs
+    with database.get_connection() as conn:
+        conn.execute("UPDATE shadow_ai_tools SET status = 'UNAPPROVED' WHERE provider_key = 'deepseek'")
+    handoffs.invalidate_status_cache()
+    assert handoffs.provider_status("deepseek") == "UNAPPROVED"
+    before = handoffs.summary(1)
+    user = auth.create_user(f"rd-{uuid.uuid4().hex[:10]}@example.com", "RD", "user", None)
+    token = handoffs.create("Ανάλυσε τα έξοδα", "deepseek", "Finance", None)
+    assert handoffs.redeem(token, user["id"])["prompt"] == "Ανάλυσε τα έξοδα"
+    after = handoffs.summary(1)
+    assert after["created"] == before["created"] + 1 and after["redeemed"] == before["redeemed"] + 1
+    assert scalar("SELECT COUNT(*) FROM safe_handoffs WHERE redeemed_by = %s", (user["id"],)) == 1

@@ -4,23 +4,25 @@
 <head>
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta content="#0b1220" name="theme-color"/>
 <title data-i18n="admin.page.1">NexGuard — Security Console</title>
-<link href="/assets/img/favicon.png?v=2.2.0" rel="icon" type="image/png"/>
-<link href="/assets/img/apple-touch-icon.png?v=2.2.0" rel="apple-touch-icon"/>
-<link href="/assets/fonts.css?v=2.2.0" rel="stylesheet"/>
-<link href="/assets/theme.css?v=2.2.0" rel="stylesheet"/>
-<link href="style.css?v=2.2.0" rel="stylesheet"/>
-<link href="/assets/ui.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/img/favicon.png?v=2.3.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.3.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.3.0" rel="stylesheet"/>
+<link href="/assets/theme.css?v=2.3.0" rel="stylesheet"/>
+<link href="style.css?v=2.3.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.3.0" rel="stylesheet"/>
 </head>
 <body>
 <div aria-hidden="true" class="backdrop"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 <div class="app">
 <header class="topbar">
-<a class="brand" data-i18n-attr="aria-label:admin.page.2.aria_label" href="/admin/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.2.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="admin.page.3"></span><small data-i18n="admin.page.4"></small></span></a>
+<a class="brand" data-i18n-attr="aria-label:admin.page.2.aria_label" href="/admin/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.3.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="admin.page.3"></span><small data-i18n="admin.page.4"></small></span></a>
 <nav class="tabs" data-i18n-attr="aria-label:admin.page.5.aria_label">
 <a class="tab active" data-i18n="admin.page.6" href="#intelligence"></a>
 <a class="tab" data-i18n="admin.page.7" href="#investigations"></a>
 <a class="tab" data-i18n="admin.page.8" href="#dlp-policy"></a>
 <a class="tab" data-i18n="admin.page.9" href="#shadow-radar"></a>
+<a class="tab" data-i18n="admin.tab.redirect" href="#safe-redirect"></a>
+<a class="tab" data-i18n="admin.tab.honeytokens" href="#honeytokens"></a>
 <a class="tab" data-i18n="admin.page.10" href="#users"></a>
 </nav>
 <div class="top-right">
@@ -123,6 +125,45 @@
 <div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.shadow-radar.24"></th><th data-i18n="admin.shadow-radar.25"></th><th data-i18n="admin.shadow-radar.26"></th><th data-i18n="admin.shadow-radar.27"></th><th data-i18n="admin.shadow-radar.28"></th><th data-i18n="admin.shadow-radar.29"></th></tr></thead><tbody id="shadowEventRows"><tr><td class="empty" colspan="6" data-i18n="admin.shadowEventRows.1"></td></tr></tbody></table></div>
 <div class="table-foot"><span data-i18n="admin.shadowRowCount.1" id="shadowRowCount"></span><span data-i18n="admin.shadow-radar.30"></span></div>
 </section>
+<section class="panel" id="safe-redirect">
+<div class="panel-head"><div><div class="eyebrow" data-i18n="admin.redirect.eyebrow"></div><h3 data-i18n="admin.redirect.title"></h3><p data-i18n="admin.redirect.intro"></p></div>
+<div class="radar-actions"><select data-i18n-attr="aria-label:admin.redirect.days_label" id="redirectDays"><option data-i18n="admin.redirect.days7" value="7"></option><option data-i18n="admin.redirect.days30" value="30"></option></select><button class="btn btn-primary" data-i18n="common.refresh" id="refreshRedirectBtn" type="button"></button></div></div>
+<div class="shadow-metrics">
+<article class="metric"><div class="metric-top"><span data-i18n="admin.redirect.m_visits"></span><b class="red">⚑</b></div><strong id="redirectVisits">—</strong><small data-i18n="admin.redirect.m_visits_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.redirect.m_created"></span><b class="cyan">↗</b></div><strong id="redirectCreated">—</strong><small data-i18n="admin.redirect.m_created_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.redirect.m_redeemed"></span><b class="blue">✓</b></div><strong id="redirectRedeemed">—</strong><small data-i18n="admin.redirect.m_redeemed_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.redirect.m_rate"></span><b>%</b></div><strong id="redirectRate">—</strong><small data-i18n="admin.redirect.m_rate_sub"></small></article>
+</div>
+<div class="radar-note" id="redirectMode"></div>
+<div class="panel-subhead"><div><b data-i18n="admin.redirect.by_provider"></b><small data-i18n="admin.redirect.by_provider_sub"></small></div></div>
+<div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.redirect.th_tool"></th><th data-i18n="admin.redirect.th_created"></th><th data-i18n="admin.redirect.th_redeemed"></th></tr></thead><tbody id="redirectProviderRows"><tr><td class="empty" colspan="3">—</td></tr></tbody></table></div>
+<div class="panel-subhead"><div><b data-i18n="admin.redirect.by_team"></b><small data-i18n="admin.redirect.by_team_sub"></small></div></div>
+<div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.redirect.th_team"></th><th data-i18n="admin.redirect.th_created"></th><th data-i18n="admin.redirect.th_redeemed"></th></tr></thead><tbody id="redirectTeamRows"><tr><td class="empty" colspan="3">—</td></tr></tbody></table></div>
+</section>
+<section class="panel" id="honeytokens">
+<div class="panel-head"><div><div class="eyebrow" data-i18n="admin.honey.eyebrow"></div><h3 data-i18n="admin.honey.title"></h3><p data-i18n="admin.honey.intro"></p></div>
+<div class="radar-actions"><button class="btn btn-outline" data-i18n="common.refresh" id="refreshHoneyBtn" type="button"></button></div></div>
+<div class="shadow-metrics">
+<article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_active"></span><b>◉</b></div><strong id="honeyActive">—</strong><small data-i18n="admin.honey.m_active_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_leaked"></span><b class="red">⚑</b></div><strong id="honeyLeaked">—</strong><small data-i18n="admin.honey.m_leaked_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_hits"></span><b class="amber">⚡</b></div><strong id="honeyHitsTotal">—</strong><small data-i18n="admin.honey.m_hits_sub"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_last"></span><b class="cyan">◷</b></div><strong id="honeyLast">—</strong><small data-i18n="admin.honey.m_last_sub"></small></article>
+</div>
+<form class="invite-card" id="honeyForm" novalidate="">
+<div class="panel-subhead"><div><b data-i18n="admin.honey.new"></b><small data-i18n="admin.honey.new_sub"></small></div></div>
+<div class="invite-fields">
+<label><span data-i18n="admin.honey.f_label"></span><input autocomplete="off" data-i18n-attr="placeholder:admin.honey.f_label_ph" id="honeyLabel" maxlength="120" required=""/></label>
+<label><span data-i18n="admin.honey.f_type"></span><select id="honeyType"><option data-i18n="admin.honey.type.AFM" value="AFM"></option><option data-i18n="admin.honey.type.IBAN" value="IBAN"></option><option data-i18n="admin.honey.type.CREDIT_CARD" value="CREDIT_CARD"></option><option data-i18n="admin.honey.type.EMAIL" value="EMAIL"></option><option data-i18n="admin.honey.type.API_SECRET" value="API_SECRET"></option></select></label>
+<span></span>
+<button class="btn btn-primary" data-i18n="admin.honey.create" id="honeyBtn" type="submit"></button>
+</div>
+<div class="invite-result" hidden="" id="honeyResult" role="status"></div>
+</form>
+<div class="panel-subhead"><div><b data-i18n="admin.honey.hits"></b><small data-i18n="admin.honey.hits_sub"></small></div></div>
+<ol class="acct-log" id="honeyHits"><li class="muted">—</li></ol>
+<div class="panel-subhead"><div><b data-i18n="admin.honey.list"></b><small data-i18n="admin.honey.list_sub"></small></div></div>
+<div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.honey.th_doc"></th><th data-i18n="admin.honey.th_type"></th><th data-i18n="admin.honey.th_hint"></th><th data-i18n="admin.honey.th_hits"></th><th data-i18n="admin.honey.th_last"></th><th data-i18n="admin.honey.th_state"></th><th></th></tr></thead><tbody id="honeyRows"><tr class="static"><td class="empty" colspan="7">—</td></tr></tbody></table></div>
+</section>
 <section class="panel users-panel" id="users">
 <div class="panel-head">
 <div><div class="eyebrow" data-i18n="admin.users.1"></div><h3 data-i18n="admin.users.2"></h3>
@@ -192,6 +233,6 @@
 </form>
 <div class="case-actions" id="caseActions"></div>
 </dialog>
-<script src="js/main.js?v=2.2.0" type="module"></script>
+<script src="js/main.js?v=2.3.0" type="module"></script>
 </body>
 </html>

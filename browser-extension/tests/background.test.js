@@ -9,7 +9,7 @@ const DIR = path.join(__dirname, "..", "chrome");
 const EXT_ID = "ext-id-123";
 const ORIGIN = `chrome-extension://${EXT_ID}/`;
 
-function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".repeat(43), team: "Finance" }, fetchImpl } = {}) {
+function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".repeat(43), team: "Finance" }, fetchImpl, onTab } = {}) {
   const store = { identity };
   const session = {};
   let listener = null;
@@ -25,7 +25,8 @@ function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".
       session: { get: async k => ({ [k]: session[k] }), set: async o => Object.assign(session, o), setAccessLevel() {} },
       managed: { get: async () => ({}) }
     },
-    tabs: { onUpdated: { addListener() {} }, onActivated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [], get: async () => ({}) }
+    tabs: { onUpdated: { addListener() {} }, onActivated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [], get: async () => ({}),
+            create: async ({ url }) => { if (onTab) onTab(url); return { id: 9 }; } }
   };
   const fetch = fetchImpl || (async (url, opts) => { requests.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ action: "ALLOW" }) }; });
   const ctx = { chrome, fetch, console, setTimeout, clearTimeout, AbortController, URL, Date, JSON, Promise, Object, Array, String, Number, Set, Map, Math, RegExp, Error };
@@ -105,4 +106,33 @@ test("file scans include the file name hint for real-type checking", async () =>
   await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "chatgpt" }, contentScript);
   const req = bg.requests.find(r => r.url.endsWith("/api/shadow/scan-file"));
   assert.strictEqual(JSON.parse(req.opts.body).filename, "a.txt");
+});
+
+test("Safe Redirect: the prompt goes only to the backend and the company chat opens with a one-time link", async () => {
+  const opened = [];
+  const calls = [];
+  const bg = load({
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, body: JSON.parse(opts.body || "{}") });
+      return { ok: true, status: 200, json: async () => ({ url: "/app/#handoff=" + "t".repeat(32) }) };
+    },
+    onTab: u => opened.push(u)
+  });
+  const res = await bg.send({ type: "AI_SHIELD_HANDOFF", prompt: "Ανάλυσε τα έξοδα", providerKey: "deepseek" }, contentScript);
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(calls.length, 1);
+  assert.ok(calls[0].url.endsWith("/api/shadow/handoff"));
+  assert.strictEqual(calls[0].body.provider_key, "deepseek");
+  assert.strictEqual(calls[0].body.prompt, "Ανάλυσε τα έξοδα");
+  assert.deepStrictEqual(opened, ["http://localhost:8000/app/#handoff=" + "t".repeat(32)]);
+});
+
+test("Safe Redirect: a backend answer that is not a handoff link is refused (no open redirect)", async () => {
+  const opened = [];
+  for (const url of ["https://evil.example/", "/app/#handoff=x", "//evil.example/app/#handoff=" + "t".repeat(32), "/login/?next=https://evil"]) {
+    const bg = load({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ url }) }), onTab: u => opened.push(u) });
+    const res = await bg.send({ type: "AI_SHIELD_HANDOFF", prompt: "x", providerKey: "deepseek" }, contentScript);
+    assert.ok(res && res.error, url);
+  }
+  assert.deepStrictEqual(opened, []);
 });

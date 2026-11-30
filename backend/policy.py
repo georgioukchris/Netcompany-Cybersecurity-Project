@@ -33,11 +33,15 @@ CATEGORY_LABELS = {
     "INTERNAL_COMMS": "εσωτερική επικοινωνία διοίκησης / αδημοσίευτα δελτία τύπου",
     "OBFUSCATED_TEXT": "αόρατοι χαρακτήρες μέσα σε λέξεις/αριθμούς (πιθανή απόκρυψη δεδομένων)",
     "UNINSPECTABLE_FILE": "αρχείο που δεν μπορεί να ελεγχθεί με ασφάλεια",
+    # Honeytoken hit (honeytokens.py). The user-facing label never says "honeytoken".
+    "PROTECTED_DOCUMENT": "δεδομένα από προστατευμένο εταιρικό έγγραφο",
+    # Prompt to an UNAPPROVED AI service while UNAPPROVED_AI_MODE=require (handoffs.py).
+    "UNAPPROVED_AI_TOOL": "μη εγκεκριμένο AI εργαλείο (χρησιμοποίησε το εταιρικό Secure AI Chat)",
 }
 
 CRITICAL_TYPES = {
     "PRIVATE_KEY", "API_SECRET", "CONNECTION_STRING", "PASSWORD", "IBAN",
-    "CREDIT_CARD", "CARD_CVV", "HEALTH_DATA", "BIOMETRIC_DATA",
+    "CREDIT_CARD", "CARD_CVV", "HEALTH_DATA", "BIOMETRIC_DATA", "PROTECTED_DOCUMENT",
 }
 
 # ---------------------------------------------------------------------------
@@ -75,6 +79,10 @@ POLICY_RULES: dict[str, str] = {
     "OBFUSCATED_TEXT": "WARN",
     # NO SCAN - NO SEND: a file that cannot be inspected safely is never forwarded.
     "UNINSPECTABLE_FILE": "BLOCK",
+    # Content of a document the company marked as confidential (honeytoken found).
+    "PROTECTED_DOCUMENT": "BLOCK",
+    # Shadow AI: only produced when UNAPPROVED_AI_MODE=require.
+    "UNAPPROVED_AI_TOOL": "BLOCK",
     # Βασικά Δεδομένα: ονοματεπώνυμο, διευθύνσεις -> ALLOW
     "PERSON_NAME": "ALLOW", "ADDRESS": "ALLOW",
 }
@@ -88,6 +96,10 @@ POLICY_TABLE = [
      "action": "BLOCK", "why": "Καμία νόμιμη χρήση σε LLMs· η διαρροή σημαίνει άμεση παραβίαση."},
     {"category": "Αρχεία που δεν ελέγχονται", "types": ["UNINSPECTABLE_FILE"],
      "action": "BLOCK", "why": "NO SCAN — NO SEND: ό,τι δεν μπορεί να ελεγχθεί πλήρως δεν αποστέλλεται."},
+    {"category": "Προστατευμένα εταιρικά έγγραφα", "types": ["PROTECTED_DOCUMENT"],
+     "action": "BLOCK", "why": "Περιεχόμενο από έγγραφα που η εταιρεία έχει σημάνει ως εμπιστευτικά δεν φεύγει προς AI."},
+    {"category": "Μη εγκεκριμένα AI εργαλεία", "types": ["UNAPPROVED_AI_TOOL"],
+     "action": "BLOCK", "why": "Μόνο όταν το απαιτεί η πολιτική· αλλιώς προτείνεται ασφαλής μεταφορά στο εταιρικό AI."},
     {"category": "Οικονομικά & Πληρωμές", "types": ["CREDIT_CARD", "CARD_CVV", "CARD_EXPIRY"],
      "action": "BLOCK", "why": "PCI-DSS: τα πλήρη στοιχεία καρτών δεν διακινούνται ακάλυπτα."},
     {"category": "Ευαίσθητα Προσωπικά (PII)", "types": ["AFM", "AMKA", "ID_CARD", "PASSPORT", "PERSONAL_NUMBER", "EMAIL", "PHONE", "CARD_MASKED"],

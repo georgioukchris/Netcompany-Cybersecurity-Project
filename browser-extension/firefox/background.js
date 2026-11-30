@@ -269,6 +269,23 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }), sendResponse);
 
+    case "AI_SHIELD_HANDOFF":
+      // Safe Redirect: the prompt goes ONLY to the AI Shield backend (kept in its memory for two
+      // minutes, single use) and the company Secure AI Chat opens with a one-time link. The link
+      // must be exactly /app/#handoff=<token> on the configured backend: no open redirect.
+      return respond((async () => {
+        const data = await apiFetch("/api/shadow/handoff", {
+          method: "POST",
+          body: { prompt: String(message.prompt || "").slice(0, 12000), provider_key: String(message.providerKey || "unknown-ai") }
+        });
+        if (typeof data.url !== "string" || !/^\/app\/#handoff=[A-Za-z0-9_-]{20,64}$/.test(data.url)) {
+          throw new Error("Μη έγκυρη απάντηση ασφαλούς μεταφοράς.");
+        }
+        const settings = await getSettings();
+        await api.tabs.create({ url: `${normalizedBase(settings.apiBase)}${data.url}` });
+        return { ok: true };
+      })(), sendResponse);
+
     case "AI_SHIELD_GUARD_STATE":
       // Content scripts learn only whether they may operate (enrolled), never the credential.
       return respond((async () => {

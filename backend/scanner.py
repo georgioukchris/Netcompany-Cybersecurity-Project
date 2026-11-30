@@ -319,6 +319,11 @@ DETECTORS: list[Detector] = [
         "regex": r"\b[A-Z]{2}\d{2}(?:[ \-./]?[A-Z0-9]{4}){2,7}(?:[ \-./]?[A-Z0-9]{1,4})?\b",
         "validator": lambda v: len(re.sub(r"[\s\-./]", "", v)) >= 15,
     },
+    {   # IBAN in lower / mixed case ("gr16 0110 …"): accepted only with a valid ISO 7064 mod-97 checksum
+        "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
+        "regex": r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ \-./]?[A-Za-z0-9]{4}){2,7}(?:[ \-./]?[A-Za-z0-9]{1,4})?(?![A-Za-z0-9])",
+        "validator": lambda v: iban_ok(v),
+    },
     {   # IBAN obfuscated with other separators / one char at a time: validated with ISO 7064 mod-97
         "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
         "regex": r"(?<![A-Za-z0-9])[A-Z][^\w\n]{0,2}[A-Z](?:[^\w\n]{0,2}\d){2}(?:[^\w\n]{0,2}[A-Z0-9]){11,30}(?![A-Za-z0-9])",

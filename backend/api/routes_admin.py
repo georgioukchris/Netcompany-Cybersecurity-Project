@@ -3,6 +3,8 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
+import handoffs
+import honeytokens
 import installs
 from api.deps import admin_actor, require_admin, session_user_from
 from api.schemas import IncidentActionRequest, ShadowToolStatusRequest
@@ -59,6 +61,8 @@ def admin_incident_detail(incident_id: int):
             "incident": with_categories(incident),
             "analysis": analyse_incident(incident, related, provider_status),
             "activity": get_incident_activity(incident_id),
+            # Honeytoken hits: which protected document the text came from.
+            "leak_sources": honeytokens.hits_for_incident(incident_id),
         }
     except HTTPException:
         raise
@@ -149,6 +153,7 @@ def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, htt
     actor, _ = admin_actor(http_request)
     try:
         tool = update_shadow_tool_status(tool_id, request.status)
+        handoffs.invalidate_status_cache()   # Safe Redirect sees the new status at once
         if tool is not None:
             installs.audit(actor, "AI_TOOL_STATUS", tool["domain"], request.status)
     except Exception as exc:

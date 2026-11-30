@@ -7,7 +7,7 @@ const MAX_CHARS = 12000;
 const ACTION_LABEL = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW", PSEUDONYMIZE: "✂️ PSEUDONYMIZE" };
 const STAT_ID = { messages: "statMessages", hidden: "statHidden", blocked: "statBlocked" };
 
-let history = [];
+let conversation = [];   // chat turns sent to the API (not window.history)
 let busy = false;
 let pendingWarning = false;
 let warnIncidentId = null;
@@ -21,7 +21,7 @@ const updateCount = () => { $("charCount").textContent = t("app.chat.count", { n
 
 // ------------------------------------------------------------------ chat
 function newChat() {
-  history = []; pendingWarning = false;
+  conversation = []; pendingWarning = false;
   for (const k of Object.keys(stats)) { stats[k] = 0; bump(k, 0); }
   const empty = el("div", "chat-empty");
   empty.append(el("div", "empty-orb"), el("h4", "", t("app.chat.new_title")), el("p", "", t("app.chat.new_text")));
@@ -62,7 +62,7 @@ async function sendMessage(confirmWarning = false) {
   const typed = $("messageInput").value.trim();
   if (!confirmWarning && !typed) { $("messageInput").focus(); return; }
   if (!confirmWarning) {
-    history.push({ role: "user", content: typed });
+    conversation.push({ role: "user", content: typed });
     addMessage("user", typed); bump("messages");
     $("messageInput").value = ""; updateCount();
   }
@@ -72,7 +72,7 @@ async function sendMessage(confirmWarning = false) {
     // NG.api: session cookie, JSON, a 401 goes to the login page, errors become Error(detail).
     const data = await NG.api("/api/chat", { json: {
       provider: $("provider").value, model: $("model").value,
-      messages: history.slice(-20),
+      messages: conversation.slice(-20),
       confirm_warning: confirmWarning,
       warn_incident_id: confirmWarning ? warnIncidentId : null,
     } });
@@ -80,7 +80,7 @@ async function sendMessage(confirmWarning = false) {
     if (data.status === "blocked") {
       setStatus(t("app.status.blocked", { reason: data.reason || t("app.status.blocked_default") }), "error"); bump("blocked");
       markLastUser("blocked", t("app.chat.not_sent"));
-      history.pop();
+      conversation.pop();
       offerSafeRewrite(data.safe_rewrite);
       return;
     }
@@ -94,7 +94,7 @@ async function sendMessage(confirmWarning = false) {
     }
     pendingWarning = false;
     if (data.reply) {
-      history.push({ role: "assistant", content: data.reply });
+      conversation.push({ role: "assistant", content: data.reply });
       addMessage("assistant", data.reply);
     }
     // pseudonymized_count = unique values hidden across the whole conversation context.
@@ -103,7 +103,7 @@ async function sendMessage(confirmWarning = false) {
     setStatus(hidden ? t("app.status.pseudonymized", { action: data.action, n: hidden }) : t("app.status.ok"), "success");
   } catch (error) {
     showError(t("app.status.error", { error: error.message }));
-    if (!confirmWarning && history.at(-1)?.role === "user") history.pop();
+    if (!confirmWarning && conversation.at(-1)?.role === "user") conversation.pop();
   } finally {
     busy = false; $("sendBtn").disabled = false; $("sendBtn").textContent = t("app.chat.send");
   }
@@ -171,8 +171,26 @@ function initPage() {
   if (!/Firefox\//.test(navigator.userAgent)) document.querySelector('.seg [data-tab="chrome"]').click();
 }
 
+/** Safe Redirect: /app/#handoff=<one-time token> from the extension. The token leaves the address
+ *  bar at once; the prompt is put in the input box and is NOT sent until the user presses Send. */
+async function redeemHandoff() {
+  const m = /^#handoff=([A-Za-z0-9_-]{20,64})$/.exec(location.hash);
+  if (!m) return;
+  window.history.replaceState(null, "", location.pathname + location.search);
+  try {
+    const data = await NG.api("/api/handoff/redeem", { json: { token: m[1] } });
+    $("messageInput").value = data.prompt;
+    updateCount();
+    $("messageInput").focus();
+    setStatus(t("app.handoff.ready", { provider: data.provider_name }), "warn");
+  } catch (err) {
+    setStatus(t("app.handoff.failed", { error: err.message }), "error");
+  }
+}
+
 await initI18n();
 initPage();
 loadExtensionInfo();
 const user = await NG.initSession();
 if (user && new URLSearchParams(location.search).get("denied") === "admin") setStatus(t("app.status.admin_only"), "warn");
+if (user) await redeemHandoff();

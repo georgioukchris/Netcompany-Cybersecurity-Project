@@ -148,3 +148,14 @@ def test_base64_wrapped_card_number_is_blocked(value):
 ])
 def test_long_identifiers_are_not_mistaken_for_base64_secrets(text):
     assert action(text) == "ALLOW"
+
+
+@pytest.mark.parametrize("text", ["IBAN gr1601101250000000012300695", "iban: Gr16 0110 1250 0000 0001 2300 695"])
+def test_lowercase_iban_is_detected(text):
+    """Lower / mixed-case IBANs were missed (found while testing honeytokens); now detected
+    when the mod-97 checksum is valid. Expected: WARN (IBAN rule)"""
+    assert action(text) == "WARN"
+
+
+def test_lowercase_iban_like_text_with_bad_checksum_is_not_an_iban():
+    assert action("Ο κωδικός gr12 3456 7890 abcd efgh ijkl μπήκε στο ticket.") == "ALLOW"

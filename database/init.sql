@@ -219,3 +219,43 @@ CREATE TABLE IF NOT EXISTS security_policy_audit (
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_security_policy_audit_time ON security_policy_audit (created_at DESC);
+
+-- Honeytokens: decoy values planted in confidential documents (backend/honeytokens.py).
+-- Only a keyed digest (HMAC-SHA256) and a short hint are stored, never the value.
+CREATE TABLE IF NOT EXISTS app_secrets (
+    name        VARCHAR(60)  PRIMARY KEY,
+    value       TEXT         NOT NULL,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS honeytokens (
+    id            SERIAL       PRIMARY KEY,
+    token_type    VARCHAR(30)  NOT NULL CHECK (token_type IN ('AFM', 'IBAN', 'CREDIT_CARD', 'EMAIL', 'API_SECRET')),
+    label         VARCHAR(120) NOT NULL,
+    value_digest  CHAR(64)     NOT NULL UNIQUE,
+    value_hint    VARCHAR(60)  NOT NULL,
+    created_by    VARCHAR(255) NOT NULL,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    revoked_at    TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS honeytoken_hits (
+    id             BIGSERIAL    PRIMARY KEY,
+    honeytoken_id  INT          NOT NULL REFERENCES honeytokens(id) ON DELETE CASCADE,
+    incident_id    BIGINT       REFERENCES incidents(id) ON DELETE SET NULL,
+    provider       VARCHAR(80),
+    source         VARCHAR(255),
+    observed_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_honeytoken_hits_token ON honeytoken_hits (honeytoken_id, observed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_honeytoken_hits_incident ON honeytoken_hits (incident_id);
+
+-- Safe Redirect (backend/handoffs.py): metadata only; the prompt itself stays in memory for 2 minutes.
+CREATE TABLE IF NOT EXISTS safe_handoffs (
+    id            BIGSERIAL    PRIMARY KEY,
+    provider_key  VARCHAR(80)  NOT NULL,
+    team_label    VARCHAR(40),
+    install_id    INT,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    redeemed_at   TIMESTAMPTZ,
+    redeemed_by   INT          REFERENCES app_users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_safe_handoffs_created ON safe_handoffs (created_at DESC);

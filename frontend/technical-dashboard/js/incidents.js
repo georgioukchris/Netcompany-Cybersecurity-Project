@@ -170,7 +170,7 @@ async function handleAction(act, id, btn) {
 }
 
 // ------------------------------ Case view ------------------------------
-async function openCase(id, resolve = false) {
+export async function openCase(id, resolve = false) {
   currentCase = id;
   $("caseTitle").textContent = t("admin.case.title", { id }); $("caseTags").innerHTML = "";
   $("caseBody").innerHTML = `<p class="muted">${esc(t("admin.case.loading"))}</p>`; $("caseActions").innerHTML = "";
@@ -219,6 +219,7 @@ function renderCase(data) {
       <div><span>${L("analyst")}</span><b>${esc(x.assigned_to || "—")}</b></div>
       <div><span>${L(x.action === "WARN" ? "user_confirmation" : "last_change")}</span><b>${esc(x.action === "WARN" ? warnConfirm : formatDate(x.status_updated_at))}</b></div>
     </div>
+    ${(data.leak_sources || []).length ? `<div class="callout warn"><b>${esc(t("admin.case.leak", { docs: data.leak_sources.map(d => d.label).join(", ") }))}</b></div>` : ""}
     <div class="callout ${exposureOk ? "ok" : "warn"}"><b>${L("exposure")}</b>${esc(a.data_exposure)}</div>
     <h4>${L("findings")}</h4>
     <div class="table-wrap"><table class="mini"><thead><tr>${["th_type", "th_category", "th_severity", "th_action", "th_count", "th_detected_by"].map(k => `<th>${L(k)}</th>`).join("")}</tr></thead><tbody>${fx}</tbody></table></div>

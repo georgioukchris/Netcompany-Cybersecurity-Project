@@ -14,8 +14,10 @@ import policy from "./policy.js";
 import shadow from "./shadow.js";
 import users from "./users.js";
 import installs from "./installs.js";
+import redirects from "./redirects.js";
+import honeytokens from "./honeytokens.js";
 
-const SECTIONS = [intelligence, incidents, policy, shadow, users, installs];
+const SECTIONS = [intelligence, incidents, policy, shadow, redirects, honeytokens, users, installs];
 const POLL_SECONDS = 30;
 
 async function loadAll() {

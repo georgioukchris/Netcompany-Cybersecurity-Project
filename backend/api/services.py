@@ -3,6 +3,7 @@ import logging
 
 from fastapi import HTTPException
 
+import honeytokens
 import limits
 import safe_rewrite
 import security_log
@@ -69,14 +70,35 @@ def guarded_scan(text: str, max_chars: int = limits.MAX_SCAN_REQUEST_CHARS) -> d
         raise HTTPException(status_code=413, detail="Το κείμενο είναι υπερβολικά μεγάλο για έλεγχο.") from exc
 
 
+def honeytoken_findings(text: str, entities: list[dict]) -> tuple[list[dict], list[int]]:
+    """PROTECTED_DOCUMENT finding + honeytoken ids when the text carries a decoy value.
+    A lookup failure never lets text through unchecked: it is logged and the scan goes on
+    with every other rule (the value is still caught by its own type, e.g. AFM -> REDACT)."""
+    try:
+        ids = honeytokens.find(text, entities)
+    except Exception:
+        logger.exception("Honeytoken lookup failed")
+        return [], []
+    if not ids:
+        return [], []
+    return [{"type": honeytokens.FINDING_TYPE, "severity": "critical", "count": len(ids)}], ids
+
+
 def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
                  content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
-                 image: bool = False, offer_rewrite: bool = False):
+                 image: bool = False, offer_rewrite: bool = False, unapproved_tool: bool = False):
+    """Scan, apply the DLP policy and record the incident.
+    unapproved_tool: the AI service is UNAPPROVED and the policy requires blocking it (Safe Redirect)."""
     scan = guarded_scan(text, max_chars)
     all_entities = scan["entities"]
     if vault_matches:
         scan["findings"] = merge_vault_findings(scan["findings"], vault_matches)
+    extra, honeytoken_ids = honeytoken_findings(text, all_entities)
+    if unapproved_tool:
+        extra.append({"type": "UNAPPROVED_AI_TOOL", "severity": "high", "count": 1})
+    if extra:
+        scan["findings"] = extra + scan["findings"]
     policy = evaluate_policy(scan["findings"])
     if image and policy["redact_types"] and policy["action"] != "BLOCK":
         # Values cannot be pseudonymized inside a picture: the image itself must not leave.
@@ -87,7 +109,10 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
     # BLOCK is never forwarded; WARN only after the user confirmed.
     allowed = action in {"ALLOW", "REDACT"} or (action == "WARN" and confirm_warning)
     scan["safe_rewrite"] = None
-    if action == "BLOCK" and offer_rewrite:
+    # No "safe version" when the whole text is the problem: a protected document stays protected
+    # without its decoy value, and an unapproved service gets the Safe Redirect instead.
+    rewrite_useful = not (honeytoken_ids or unapproved_tool)
+    if action == "BLOCK" and offer_rewrite and rewrite_useful:
         # Instead of a dead end: the same text without the forbidden values, re-scanned.
         scan["safe_rewrite"] = safe_rewrite.build_safe_rewrite(text, all_entities, lambda t: guarded_scan(t, max_chars))
     scan["all_entities"] = all_entities
@@ -106,6 +131,13 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                 incident = confirm_warning_incident(incident["id"], user_id, provider) or incident
             except Exception:
                 logger.exception("Could not record WARN confirmation")
+    if honeytoken_ids:
+        try:
+            honeytokens.record_hits(honeytoken_ids, incident["id"], provider, user_id)
+        except Exception:
+            logger.exception("Could not record honeytoken hit")
+        security_log.event("honeytoken_hit", client=user_id, provider=provider, incident=incident["id"],
+                           honeytokens=honeytoken_ids)
     security_log.event("scan", client=user_id, provider=provider, action=action, risk=policy["risk"],
                        types=[f["type"] for f in scan["findings"]], chars=len(text), content_type=content_type,
                        incident=incident["id"], safe_rewrite=bool(scan["safe_rewrite"]))

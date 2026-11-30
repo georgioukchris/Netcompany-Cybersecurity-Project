@@ -7,6 +7,9 @@ await initI18n();
   const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset") };
   const params = new URLSearchParams(location.search);
   const next = params.get("next") || "";
+  // Safe Redirect: a one-time #handoff=<token> link survives the sign-in (fragments never reach the server).
+  const handoff = /^#handoff=[A-Za-z0-9_-]{20,64}$/.test(location.hash) ? location.hash : "";
+  const withHandoff = target => (handoff && target.startsWith("/app") ? target.split("#")[0] + handoff : target);
   let minLen = 10;
   let resetToken = "";
 
@@ -63,7 +66,7 @@ await initI18n();
     busy(btn, true, t("login.signing_in"));
     try {
       const data = await post("/api/auth/login", { email, password, remember: $("remember").checked, next });
-      location.assign(data.redirect || "/app/");
+      location.assign(withHandoff(data.redirect || "/app/"));
     } catch (err) {
       alertBox(err.message);
       $("password").value = "";
@@ -137,7 +140,7 @@ await initI18n();
       if (user) {
         $("signedName").textContent = user.name;
         $("signedEmail").textContent = `${user.email} · ${t(user.role === "admin" ? "common.role_admin" : "common.role_user")}`;
-        $("continueBtn").href = user.role === "admin" ? (next.startsWith("/app") ? next : "/admin/") : "/app/";
+        $("continueBtn").href = withHandoff(user.role === "admin" && !handoff ? (next.startsWith("/app") ? next : "/admin/") : "/app/");
         show("signed");
         return;
       }

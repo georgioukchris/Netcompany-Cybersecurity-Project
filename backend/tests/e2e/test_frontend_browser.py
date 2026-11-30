@@ -115,9 +115,16 @@ class FakeApi:
                                                 primary_category="PERSONAL")]
         self.requests = []
         self.user = {"id": 1, "email": "admin@example.com", "name": "Admin Demo", "role": "admin"}
+        self.honeytokens = [{"id": 4, "token_type": "IBAN", "label": "Συμβόλαιο Alpha v3", "value_hint": "…1156",
+                             "created_by": "admin@example.com", "created_at": NOW, "revoked_at": None,
+                             "hits": 1, "last_hit_at": NOW}]
+        self.honey_hits = [{"id": 1, "honeytoken_id": 4, "label": "Συμβόλαιο Alpha v3", "token_type": "IBAN",
+                            "incident_id": 1, "provider": "chatgpt", "source": "team:Finance", "observed_at": NOW}]
+        self.handoffs = {"h" * 32: {"prompt": "Ανάλυσε τα έξοδα του Q3", "provider_key": "deepseek", "provider_name": "DeepSeek"}}
 
     def answer(self, method, path, body):
         self.requests.append((method, path))
+        body = json.loads(body) if isinstance(body, str) and body else (body or {})
         p = path.split("?")[0]
         if p == "/api/auth/me":
             return (200, {"user": self.user}) if self.user else (401, {"detail": "not signed in"})
@@ -133,7 +140,9 @@ class FakeApi:
                 "findings": [{"type": "CREDIT_CARD", "category": "FINANCIAL", "severity": "CRITICAL",
                               "policy_action": "BLOCK", "count": 1, "detected_by": "regex+luhn"}],
                 "related": {"same_provider_24h": 1, "same_source_24h": 1, "same_source_open": 1},
-                "recommendations": ["Ενημέρωση ομάδας"], "privacy_note": "Μόνο μεταδεδομένα."}}
+                "recommendations": ["Ενημέρωση ομάδας"], "privacy_note": "Μόνο μεταδεδομένα."},
+                "leak_sources": [{"id": 4, "label": "Συμβόλαιο Alpha v3", "token_type": "IBAN", "value_hint": "…1156"}]
+                if x["id"] == 1 else []}
         if p == "/api/admin/intelligence":
             return 200, intelligence()
         if p == "/api/admin/policy":
@@ -162,6 +171,21 @@ class FakeApi:
                          "findings": [{"type": "CREDIT_CARD", "count": 1}],
                          "safe_rewrite": {"text": "Η κάρτα [REMOVED_CREDIT_CARD] χρεώθηκε.", "action_after": "ALLOW",
                                           "removed": [{"type": "CREDIT_CARD", "label": "Κάρτα", "count": 1}]}}
+        if p == "/api/admin/safe-redirect":
+            return 200, {"mode": "offer", "days": 7, "ttl_seconds": 120, "created": 6, "redeemed": 5,
+                         "unapproved_visits": 20, "by_provider": [{"provider_key": "deepseek", "provider_name": "DeepSeek",
+                                                                  "created": 6, "redeemed": 5}],
+                         "by_team": [{"team_label": "Finance", "created": 6, "redeemed": 5}]}
+        if p == "/api/admin/honeytokens" and method == "GET":
+            return 200, {"honeytokens": self.honeytokens, "hits": self.honey_hits, "types": ["AFM", "IBAN"]}
+        if p == "/api/admin/honeytokens" and method == "POST":
+            row = {"id": 9, "token_type": body["token_type"], "label": body["label"], "value_hint": "…4201",
+                   "created_by": "admin@example.com", "created_at": NOW, "revoked_at": None, "hits": 0, "last_hit_at": None}
+            self.honeytokens.append(row)
+            return 200, {"honeytoken": row, "value": "094014201"}
+        if p == "/api/handoff/redeem":
+            found = self.handoffs.pop(body["token"], None)
+            return (200, found) if found else (404, {"detail": "Ο σύνδεσμος μεταφοράς έληξε ή χρησιμοποιήθηκε ήδη."})
         if p.startswith("/api/admin/users/") and method == "DELETE":
             return 200, {"deleted": True}
         return 404, {"detail": f"no fixture for {method} {p}"}
@@ -293,3 +317,69 @@ def test_a_second_language_is_just_another_catalog(browser, site):
     assert page.locator(".tab").first.text_content().startswith("XX ")
     assert page.locator('#incidentRows button[data-act="ACKNOWLEDGE"]').first.inner_text().startswith("XX ")
     assert problems == []
+
+
+def test_honeytokens_section_creates_shows_value_once_and_opens_the_leak(browser, site):
+    api = FakeApi()
+    page, problems = open_page(browser, site, "/admin/", api)
+    page.wait_for_selector("#honeyRows tr")
+    assert "Συμβόλαιο Alpha v3" in page.locator("#honeyRows").inner_text()
+    assert page.locator("#honeyLeaked").inner_text() == "1"
+    page.fill("#honeyLabel", "Μισθολόγιο 2027")
+    page.select_option("#honeyType", "AFM")
+    page.click("#honeyBtn")
+    page.wait_for_selector("#honeyResult input")
+    assert page.locator("#honeyResult input").input_value() == "094014201"
+    assert ("POST", "/api/admin/honeytokens") in api.requests
+    page.click("#honeyHits li.hit")                             # a leak opens its incident
+    page.wait_for_selector("#caseBody .callout.warn")
+    assert "Συμβόλαιο Alpha v3" in page.locator("#caseBody").inner_text()
+    assert problems == []
+
+
+def test_safe_redirect_metrics(browser, site):
+    page, problems = open_page(browser, site, "/admin/", FakeApi())
+    page.wait_for_selector("#redirectProviderRows tr td b")
+    assert page.locator("#redirectRate").inner_text() == "30%"
+    assert "DeepSeek" in page.locator("#redirectProviderRows").inner_text()
+    assert "UNAPPROVED_AI_MODE" in page.locator("#redirectMode").inner_text()
+    assert problems == []
+
+
+def test_handoff_link_fills_the_chat_once_and_leaves_the_address_bar(browser, site):
+    api = FakeApi()
+    api.user = {"id": 2, "email": "user@example.com", "name": "User Demo", "role": "user"}
+    page, problems = open_page(browser, site, "/app/#handoff=" + "h" * 32, api)
+    for _ in range(50):                                           # (wait_for_function would need unsafe-eval)
+        if page.locator("#messageInput").input_value():
+            break
+        page.wait_for_timeout(100)
+    assert page.locator("#messageInput").input_value() == "Ανάλυσε τα έξοδα του Q3"
+    assert "DeepSeek" in page.locator("#securityStatus").inner_text()
+    assert "handoff" not in page.url                              # token removed from the address bar
+    assert not any(p == "/api/chat" for _, p in api.requests)    # never sent automatically
+    page.goto("about:blank")
+    page.goto(site + "/app/#handoff=" + "h" * 32)                 # second use: refused, nothing filled
+    page.wait_for_selector("#securityStatus.error")
+    assert page.locator("#messageInput").input_value() == ""
+    assert [m for m in problems if "404" not in m] == []
+
+
+def test_login_keeps_the_handoff_link(browser, site):
+    """/app/#handoff=… -> login -> back to /app/ WITH the fragment, so the chat can redeem it."""
+    api = FakeApi(); api.user = None
+    page, problems = open_page(browser, site, "/login/?next=/app/#handoff=" + "h" * 32, api)
+
+    def login(route):
+        api.user = {"id": 2, "email": "user@example.com", "name": "User Demo", "role": "user"}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"redirect": "/app/"}))
+    page.route(f"{site}/api/auth/login", login)
+    page.fill("#email", "user@example.com")
+    page.fill("#password", "correct horse battery")
+    page.click("#signinBtn")
+    for _ in range(50):
+        if ("POST", "/api/handoff/redeem") in api.requests:
+            break
+        page.wait_for_timeout(100)
+    assert ("POST", "/api/handoff/redeem") in api.requests
+    assert page.locator("#messageInput").input_value() == "Ανάλυσε τα έξοδα του Q3"

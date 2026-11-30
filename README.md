@@ -110,6 +110,22 @@ forbidden value replaced by an irreversible placeholder such as `[REMOVED_API_SE
 - Files are not rewritten (a blocked file stays blocked). In a chat, only the last message is rewritten, and only if no earlier message contains a blocked value.
 - `safe_rewrite` is returned by `/api/scan`, `/api/shadow/scan-prompt`, `/api/shadow/policy-preview` and blocked `/api/chat` responses, as `{text, removed: [{type, label, count}], action_after, reason_after}` or `null`.
 
+## 4c. Honeytokens & Safe Redirect (v2.3)
+
+**Honeytokens — which document leaked.** In the Admin Console → *Honeytokens*, name a confidential document and
+pick a value type (ΑΦΜ, IBAN, card, email, API key). NexGuard generates a realistic decoy, shows it once, and keeps
+only a keyed fingerprint. Put the value in the document. If text containing it is ever sent to an AI service
+(typed, pasted, or in an attached file), the send is blocked and the hit names the document, the AI service and the
+team. Users see only "δεδομένα από προστατευμένο εταιρικό έγγραφο".
+
+**Safe Redirect — Shadow AI to the company AI.** Mark an AI service UNAPPROVED in *AI Shadow Radar*. On that site the
+extension offers to continue in the company Secure AI Chat: the question moves through a one-time, two-minute link
+(never stored), lands in the chat input, and is pseudonymised when sent. `UNAPPROVED_AI_MODE` = `offer` (default:
+the user may stay), `require` (sending to UNAPPROVED services is blocked by the server) or `off`.
+*Safe Redirect* in the Admin Console shows visits → redirects → completed, per tool and team.
+
+Details: [`docs/architecture.md`](docs/architecture.md).
+
 ## 5. Policy behavior
 
 - `ALLOW`: forwards the message.

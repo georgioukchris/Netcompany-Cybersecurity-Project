@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased — robustness and front-end cleanup
+## 2.3.0 — 2026-11-30 — innovations: Honeytokens and Safe Redirect
+
+- **Honeytokens (leak tracing).** Admins create decoy values (ΑΦΜ, IBAN, card, email, API key) for confidential
+  documents: realistic, validated by the scanner, shown once, stored only as a keyed digest. Text carrying one is
+  blocked (`PROTECTED_DOCUMENT`, no safe version) and the hit names the document; found through spacing, dashes
+  and invisible characters. Admin Console section + leak callout in the incident view.
+- **Safe Redirect.** On AI services marked UNAPPROVED the extension offers to continue in the company Secure AI
+  Chat: the prompt moves through a one-time, two-minute link (memory only, never in the database or logs) and
+  lands in the chat input, pseudonymised on send. `UNAPPROVED_AI_MODE=offer|require|off`; `require` is
+  server-enforced. Admin Console section with visits → redirects → completed, per tool and team. The sign-in
+  page keeps the link.
+- Scanner: lower / mixed-case IBANs (`gr16 0110 …`) were missed; now detected when the mod-97 checksum is valid.
+- Front-end: fixed the chat's `history` variable shadowing `window.history`; the extension-installs section is
+  highlighted in the tabs again (section id).
+- Tests: 45 unit/API tests for both features, PostgreSQL integration tests, browser tests (create honeytoken →
+  value once → leak opens its incident; handoff link fills the chat once and leaves the address bar; login keeps
+  the link), extension tests (handoff opens only `/app/#handoff=…`; anything else refused).
+
+
+## 2.3.0 (earlier work in the same release) — robustness and front-end cleanup
 
 Front-end structure (no visual change, verified by pixel comparison of every page):
 - ES modules: one `<script type="module">` per page, explicit imports, no globals. Admin Console sections

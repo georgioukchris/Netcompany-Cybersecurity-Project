@@ -287,3 +287,10 @@ table.mini{min-width:560px}
 @media (max-width:980px){.invite-fields{grid-template-columns:1fr 1fr}.invite-fields .btn{grid-column:1/-1}}
 @media (max-width:600px){.invite-fields{grid-template-columns:1fr}}
 .methods span.muted{background:none;border:0;padding:0}
+
+/* honeytokens: a document that leaked stands out; hit rows open the incident */
+.radar-table tr.leaked td:first-child b{color:var(--red)}
+.acct-log li.hit{cursor:pointer}
+.acct-log li.hit:hover,.acct-log li.hit:focus-visible{background:rgba(255,138,154,.08);outline:none}
+.radar-actions select{background:rgba(20,24,62,.55);color:var(--text);border:1px solid var(--edge-2);border-radius:12px;padding:10px 12px;font:12px var(--body);outline:none}
+.radar-actions select:focus{border-color:rgba(190,170,255,.7);box-shadow:0 0 0 3px rgba(139,108,255,.2)}

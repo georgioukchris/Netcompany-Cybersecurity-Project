@@ -16,6 +16,8 @@ os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 import main  # noqa: E402,F401  (builds the app: every router is included)
 import auth  # noqa: E402
 import file_scan  # noqa: E402
+import handoffs  # noqa: E402
+import honeytokens  # noqa: E402
 import installs  # noqa: E402
 from api import deps, routes_auth, routes_extension, routes_scan, routes_shadow, schemas, services  # noqa: E402
 import credentials as cred  # noqa: E402
@@ -57,6 +59,9 @@ def db(monkeypatch):
     monkeypatch.setattr(installs, "revoke", lambda iid, reason: fake.revoked.append((iid, reason)) or fake.install)
     monkeypatch.setattr(installs, "audit", lambda *a, **k: fake.audit.append(a))
     monkeypatch.setattr(auth, "session_user", lambda tok: fake.sessions.get(tok))
+    # Innovations default to "nothing planted / every provider approved" (own tests in test_innovations.py)
+    monkeypatch.setattr(honeytokens, "find", lambda text, entities: [])
+    monkeypatch.setattr(handoffs, "provider_status", lambda key: "APPROVED")
     # fresh limiters per test
     monkeypatch.setattr(limits, "scan_rate", limits.TokenBucket(60, 60, 20))
     monkeypatch.setattr(limits, "file_rate", limits.TokenBucket(10, 60, 5))

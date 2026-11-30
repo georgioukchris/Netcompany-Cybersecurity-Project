@@ -35,7 +35,7 @@ CATEGORIES: dict[str, dict[str, Any]] = {
         "label": "Business Data",
         "label_el": "Εταιρικά δεδομένα",
         "examples": "Συμβάσεις, NDA, M&A, εμπιστευτικά emails διοίκησης, αδημοσίευτα δελτία τύπου, κώδικας",
-        "types": ["CONFIDENTIAL", "LEGAL_DOCUMENT", "INTERNAL_COMMS", "SOURCE_CODE"],
+        "types": ["CONFIDENTIAL", "LEGAL_DOCUMENT", "INTERNAL_COMMS", "SOURCE_CODE", "PROTECTED_DOCUMENT"],
     },
     "MEDICAL": {
         "label": "Medical Data",
@@ -46,7 +46,7 @@ CATEGORIES: dict[str, dict[str, Any]] = {
 }
 CATEGORY_ORDER = ["PERSONAL", "FINANCIAL", "CREDENTIALS", "BUSINESS", "MEDICAL"]
 TYPE_TO_CATEGORY = {t: key for key, c in CATEGORIES.items() for t in c["types"]}
-THREAT_TYPES = {"PROMPT_INJECTION"}
+THREAT_TYPES = {"PROMPT_INJECTION", "UNAPPROVED_AI_TOOL"}
 
 SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 # Category priority when severities tie: the costliest leak first.
@@ -186,6 +186,10 @@ def analyse_incident(incident: dict, related: dict, provider_status: str | None)
     }.get(action, "Άγνωστη ενέργεια πολιτικής.")
     ordered = sorted(cats["categories"], key=lambda c: -CATEGORY_PRIORITY.get(c, 0))
     recs = [RECOMMENDATIONS[c] for c in ordered if c in RECOMMENDATIONS]
+    types = {f.get("type") for f in incident.get("findings") or []}
+    if "PROTECTED_DOCUMENT" in types:
+        recs.insert(0, "Περιεχόμενο από προστατευμένο έγγραφο (honeytoken) προσπάθησε να φύγει προς AI: "
+                       "ενημέρωσε τον κάτοχο του εγγράφου και έλεγξε ποιος είχε πρόσβαση σε αυτό.")
     if provider_status == "UNAPPROVED":
         recs.insert(0, "Ο AI provider είναι UNAPPROVED στο Shadow AI inventory: εξέτασε μπλοκάρισμα ή έγκριση.")
     return {

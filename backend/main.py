@@ -25,6 +25,8 @@ from api import (
     routes_auth,
     routes_downloads,
     routes_extension,
+    routes_honeytokens,
+    routes_redirect,
     routes_scan,
     routes_shadow,
     routes_users,
@@ -184,7 +186,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
-                       routes_auth, routes_users):
+                       routes_auth, routes_users, routes_redirect, routes_honeytokens):
     app.include_router(_router_module.router)
 
 

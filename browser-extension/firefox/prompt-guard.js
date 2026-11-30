@@ -164,6 +164,31 @@
     return true;
   }
 
+  /** Safe Redirect: on an AI service the company marked UNAPPROVED, offer to continue in the
+   *  company Secure AI Chat. Returns true when this prompt must not go further here. */
+  async function offerSafeRedirect(result, prompt) {
+    const r = result && result.redirect;
+    if (!r || r.provider_status !== "UNAPPROVED") return false;
+    const required = r.mode === "require";
+    const go = window.confirm(
+      `🧭 AI Shield · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
+      `\n\nOK: συνέχεια στο εταιρικό Secure AI Chat. Η ερώτησή σου μεταφέρεται με ασφάλεια και τα ευαίσθητα` +
+      ` στοιχεία στέλνονται εκεί ως ψευδώνυμα.\nΆκυρο: ${required ? "το μήνυμα δεν στέλνεται." : "μένεις σε αυτή τη σελίδα."}`);
+    if (!go) {
+      if (required) toast("🛑 Το εργαλείο δεν είναι εγκεκριμένο. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+      return required;
+    }
+    let res;
+    try { res = await ext.runtime.sendMessage({ type: "AI_SHIELD_HANDOFF", prompt, providerKey: provider }); }
+    catch (error) { res = { error: error.message }; }
+    if (!res || res.error) {
+      toast(`Η ασφαλής μεταφορά απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. ${res?.error || ""}`, "danger");
+      return true;
+    }
+    toast("🧭 Άνοιξε το εταιρικό Secure AI Chat με την ερώτησή σου. Εδώ δεν στάλθηκε τίποτα.", "success");
+    return true;
+  }
+
   function setComposerText(el, value) {
     el.focus();
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
@@ -278,6 +303,9 @@
         toast(`Δεν ήταν δυνατός ο έλεγχος. Το μήνυμα ΔΕΝ στάλθηκε. ${error.message}`, "danger");
         return;
       }
+
+      // Shadow AI: an UNAPPROVED service gets the Safe Redirect offer first.
+      if (await offerSafeRedirect(result, prompt)) return;
 
       // DLP matrix decided by the backend: BLOCK > WARN > REDACT > ALLOW.
       const action = String(result.action || "BLOCK").toUpperCase();

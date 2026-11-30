@@ -18,8 +18,11 @@
 │   │   ├── routes_admin.py   /api/admin/{incidents,policy,intelligence,security-audit,shadow/*}
 │   │   ├── routes_auth.py    /api/auth/* (login, logout, me, reset)
 │   │   ├── routes_users.py   /api/admin/users/*
+│   │   ├── routes_honeytokens.py  /api/admin/honeytokens/*
+│   │   ├── routes_redirect.py     /api/shadow/handoff, /api/handoff/redeem, /api/admin/safe-redirect
 │   │   └── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
 │   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
+│   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
 │   ├── database.py, intelligence.py, ai/ (AI provider gateway)
 │   └── tests/                pytest (security/ = audit regression suite)
@@ -131,6 +134,27 @@ and the backend caches the download zip per version.
 
 Delete it from the model. Pydantic ignores unknown fields, so old clients that still send it keep
 working; add a case to `test_schemas.py::test_removed_fields_from_old_extensions_are_ignored`.
+
+## Honeytokens (leak tracing)
+
+`honeytokens.py`. An admin creates a decoy value (ΑΦΜ, IBAN, card, email, API key) for a named document; it is
+generated to pass the scanner's own validators, shown once, and stored only as an HMAC-SHA256 digest (key in
+`app_secrets`) plus a short hint. `services.policy_check` looks the scanner's entity spans up in the cached
+digest set (evasions included, since the spans already see through them): a hit adds a `PROTECTED_DOCUMENT`
+finding (BLOCK, no "safe version") and a `honeytoken_hits` row linked to the incident. Users only ever see
+"δεδομένα από προστατευμένο εταιρικό έγγραφο". The policy preview does not check honeytokens, so probing a value
+always leaves an incident. New value type: a generator in `GENERATORS`, its canonical form in `CANONICAL`, and the
+type in the `honeytokens.token_type` CHECK in `init.sql`.
+
+## Safe Redirect (Shadow AI → company AI)
+
+`handoffs.py` + `api/routes_redirect.py`. For a provider whose inventory status is UNAPPROVED, `/api/shadow/scan-prompt`
+returns `redirect` and the extension offers "continue in the company Secure AI Chat". Accepting creates a handoff:
+the prompt is kept in process memory only (2 minutes, single use) and the browser opens `/app/#handoff=<token>`;
+the dashboard removes the token from the address bar, redeems it and puts the prompt in the input box (never sent
+automatically). The database keeps metadata only, for `/api/admin/safe-redirect`. `UNAPPROVED_AI_MODE`
+(`offer` / `require` / `off`) decides whether the user may also stay; `require` is enforced by the server
+(`UNAPPROVED_AI_TOOL` → BLOCK, for files too). Several backend processes would need a shared store (e.g. Redis).
 
 ## Add a detector
 

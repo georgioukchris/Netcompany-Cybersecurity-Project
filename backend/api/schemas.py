@@ -177,3 +177,39 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=20)
     confirm_warning: bool = False
     warn_incident_id: int | None = None
+
+
+# ---------------------------------------------------------------- Safe Redirect (handoffs.py)
+class HandoffCreateRequest(BaseModel):
+    """Extension -> backend: the prompt the user chose to continue in the company AI."""
+    prompt: str = Field(min_length=1, max_length=12000)       # same limit as the chat input box
+    provider_key: ProviderKey
+
+
+class HandoffRedeemRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+# ---------------------------------------------------------------- Honeytokens (honeytokens.py)
+HONEYTOKEN_TYPES = ("AFM", "IBAN", "CREDIT_CARD", "EMAIL", "API_SECRET")
+
+
+class HoneytokenCreateRequest(BaseModel):
+    token_type: str
+    # Name of the document the value is planted in (shown to admins only).
+    label: str = Field(min_length=3, max_length=120)
+
+    @field_validator("token_type")
+    @classmethod
+    def known_type(cls, value: str) -> str:
+        if value not in HONEYTOKEN_TYPES:
+            raise ValueError("token_type: " + ", ".join(HONEYTOKEN_TYPES))
+        return value
+
+    @field_validator("label")
+    @classmethod
+    def clean_label(cls, value: str) -> str:
+        value = re.sub(r"[\x00-\x1f\x7f]", " ", value).strip()
+        if len(value) < 3:
+            raise ValueError("label too short")
+        return value

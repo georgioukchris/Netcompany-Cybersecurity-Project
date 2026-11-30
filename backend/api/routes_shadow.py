@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 import access
 import file_scan
+import handoffs
 import limits
 import safe_rewrite
 import security_log
@@ -19,6 +20,7 @@ from api.schemas import (
     ShadowPromptScanRequest,
 )
 from api.services import guarded_scan, policy_check, record_event, redact_entities
+from api.settings import UNAPPROVED_AI_MODE
 from database import (
     confirm_warning_incident,
     get_shadow_catalog,
@@ -57,6 +59,21 @@ def ingest_shadow_event(request: ShadowEventRequest, http_request: Request,
         raise HTTPException(status_code=503, detail="Shadow AI event could not be recorded") from exc
 
 
+def safe_redirect(provider_key: str) -> tuple[dict | None, bool]:
+    """(redirect offer for the extension, whether the policy blocks this provider).
+    An inventory lookup failure offers nothing extra; the content policy still applies."""
+    if UNAPPROVED_AI_MODE == "off":
+        return None, False
+    try:
+        status = handoffs.provider_status(provider_key)
+    except Exception:
+        logger.exception("Could not read provider status")
+        return None, False
+    if status != "UNAPPROVED":
+        return None, False
+    return {"provider_status": status, "mode": UNAPPROVED_AI_MODE}, UNAPPROVED_AI_MODE == "require"
+
+
 def _redact_token_types() -> list[str]:
     return sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE})
 
@@ -71,6 +88,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
     never prompt text or matches.
     """
     enforce_rate(limits.scan_rate, client, http_request)
+    redirect, blocked_provider = safe_redirect(request.provider_key)
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
         request.prompt,
         user_id=client.audit_id,
@@ -79,6 +97,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         vault_matches=request.vault_matches,
         warn_incident_id=request.warn_incident_id,
         offer_rewrite=True,
+        unapproved_tool=blocked_provider,
     )
     return {
         "incident_id": incident["id"],
@@ -100,6 +119,8 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         "entities": scan_result["entities"] if allowed else [],
         # BLOCK only: the same prompt without the forbidden values (re-scanned, never sent automatically).
         "safe_rewrite": scan_result["safe_rewrite"],
+        # UNAPPROVED AI service: offer to continue in the company Secure AI Chat (POST /api/shadow/handoff).
+        "redirect": redirect,
         "credential_rotate": client.rotate,
     }
 
@@ -178,10 +199,12 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
                           "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
                 "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
     is_image = kind in file_scan.IMAGE_KINDS
+    _, blocked_provider = safe_redirect(request.provider_key)
     scan_result, policy, allowed, _, incident = policy_check(
         text, user_id=client.audit_id, provider=request.provider_key,
         confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
-        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image)
+        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image,
+        unapproved_tool=blocked_provider)
     entities = scan_result["entities"] if allowed else []
     return {
         **base,

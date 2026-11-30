@@ -9,6 +9,13 @@
   ],
   [
    "GET",
+   "/api/admin/honeytokens",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
    "/api/admin/incidents",
    [
     "require_admin"
@@ -38,6 +45,13 @@
   [
    "GET",
    "/api/admin/policy",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
+   "/api/admin/safe-redirect",
    [
     "require_admin"
    ]
@@ -131,6 +145,20 @@
   ],
   [
    "POST",
+   "/api/admin/honeytokens",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/honeytokens/{token_id}/revoke",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
    "/api/admin/incidents/{incident_id}/actions",
    [
     "require_admin"
@@ -205,12 +233,24 @@
   ],
   [
    "POST",
+   "/api/handoff/redeem",
+   [
+    "require_user"
+   ]
+  ],
+  [
+   "POST",
    "/api/scan",
    []
   ],
   [
    "POST",
    "/api/shadow/events",
+   []
+  ],
+  [
+   "POST",
+   "/api/shadow/handoff",
    []
   ],
   [
