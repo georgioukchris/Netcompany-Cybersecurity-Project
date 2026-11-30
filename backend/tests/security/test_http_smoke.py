@@ -49,3 +49,16 @@ def test_dashboards_redirect_to_login():
 def test_api_docs_hidden_outside_debug():
     if os.getenv("DEBUG", "false").lower() != "true":
         assert client.get("/docs").status_code == 404
+
+
+def test_hsts_only_on_https_deployments(monkeypatch):
+    """Strict-Transport-Security is sent when the deployment is HTTPS, never on plain HTTP.
+    Expected: absent by default, present with HTTPS"""
+    assert "strict-transport-security" not in client.get("/health").headers
+    monkeypatch.setattr(main, "HTTPS", True)
+    assert client.get("/health").headers["strict-transport-security"].startswith("max-age=31536000")
+
+
+def test_readiness_endpoint_is_public_and_short():
+    r = client.get("/health/ready")
+    assert r.status_code in (200, 503) and set(r.json()) <= {"status", "service", "version", "detail"}

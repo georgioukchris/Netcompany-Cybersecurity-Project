@@ -20,9 +20,13 @@
 │   │   ├── routes_users.py   /api/admin/users/*
 │   │   ├── routes_honeytokens.py  /api/admin/honeytokens/*
 │   │   ├── routes_redirect.py     /api/shadow/handoff, /api/handoff/redeem, /api/admin/safe-redirect
+│   │   ├── routes_mfa.py          /api/auth/mfa* (own account), /api/admin/users/{id}/mfa-reset
+│   │   ├── routes_alerts.py       /api/admin/alerts (channel status, test alert)
+│   │   ├── incident_filters.py    validation of the incident-queue filters (list + CSV)
 │   │   └── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
 │   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
 │   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
+│   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels)
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
 │   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
@@ -63,6 +67,8 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 | `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests, `prompt-guard.js` or the extension settings page disagree with `config/providers.json` |
 | `tests/integration/test_database.py` (CI, real PostgreSQL) | the pool, transactions, session / install "last seen" throttling, incident storage or the retention purge break against a real database |
 | `tests/regression/` | a detection, pseudonymisation, policy-matrix, PDF or intelligence case changes behaviour |
+| `tests/e2e/test_prompt_guard.py` (CI, real browser) | the extension's content script stops holding Enter / click / submit / files, sends on BLOCK or failure, leaks a value on REDACT, or skips WARN / Safe Redirect |
+| `tests/security/test_mfa.py`, `test_alerts.py`, `test_incident_queue.py`, `test_gateway.py` | the sign-in second step, alert content / limits, queue filters / CSV safety, AI timeout / concurrency regress |
 | `tests/security/test_runtime_hardening.py` | the file worker would parse without memory/CPU limits, or "last seen" writes stop being throttled |
 | `tests/security/test_version.py` | backend or a manifest carries a different version than `VERSION` |
 | `tests/security/test_schemas.py` | provider / team validation drifts, or a removed field starts breaking old extensions |
@@ -110,6 +116,28 @@ inventory) are never purged.
 
 Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`, git-ignored, mode 600) and
 `make restore FILE=… CONFIRM=yes` (`pg_restore --clean --single-transaction`, then the backend restarts).
+
+## Extension points
+
+| To add | Where | Picked up by |
+|---|---|---|
+| A chat AI provider | adapter module in `ai/` + entry in `ai/gateway.PROVIDERS` | `/api/providers`, the chat's selectors |
+| An alert channel | class with `name`, `configured()`, `send(alert)` in `alerts.CHANNELS` | sending, the Admin Console status strip (label `admin.alerts.channel.<name>`) |
+| An alert event | key in `alerts.EVENTS` + one `alerts.notify(...)` where it happens | `ALERT_EVENTS`, the status strip |
+| An incident-queue filter | parser line in `api/incident_filters.parse_filters` + one clause in `database._SEARCH_SQL` | queue and CSV |
+| A table to purge | one line in `retention.PURGES` | the daily purge |
+| A Shadow-AI site | `config/providers.json` (see *Add an AI provider*) | extension, catalog, backend |
+
+## Sign-in, MFA and alerts
+
+`mfa.py`: TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step) with the standard library; a code is accepted once
+(`last_step`); 8 recovery codes stored as SHA-256. `/api/auth/login` answers `{mfa: "verify" | "setup", mfa_token}`
+instead of a session when a second step is needed; `/api/auth/mfa` finishes the sign-in. The pending sign-in lives in
+process memory (5 minutes, 5 attempts) — a multi-process deployment needs a shared store, like the handoffs. Wrong
+codes count on the same per-account / per-IP throttle as wrong passwords.
+
+`alerts.py`: `notify()` is called from `api/services.policy_check` and never blocks or raises; delivery runs on a
+2-thread pool; webhook redirects are not followed and only https (or http to localhost) is accepted at start-up.
 
 ## Front-end
 

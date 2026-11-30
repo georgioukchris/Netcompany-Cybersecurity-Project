@@ -4,18 +4,18 @@
 <head>
 <meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta content="#0b1220" name="theme-color"/>
 <title data-i18n="admin.page.1">NexGuard — Security Console</title>
-<link href="/assets/img/favicon.png?v=2.4.0" rel="icon" type="image/png"/>
-<link href="/assets/img/apple-touch-icon.png?v=2.4.0" rel="apple-touch-icon"/>
-<link href="/assets/fonts.css?v=2.4.0" rel="stylesheet"/>
-<link href="/assets/theme.css?v=2.4.0" rel="stylesheet"/>
-<link href="style.css?v=2.4.0" rel="stylesheet"/>
-<link href="/assets/ui.css?v=2.4.0" rel="stylesheet"/>
+<link href="/assets/img/favicon.png?v=2.5.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.5.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.5.0" rel="stylesheet"/>
+<link href="/assets/theme.css?v=2.5.0" rel="stylesheet"/>
+<link href="style.css?v=2.5.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.5.0" rel="stylesheet"/>
 </head>
 <body>
 <div aria-hidden="true" class="backdrop"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 <div class="app">
 <header class="topbar">
-<a class="brand" data-i18n-attr="aria-label:admin.page.2.aria_label" href="/admin/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.4.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="admin.page.3"></span><small data-i18n="admin.page.4"></small></span></a>
+<a class="brand" data-i18n-attr="aria-label:admin.page.2.aria_label" href="/admin/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.5.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="admin.page.3"></span><small data-i18n="admin.page.4"></small></span></a>
 <nav class="tabs" data-i18n-attr="aria-label:admin.page.5.aria_label">
 <a class="tab active" data-i18n="admin.page.6" href="#intelligence"></a>
 <a class="tab" data-i18n="admin.page.7" href="#investigations"></a>
@@ -85,10 +85,11 @@
 </div>
 <div class="filters">
 <input data-i18n-attr="placeholder:admin.searchInput.1.placeholder" id="searchInput"/>
-<select id="statusFilter"><option data-i18n="admin.statusFilter.1" value="ACTIVE"></option><option data-i18n="admin.statusFilter.2" value=""></option><option data-i18n="admin.statusFilter.3"></option><option data-i18n="admin.statusFilter.4"></option><option data-i18n="admin.statusFilter.5"></option><option data-i18n="admin.statusFilter.6"></option></select>
-<select id="riskFilter"><option data-i18n="admin.riskFilter.1" value=""></option><option data-i18n="admin.riskFilter.2"></option><option data-i18n="admin.riskFilter.3"></option><option data-i18n="admin.riskFilter.4"></option><option data-i18n="admin.riskFilter.5"></option></select>
+<select id="statusFilter"><option data-i18n="admin.statusFilter.1" value="ACTIVE"></option><option data-i18n="admin.statusFilter.2" value=""></option><option data-i18n="admin.statusFilter.3" value="OPEN"></option><option data-i18n="admin.statusFilter.4" value="ACKNOWLEDGED"></option><option data-i18n="admin.statusFilter.5" value="INVESTIGATING"></option><option data-i18n="admin.statusFilter.6" value="RESOLVED"></option></select>
+<select id="riskFilter"><option data-i18n="admin.riskFilter.1" value=""></option><option data-i18n="admin.riskFilter.2" value="CRITICAL"></option><option data-i18n="admin.riskFilter.3" value="HIGH"></option><option data-i18n="admin.riskFilter.4" value="MEDIUM"></option><option data-i18n="admin.riskFilter.5" value="LOW"></option></select>
 <select id="categoryFilter"><option data-i18n="admin.categoryFilter.1" value=""></option></select>
 <select id="providerFilter"><option data-i18n="admin.providerFilter.1" value=""></option></select>
+<a class="btn btn-outline" data-i18n="admin.incidents.export" data-i18n-attr="title:admin.incidents.export_title" download="" href="/api/admin/incidents.csv" id="exportCsv"></a>
 </div>
 <div class="table-wrap">
 <table class="inv-table">
@@ -149,6 +150,7 @@
 <article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_hits"></span><b class="amber">⚡</b></div><strong id="honeyHitsTotal">—</strong><small data-i18n="admin.honey.m_hits_sub"></small></article>
 <article class="metric"><div class="metric-top"><span data-i18n="admin.honey.m_last"></span><b class="cyan">◷</b></div><strong id="honeyLast">—</strong><small data-i18n="admin.honey.m_last_sub"></small></article>
 </div>
+<div class="alert-strip" id="alertStrip"><b data-i18n="admin.alerts.title"></b><span class="alert-channels" id="alertChannels">—</span><small class="muted" data-i18n="admin.alerts.hint"></small><button class="btn btn-outline" data-i18n="admin.alerts.test" hidden="" id="alertTestBtn" type="button"></button></div>
 <form class="invite-card" id="honeyForm" novalidate="">
 <div class="panel-subhead"><div><b data-i18n="admin.honey.new"></b><small data-i18n="admin.honey.new_sub"></small></div></div>
 <div class="invite-fields">
@@ -170,6 +172,7 @@
 <p data-i18n="admin.users.3"></p></div>
 <button class="btn btn-outline" data-i18n="admin.refreshUsersBtn.1" id="refreshUsersBtn" type="button"></button>
 </div>
+<div class="mfa-card" id="myMfa"></div>
 <div class="shadow-metrics">
 <article class="metric"><div class="metric-top"><span data-i18n="admin.users.4"></span><b>◉</b></div><strong id="usersTotal">—</strong><small data-i18n="admin.users.5"></small></article>
 <article class="metric"><div class="metric-top"><span data-i18n="admin.users.6"></span><b class="blue">★</b></div><strong id="usersAdmins">—</strong><small data-i18n="admin.users.7"></small></article>
@@ -233,6 +236,6 @@
 </form>
 <div class="case-actions" id="caseActions"></div>
 </dialog>
-<script src="js/main.js?v=2.4.0" type="module"></script>
+<script src="js/main.js?v=2.5.0" type="module"></script>
 </body>
 </html>

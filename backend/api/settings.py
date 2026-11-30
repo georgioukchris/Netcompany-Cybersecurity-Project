@@ -10,3 +10,8 @@ DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 UNAPPROVED_AI_MODE = os.getenv("UNAPPROVED_AI_MODE", "offer").strip().lower()
 if UNAPPROVED_AI_MODE not in {"offer", "require", "off"}:
     UNAPPROVED_AI_MODE = "offer"
+
+# HTTPS deployment (behind TLS): HSTS header and Secure cookies.
+HTTPS = (os.getenv("COOKIE_SECURE", "").lower() == "true"
+         or os.getenv("PUBLIC_BASE_URL", "").lower().startswith("https://"))
+HSTS_VALUE = "max-age=31536000; includeSubDomains"

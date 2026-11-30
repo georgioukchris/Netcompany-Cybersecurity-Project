@@ -285,3 +285,10 @@ table.mini{min-width:560px}
 .acct-log li.hit:hover,.acct-log li.hit:focus-visible{background:rgba(255,138,154,.08);outline:none}
 .radar-actions select{background:rgba(20,24,62,.55);color:var(--text);border:1px solid var(--edge-2);border-radius:12px;padding:10px 12px;font:12px var(--body);outline:none}
 .radar-actions select:focus{border-color:rgba(190,170,255,.7);box-shadow:0 0 0 3px rgba(139,108,255,.2)}
+
+/* Real-time alert channels (GET /api/admin/alerts) */
+.alert-strip{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-lg);padding:10px 16px;margin:16px 0 0;font-size:12px}
+.alert-strip .btn{margin-left:auto}
+.alert-channels{display:flex;gap:6px;flex-wrap:wrap}
+.alert-channels span{border:1px solid var(--edge-2);border-radius:999px;padding:3px 10px;color:var(--muted)}
+.alert-channels span.on{color:var(--text);border-color:rgba(64,214,160,.55);background:rgba(64,214,160,.12)}

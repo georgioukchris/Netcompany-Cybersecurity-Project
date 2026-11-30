@@ -2,6 +2,7 @@
 
 Run locally:  AI_SHIELD_TEST_DATABASE_URL=postgresql://user@localhost/db  pytest tests/integration
 Skipped when the variable is not set. Uses throw-away rows (random emails / codes)."""
+import json
 import os
 import threading
 import uuid
@@ -172,7 +173,15 @@ def test_data_retention_purges_only_old_rows():
                          "VALUES ('it', 'CREATE', %s, NOW() - make_interval(days => %s))", (f"{marker}@example.com", age))
             conn.execute("INSERT INTO security_policy_audit (actor, action, target, created_at) "
                          "VALUES ('it', 'test', %s, NOW() - make_interval(days => %s))", (marker, age))
+        dead = conn.execute("INSERT INTO extension_installs (install_uid, secret_hash, expires_at, revoked_at) VALUES "
+                            "(%s, %s, NOW() - INTERVAL '500 days', NOW() - INTERVAL '400 days') RETURNING id",
+                            (f"rt-dead-{marker}", "d" * 64)).fetchone()["id"]
+        live = conn.execute("INSERT INTO extension_installs (install_uid, secret_hash, expires_at, created_at) VALUES "
+                            "(%s, %s, NOW() + INTERVAL '20 days', NOW() - INTERVAL '900 days') RETURNING id",
+                            (f"rt-live-{marker}", "e" * 64)).fetchone()["id"]
     removed = retention.purge(365)
+    assert scalar("SELECT COUNT(*) FROM extension_installs WHERE id = %s", (dead,)) == 0
+    assert scalar("SELECT COUNT(*) FROM extension_installs WHERE id = %s", (live,)) == 1
     assert all(removed[t] >= 1 for t, _ in retention.PURGES)
     assert scalar("SELECT COUNT(*) FROM incidents WHERE user_id = %s", (f"rt-{marker}",)) == 1
     assert scalar("SELECT COUNT(*) FROM incident_activity WHERE incident_id = %s", (old_inc,)) == 0
@@ -185,3 +194,57 @@ def test_data_retention_purges_only_old_rows():
     assert scalar("SELECT COUNT(*) FROM security_policy_audit WHERE target = %s", (marker,)) == 1
     assert scalar("SELECT COUNT(*) FROM shadow_ai_tools") >= 7
     assert retention.purge(0) == {}
+
+
+def test_mfa_storage_against_a_real_database():
+    """Set-up -> activation with a real code -> replay refused -> recovery code once -> disable.
+    Expected: as asserted; recovery codes stored only as hashes"""
+    import time as _time
+
+    import mfa
+    user = auth.create_user(f"mfa-{uuid.uuid4().hex[:10]}@example.com", "MFA", "admin", None)
+    secret = mfa.start_setup(user["id"])
+    assert mfa.start_setup(user["id"]) != secret                # unfinished set-up can restart
+    secret = scalar("SELECT secret FROM user_mfa WHERE user_id = %s", (user["id"],))
+    step = int(_time.time() // 30)
+    codes = mfa.confirm_setup(user["id"], mfa.code_at(secret, step))
+    assert len(codes) == 8 and mfa.is_enabled(user["id"])
+    try:
+        mfa.start_setup(user["id"])
+        raise AssertionError("set-up must not replace an active secret")
+    except ValueError:
+        pass
+    assert codes[0] not in str(scalar("SELECT string_agg(code_hash, ',') FROM user_mfa_recovery WHERE user_id = %s",
+                                       (user["id"],)))
+    assert mfa.verify(user["id"], mfa.code_at(secret, step)) is None          # already used at activation
+    assert mfa.verify(user["id"], mfa.code_at(secret, step + 1)) == "totp"
+    assert mfa.verify(user["id"], codes[0]) == "recovery"
+    assert mfa.verify(user["id"], codes[0]) is None
+    assert mfa.status(user["id"])["recovery_codes_left"] == 7
+    assert any(u["id"] == user["id"] and u["mfa"] for u in auth.list_users())
+    mfa.disable(user["id"])
+    assert not mfa.is_enabled(user["id"])
+
+
+def test_incident_search_against_a_real_database():
+    """Filters, triage order, paging with total, LIKE escaping and stats on PostgreSQL.
+    Expected: as asserted"""
+    marker = f"team:q-{uuid.uuid4().hex[:8]}"
+    with database.get_connection() as conn:
+        for risk, status, ftype, age in (("HIGH", "OPEN", "AFM", 30), ("CRITICAL", "OPEN", "API_SECRET", 10),
+                                         ("MEDIUM", "RESOLVED", "IBAN", 20), ("LOW", "AUTO_CLOSED", "EMAIL", 5)):
+            conn.execute("INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, created_at) "
+                         "VALUES (%s, 'chatgpt', 'WARN', %s, %s, %s, NOW() - make_interval(mins => %s))",
+                         (marker, risk, json.dumps([{"type": ftype, "count": 1}]), status, age))
+    q = {"q": f"%{marker}%"}
+    rows, total = database.search_incidents(q, 50, 0, False)
+    assert total == 3 and [r["risk"] for r in rows] == ["CRITICAL", "MEDIUM", "HIGH"]      # newest first, no AUTO_CLOSED
+    rows, total = database.search_incidents({**q, "statuses": ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"]}, 50, 0, True)
+    assert total == 2 and [r["risk"] for r in rows] == ["CRITICAL", "HIGH"]                 # triage
+    rows, _ = database.search_incidents({**q, "types": ["API_SECRET", "PASSWORD"]}, 50, 0, False)
+    assert [r["risk"] for r in rows] == ["CRITICAL"]
+    rows, total = database.search_incidents(q, 1, 1, False)
+    assert total == 3 and len(rows) == 1 and rows[0]["risk"] == "MEDIUM"                   # second page
+    assert database.search_incidents({"q": "%no\\_such\\%thing%"}, 5, 0, False) == ([], 0)
+    stats = database.incident_stats()
+    assert stats["open"] >= 2 and stats["latest_id"] >= rows[0]["id"] and "chatgpt" in stats["providers"]

@@ -3,6 +3,7 @@ import logging
 
 from fastapi import HTTPException
 
+import alerts
 import honeytokens
 import limits
 import safe_rewrite
@@ -138,6 +139,11 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
             logger.exception("Could not record honeytoken hit")
         security_log.event("honeytoken_hit", client=user_id, provider=provider, incident=incident["id"],
                            honeytokens=honeytoken_ids)
+        alerts.notify("honeytoken_hit", key=",".join(map(str, sorted(honeytoken_ids))), incident_id=incident["id"],
+                      provider=provider, source=user_id, risk=policy["risk"], action=action)
+    elif policy["risk"] == "CRITICAL":
+        alerts.notify("critical_incident", incident_id=incident["id"], provider=provider, source=user_id,
+                      risk=policy["risk"], action=action, finding_types=[f["type"] for f in scan["findings"]])
     security_log.event("scan", client=user_id, provider=provider, action=action, risk=policy["risk"],
                        types=[f["type"] for f in scan["findings"]], chars=len(text), content_type=content_type,
                        incident=incident["id"], safe_rewrite=bool(scan["safe_rewrite"]))

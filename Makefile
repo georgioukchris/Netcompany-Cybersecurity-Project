@@ -1,7 +1,7 @@
 # Developer shortcuts. Run from the repository root.
 PY ?= python3
 
-.PHONY: help setup env up down logs backup restore test test-backend test-extension lint audit version
+.PHONY: help setup env up down logs backup restore package test test-backend test-extension lint audit version
 
 help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -32,6 +32,9 @@ restore:         ## Restore a backup (replaces current data): make restore FILE=
 	@test "$(CONFIRM)" = "yes" || (echo "This REPLACES the current database. Re-run with CONFIRM=yes." && exit 1)
 	docker compose exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction' < "$(FILE)"
 	docker compose restart backend
+
+package:         ## Extension packages for store upload / signing: dist/nexguard-<browser>-<version>.zip
+	$(PY) scripts/package_extension.py
 
 test: test-backend test-extension  ## All tests
 

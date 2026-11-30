@@ -6,23 +6,35 @@ import {
 } from "./core.js";
 import { load as loadIntelligence } from "./intelligence.js";
 
-const PAGE = 15;
-const SEV = { CRITICAL: 3, HIGH: 2, MEDIUM: 1, LOW: 0 };
-const ACTIVE = ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"];
-let shown = PAGE;
+const PAGE = 25;
+let shown = PAGE;          // rows requested so far (the server pages; "more" asks for the next page)
+let total = 0;
 let lastSeenIncidentId = null;
 let currentCase = null;
 let caseData = null;
+let searchTimer = null;
 
-const resetAndRender = () => { shown = PAGE; renderIncidentRows(); };
-const maxId = rows => Math.max(0, ...rows.map(x => Number(x.id) || 0));
+/** Filters as the server understands them (/api/admin/incidents and the CSV export). */
+function filterParams() {
+  const p = new URLSearchParams();
+  const add = (k, v) => { if (v) p.set(k, v); };
+  add("status", $("statusFilter").value); add("risk", $("riskFilter").value);
+  add("category", $("categoryFilter").value); add("provider", $("providerFilter").value);
+  add("q", $("searchInput").value.trim());
+  return p;
+}
+async function fetchPage(offset, limit) {
+  const p = filterParams(); p.set("offset", offset); p.set("limit", limit);
+  return api(`/api/admin/incidents?${p}`);
+}
+const resetAndLoad = () => { shown = PAGE; load(); };
 
 export function init() {
   $("refreshBtn").onclick = load;
-  $("moreBtn").onclick = () => { shown += PAGE; renderIncidentRows(); };
-  $("searchInput").addEventListener("input", resetAndRender);
-  ["statusFilter", "riskFilter", "categoryFilter", "providerFilter"].forEach(id => $(id).onchange = resetAndRender);
-  document.querySelectorAll(".kpi").forEach(k => k.onclick = () => { $("statusFilter").value = k.dataset.status; resetAndRender(); });
+  $("moreBtn").onclick = loadMore;
+  $("searchInput").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(resetAndLoad, 300); });
+  ["statusFilter", "riskFilter", "categoryFilter", "providerFilter"].forEach(id => $(id).onchange = resetAndLoad);
+  document.querySelectorAll(".kpi").forEach(k => k.onclick = () => { $("statusFilter").value = k.dataset.status; resetAndLoad(); });
   $("categoryFilter").innerHTML = `<option value="">${esc(t("admin.incidents.all_categories"))}</option>` +
     [...CAT_ORDER, "THREAT"].map(k => `<option value="${k}">${esc(catLabel(k))}</option>`).join("");
 
@@ -45,20 +57,27 @@ export function init() {
   };
 }
 
+function applyData(data) {
+  state.incidents = Array.isArray(data.incidents) ? data.incidents : [];
+  state.incidentStats = data.stats || null;
+  total = Number(data.total) || 0;
+  state.resolutionCategories = data.resolution_categories || {};
+  $("resolveCategory").innerHTML = `<option value="">${esc(t("admin.case.choose"))}</option>` +
+    Object.entries(state.resolutionCategories).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
+  const current = $("providerFilter").value;
+  const providers = [...new Set([...(state.incidentStats?.providers || []), ...(current ? [current] : [])])].sort();
+  $("providerFilter").innerHTML = `<option value="">${esc(t("admin.incidents.all_providers"))}</option>` +
+    providers.map(p => `<option ${p === current ? "selected" : ""}>${esc(p)}</option>`).join("");
+  $("exportCsv").href = `/api/admin/incidents.csv?${filterParams()}`;
+}
+
 export async function load() {
   $("refreshBtn").disabled = true; $("refreshBtn").textContent = t("common.loading");
   let failed = false;
   try {
-    const data = await api("/api/admin/incidents?limit=500");
-    state.incidents = Array.isArray(data.incidents) ? data.incidents : [];
-    lastSeenIncidentId = maxId(state.incidents);
-    state.resolutionCategories = data.resolution_categories || {};
-    $("resolveCategory").innerHTML = `<option value="">${esc(t("admin.case.choose"))}</option>` +
-      Object.entries(state.resolutionCategories).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
-    const providers = [...new Set(state.incidents.map(x => x.tool_name))].sort();
-    const current = $("providerFilter").value;
-    $("providerFilter").innerHTML = `<option value="">${esc(t("admin.incidents.all_providers"))}</option>` +
-      providers.map(p => `<option ${p === current ? "selected" : ""}>${esc(p)}</option>`).join("");
+    const data = await fetchPage(0, shown);
+    applyData(data);
+    lastSeenIncidentId = Number(state.incidentStats?.latest_id) || 0;
     setConnection(t("admin.connected"), true);
   } catch (err) {
     setConnection(err.message); state.incidents = []; failed = true;
@@ -69,14 +88,27 @@ export async function load() {
   }
 }
 
+async function loadMore() {
+  $("moreBtn").disabled = true;
+  try {
+    const data = await fetchPage(state.incidents.length, PAGE);
+    const known = new Set(state.incidents.map(x => x.id));
+    state.incidents.push(...(data.incidents || []).filter(x => !known.has(x.id)));
+    total = Number(data.total) || total;
+    shown = state.incidents.length;
+    renderIncidentRows();
+  } catch (err) { NG.toast(err.message, "error"); }
+  finally { $("moreBtn").disabled = false; }
+}
+
 /** Live view: new incidents appear without a manual refresh (main.js polls this while the tab is visible). */
 export async function poll() {
   try {
-    const data = await api("/api/admin/incidents?limit=500");
-    const fresh = Array.isArray(data.incidents) ? data.incidents : [];
-    const added = lastSeenIncidentId === null ? 0 : fresh.filter(x => Number(x.id) > lastSeenIncidentId).length;
-    lastSeenIncidentId = maxId(fresh);
-    state.incidents = fresh;
+    const data = await fetchPage(0, Math.max(shown, PAGE));
+    const latest = Number(data.stats?.latest_id) || 0;
+    const added = lastSeenIncidentId === null ? 0 : Math.max(0, latest - lastSeenIncidentId);
+    lastSeenIncidentId = latest;
+    applyData(data);
     renderKpis(); renderIncidentRows(); updateHeroStats();
     setConnection(t("admin.connected"), true);
     if (added) {
@@ -87,15 +119,12 @@ export async function poll() {
 }
 
 function renderKpis() {
-  const { incidents } = state;
-  const count = s => incidents.filter(x => x.status === s).length;
-  $("kpiOpen").textContent = count("OPEN");
-  $("kpiAck").textContent = count("ACKNOWLEDGED");
-  $("kpiInv").textContent = count("INVESTIGATING");
-  $("kpiRes").textContent = count("RESOLVED");
-  const times = incidents.filter(x => x.status === "RESOLVED" && x.status_updated_at)
-    .map(x => new Date(x.status_updated_at) - new Date(x.created_at)).filter(n => n >= 0);
-  $("kpiMttr").textContent = t("admin.incidents.mttr", { value: times.length ? duration(times.reduce((a, b) => a + b, 0) / times.length) : "—" });
+  const s = state.incidentStats || {};
+  $("kpiOpen").textContent = s.open ?? "—";
+  $("kpiAck").textContent = s.acknowledged ?? "—";
+  $("kpiInv").textContent = s.investigating ?? "—";
+  $("kpiRes").textContent = s.resolved ?? "—";
+  $("kpiMttr").textContent = t("admin.incidents.mttr", { value: s.mttr_seconds ? duration(s.mttr_seconds * 1000) : "—" });
   document.querySelectorAll(".kpi").forEach(k => k.classList.toggle("on", k.dataset.status === $("statusFilter").value));
 }
 
@@ -110,22 +139,9 @@ function rowActions(x) {
 }
 
 function renderIncidentRows() {
-  const { incidents } = state;
-  const q = $("searchInput").value.toLowerCase().trim(), st = $("statusFilter").value, risk = $("riskFilter").value,
-        cat = $("categoryFilter").value, prov = $("providerFilter").value;
-  const rows = incidents.filter(x =>
-    (st === "ACTIVE" ? ACTIVE.includes(x.status) : !st || x.status === st) &&
-    (!risk || String(x.risk).toUpperCase() === risk) &&
-    (!cat || (x.categories || []).includes(cat)) &&
-    (!prov || x.tool_name === prov) &&
-    (!q || [x.id, x.tool_name, x.user_id, x.assigned_to].some(v => String(v ?? "").toLowerCase().includes(q))));
-  // Triage order for active work: highest severity first, then oldest waiting first. Others: newest first.
-  const activeView = st === "ACTIVE" || ACTIVE.includes(st);
-  rows.sort((a, b) => activeView
-    ? (SEV[b.risk] ?? 0) - (SEV[a.risk] ?? 0) || new Date(a.created_at) - new Date(b.created_at)
-    : new Date(b.created_at) - new Date(a.created_at));
-  const total = rows.length;
-  rows.splice(shown);
+  // Filtering, order (triage for open work) and paging are done by the server.
+  const rows = state.incidents;
+  const st = $("statusFilter").value;
   $("rowCount").textContent = tn("admin.incidents.count", total) + (total > rows.length ? t("admin.incidents.showing", { n: rows.length }) : "");
   $("moreRow").hidden = total <= rows.length;
   document.querySelectorAll(".kpi").forEach(k => k.classList.toggle("on", k.dataset.status === st));
@@ -143,7 +159,7 @@ function renderIncidentRows() {
       <td title="${esc(formatDate(x.created_at))}">${esc(shortDate(x.created_at))}</td>
       <td><span class="tag st-${esc(x.status)}">${esc(statusLabel(x.status))}</span>${x.assigned_to ? `<small class="sub">${esc(x.assigned_to)}</small>` : ""}</td>
       <td class="right actions">${rowActions(x)}</td></tr>`;
-  }).join("") : `<tr><td colspan="8" class="empty">${esc(t(incidents.length ? "admin.incidents.none_filtered" : "admin.incidents.none"))}</td></tr>`;
+  }).join("") : `<tr><td colspan="8" class="empty">${esc(t(filterParams().toString() !== "status=ACTIVE" && filterParams().toString() ? "admin.incidents.none_filtered" : "admin.incidents.none"))}</td></tr>`;
   document.querySelectorAll("#incidentRows tr[data-id]").forEach(tr => tr.onclick = e => {
     const btn = e.target.closest("button[data-act]");
     if (btn) { e.stopPropagation(); handleAction(btn.dataset.act, Number(btn.dataset.id), btn); }

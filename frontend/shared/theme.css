@@ -82,3 +82,4 @@ dialog::backdrop{background:rgba(8,10,30,.6);backdrop-filter:blur(4px)}
 .tag.PSEUDONYMIZE,.tag.REDACT,.tag.st-INVESTIGATING{background:rgba(143,150,255,.16);border-color:rgba(160,150,255,.4);color:#c3bcff}
 .btn-danger{background:rgba(255,120,140,.12);border-color:rgba(255,120,140,.4);color:var(--red)}
 .btn-danger:hover{background:rgba(255,120,140,.24);color:#fff}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}

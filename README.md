@@ -42,18 +42,20 @@ In `.env` set:
 
 - `POSTGRES_PASSWORD`: **required**, 32+ random characters.
 - `ADMIN_EMAIL` / `ADMIN_PASSWORD`: the first administrator, created on start-up (12+ characters with upper case,
-  lower case and a digit; common passwords are rejected).
+  lower case and a digit; common passwords are rejected). At the first sign-in the admin also sets up a
+  6-digit code from an authenticator app (section 7, *Sign-in*).
 - `GEMINI_API_KEY`: optional, only for the Secure AI Chat. Create **your own** at https://aistudio.google.com/apikey
   and keep it only in `.env`.
 - `ADMIN_API_TOKEN`: optional **read-only** token for scripts (`X-Admin-Token`, GET endpoints only).
 
 Everything else has a safe default and is explained in [`.env.example`](.env.example): HTTPS settings
-(`COOKIE_SECURE`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`), SMTP for invitations, `UNAPPROVED_AI_MODE`,
-`DATA_RETENTION_DAYS`, `FORWARDED_ALLOW_IPS`, database pool sizes.
+(`COOKIE_SECURE`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`), SMTP for invitations, `ADMIN_MFA`, alerts
+(`ALERT_WEBHOOK_URL`, `ALERT_EMAILS`), `UNAPPROVED_AI_MODE`, `DATA_RETENTION_DAYS`, `FORWARDED_ALLOW_IPS`,
+AI timeouts and models, database pool sizes, container limits.
 
 The backend **refuses to start** with an empty, short (< 32 characters) or placeholder secret, with removed legacy
 settings (`SHADOW_INGEST_TOKEN`, `DEMO_ALLOW_WEAK_PASSWORD`), with `DEBUG=true` on an HTTPS deployment, or with
-an unsafe `DATA_RETENTION_DAYS`. Never commit `.env` or share secrets in screenshots or logs.
+an unsafe `DATA_RETENTION_DAYS`, an invalid `ADMIN_MFA` or a non-https `ALERT_WEBHOOK_URL`. Never commit `.env` or share secrets in screenshots or logs.
 
 ## 2. Run
 
@@ -67,7 +69,8 @@ make up            # docker compose up -d --build
 | http://localhost:8000/login/ | Sign in | everyone |
 | http://localhost:8000/app/ | User Dashboard: Secure AI Chat, extension download, DLP policy | signed-in users |
 | http://localhost:8000/admin/ | Admin Console | admins |
-| http://localhost:8000/health | Health check | everyone |
+| http://localhost:8000/health | Liveness (the API answers) | everyone |
+| http://localhost:8000/health/ready | Readiness (the API **and** PostgreSQL answer; used by the container healthcheck) | everyone |
 
 The API documentation (`/docs`) is served only with `DEBUG=true`. The port is bound to `127.0.0.1`.
 
@@ -86,7 +89,9 @@ After updating the code: `docker compose up -d --build`. Never `docker compose d
 4. Reload the open AI tabs.
 
 Each install gets its own revocable credential, bound to its team on the server. Prompt Guard is mandatory (set by
-the server, no switch). Details, privacy and limits: [`docs/browser-extension.md`](docs/browser-extension.md).
+the server, no switch). This is the developer-mode install for trying it out; for permanent use, `make package` and
+sign / publish it ([`docs/browser-extension.md`](docs/browser-extension.md) → *Permanent installation*), then
+force-install it by policy. Details, privacy and limits: same document.
 
 ## 4. How the policy decides
 
@@ -154,13 +159,26 @@ redirects → completed, per tool and team.
 
 - **Investigation Center**: queue with severity, AI service, category, action and status; acknowledge → investigate → resolve
   (a resolution category and reason are required); technical analysis, related incidents, leak source (honeytoken)
-  and an activity log under the signed-in admin's name. Clean scans are stored as `AUTO_CLOSED` and not queued.
+  and an activity log under the signed-in admin's name. Filtering, triage order (open work: highest risk, then
+  longest waiting) and paging are done by the server, so every incident is reachable; **⤓ CSV** exports what the
+  filters select (metadata only, up to 10,000 rows, spreadsheet-formula safe). Clean scans are stored as
+  `AUTO_CLOSED` and not queued.
 - **Data Intelligence**: findings per category (personal, financial, credentials, business, medical) for 1 h / 24 h /
   7 days, with trend and per-service breakdown. Types and counts only.
 - **Shadow AI Radar**: which AI services are visited, by which teams, and each one's status (approved / review /
   unapproved). The extension reports only the domain, its install and team, never paths, titles or content.
-- **DLP Policy**, **Safe Redirect**, **Honeytokens**, **Browser extensions** (enrolment codes, installs, revoke) and **Users**
-  (invite, roles, disable, delete; at least one active admin always remains).
+- **DLP Policy**, **Safe Redirect**, **Honeytokens** (with the status of the real-time alert channels and a test
+  alert), **Browser extensions** (enrolment codes, installs, revoke) and **Users** (invite, roles, disable, delete,
+  reset someone's MFA; at least one active admin always remains).
+
+**Sign-in.** Password, then for administrators a 6-digit code from an authenticator app (Microsoft / Google
+Authenticator, Authy, 1Password…). An admin without one sets it up at the first sign-in and receives 8 single-use
+recovery codes, shown once. Any user can turn it on from the *Επαλήθευση σε δύο βήματα* card. A lost phone: another
+admin presses *Επαναφορά MFA*. `ADMIN_MFA=optional` makes it optional for admins too (not recommended).
+
+**Real-time alerts.** A honeytoken leak or a CRITICAL incident is sent at once to `ALERT_WEBHOOK_URL` (Microsoft
+Teams, Slack or any JSON endpoint) and/or `ALERT_EMAILS`: event, incident number, AI service, team, finding types,
+document name. Never prompts, files or values. Duplicates are merged and floods capped.
 
 Users can also be managed from the command line:
 
@@ -173,8 +191,10 @@ docker compose exec backend python manage_users.py list
 
 `/app/` sends the conversation to `POST /api/chat`: scanned as a whole, values pseudonymised, the provider called, the
 reply scanned and the values restored for the user only. The providers and models offered come from
-`GET /api/providers`. The gateway currently implements **Google Gemini** only (`backend/ai/gateway.py`); adding a
-provider means adding it there, after which the dashboard offers it without changes.
+`GET /api/providers`. The gateway currently implements **Google Gemini** only (`backend/ai/gateway.py`; models from
+`GEMINI_MODELS` / `GEMINI_MODEL`); a provider is one adapter module plus one registry entry, and the dashboard
+offers it without changes. Each AI call is limited to `AI_TIMEOUT_S` (30 s) and at most `AI_MAX_CONCURRENT` (4) run
+at once, so a slow provider cannot stall the extension's checks; the rest get "busy, try again".
 
 ## 9. Operations
 
@@ -193,10 +213,15 @@ make restore FILE=backups/nexguard-<date>.dump CONFIRM=yes   # replaces the curr
 `backups/` is git-ignored and each file is readable only by its owner: a dump contains the same metadata as the
 database, so keep copies encrypted and off the server.
 
+**Containers.** The backend runs with a memory / CPU / process limit (`BACKEND_MEM_LIMIT`, `BACKEND_CPUS`) and both
+containers rotate their logs (5 × 10 MB). `docker compose ps` shows the backend *unhealthy* when PostgreSQL is
+unreachable (`/health/ready`).
+
 **Behind a reverse proxy / HTTPS.** Set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…`, `ALLOWED_HOSTS` and
 `CORS_ORIGINS`, and `FORWARDED_ALLOW_IPS` to the proxy's address. Without the last one every client appears as the
 proxy: the login throttle (5 wrong passwords per account, 30 per IP, per 15 minutes) would then count all users
-as one IP. Never set `FORWARDED_ALLOW_IPS=*` on an exposed port.
+as one IP. Never set `FORWARDED_ALLOW_IPS=*` on an exposed port. With HTTPS the server also sends HSTS
+(`Strict-Transport-Security`, one year).
 
 **Troubleshooting.**
 - `DATABASE CONNECTION FAILED ... POSTGRES_PASSWORD` in `docker compose logs backend`: the database volume was
@@ -213,7 +238,8 @@ make lint          # bandit + ruff
 ```
 
 CI (`.github/workflows/security.yml`) also runs gitleaks, pip-audit, the PostgreSQL integration tests, real-browser
-front-end tests (Chromium, production CSP) and a Docker build scanned by trivy.
+tests (Chromium) of the four pages with the production CSP and of the extension's Prompt Guard on a simulated chat
+page, and a Docker build scanned by trivy.
 
 ## 11. Limits
 

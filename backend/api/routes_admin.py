@@ -1,12 +1,18 @@
 """Admin console: incidents, DLP policy, intelligence, Shadow AI inventory."""
+import csv
+import io
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import Response
 
 import handoffs
 import honeytokens
 import installs
+import security_log
 from api.deps import admin_actor, require_admin, session_user_from
+from api.incident_filters import parse_filters
 from api.schemas import IncidentActionRequest, ShadowToolStatusRequest
 from database import (
     TransitionError,
@@ -14,7 +20,8 @@ from database import (
     get_incident_activity,
     get_incident_context,
     get_intelligence_rows,
-    get_recent_incidents,
+    incident_stats,
+    search_incidents,
     get_shadow_events,
     get_shadow_inventory,
     seed_demo_shadow_events,
@@ -39,14 +46,68 @@ def with_categories(incident: dict) -> dict:
 
 
 @router.get("/api/admin/incidents", dependencies=[Depends(require_admin)])
-def admin_incidents(limit: int = 100, include_auto_closed: bool = False):
+def admin_incidents(status: str | None = None, risk: str | None = None, provider: str | None = None,
+                    category: str | None = None, q: str | None = None, since: str | None = None,
+                    until: str | None = None, limit: int = 50, offset: int = 0):
+    """The incident queue, filtered, sorted and paged by the server. status=ACTIVE (open work) is
+    in triage order (highest risk, then longest waiting); everything else newest first.
+    `stats` covers all incidents (not only this page): KPIs, MTTR, latest id (live updates)."""
+    filters, triage = parse_filters(status, risk, provider, category, q, since, until)
     try:
-        rows = get_recent_incidents(max(1, min(limit, 500)), include_auto_closed)
-        return {"incidents": [with_categories(r) for r in rows],
+        rows, total = search_incidents(filters, max(1, min(limit, 200)), max(0, min(offset, 100_000)), triage)
+        return {"incidents": [with_categories(r) for r in rows], "total": total, "stats": incident_stats(),
                 "resolution_categories": RESOLUTION_CATEGORIES}
     except Exception as exc:
         logger.exception("Could not load incidents")
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+
+CSV_MAX_ROWS = 10_000
+CSV_COLUMNS = ("id", "created_at", "status", "risk", "action", "provider", "source", "content_type",
+               "primary_category", "categories", "finding_types", "assigned_to", "resolution_category",
+               "resolution_note", "user_confirmed_at")
+
+
+def csv_cell(value) -> str:
+    """Spreadsheet-safe text: a cell starting with = + - @ (or tab / CR) is not run as a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def csv_row(incident: dict) -> list[str]:
+    x = with_categories(incident)
+    values = {"id": x["id"], "created_at": x["created_at"], "status": x["status"], "risk": x["risk"],
+              "action": x["action"], "provider": x["tool_name"], "source": x["user_id"],
+              "content_type": x.get("content_type"), "primary_category": x.get("primary_category"),
+              "categories": " ".join(x.get("categories") or []),
+              "finding_types": " ".join(f"{f.get('type')}:{f.get('count', 1)}" for f in (x.get("findings") or [])),
+              "assigned_to": x.get("assigned_to"), "resolution_category": x.get("resolution_category"),
+              "resolution_note": x.get("resolution_note"), "user_confirmed_at": x.get("user_confirmed_at")}
+    return [csv_cell(values[c]) for c in CSV_COLUMNS]
+
+
+@router.get("/api/admin/incidents.csv", dependencies=[Depends(require_admin)])
+def admin_incidents_csv(request: Request, status: str | None = None, risk: str | None = None,
+                        provider: str | None = None, category: str | None = None, q: str | None = None,
+                        since: str | None = None, until: str | None = None):
+    """CSV of the incidents matching the same filters as the queue (metadata only, at most
+    CSV_MAX_ROWS rows, newest first). Opens in Excel (UTF-8 with BOM)."""
+    filters, _ = parse_filters(status, risk, provider, category, q, since, until)
+    try:
+        rows, total = search_incidents(filters, CSV_MAX_ROWS, 0, False)
+    except Exception as exc:
+        logger.exception("Could not export incidents")
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(CSV_COLUMNS)
+    writer.writerows(csv_row(r) for r in rows)
+    actor, _ = admin_actor(request)
+    security_log.event("incidents_exported", actor=actor, rows=len(rows), total=total)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="nexguard-incidents-{stamp}.csv"',
+                             "X-Total-Count": str(total), "Cache-Control": "no-store"})
 
 
 @router.get("/api/admin/incidents/{incident_id}", dependencies=[Depends(require_admin)])

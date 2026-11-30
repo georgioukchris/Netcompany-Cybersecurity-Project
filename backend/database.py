@@ -132,18 +132,60 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
         ).fetchone()
 
 
-def get_recent_incidents(limit: int = 100, include_auto_closed: bool = True) -> list[dict]:
-    # Two fixed queries (no SQL built from strings at run time).
-    if include_auto_closed:
-        query = """SELECT id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type
-        FROM incidents ORDER BY created_at DESC LIMIT %s"""
-    else:
-        query = """SELECT id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type
-        FROM incidents WHERE status <> 'AUTO_CLOSED' ORDER BY created_at DESC LIMIT %s"""
+# Server-side incident search for the Admin Console and the CSV export. ONE fixed statement:
+# every filter is an optional named parameter (NULL = not used), so nothing is built from strings.
+# A new filter = one line in the WHERE of _SEARCH_SQL + one key in INCIDENT_FILTER_KEYS
+# (api/routes_admin.py validates the values).
+INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types", "q", "q_id", "since", "until")
+_SEARCH_SQL = """
+    SELECT id, user_id, tool_name, action, risk, findings, created_at, status, assigned_to,
+           resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type,
+           COUNT(*) OVER () AS total_count
+    FROM incidents
+    WHERE status <> 'AUTO_CLOSED'
+      AND (%(statuses)s::text[] IS NULL OR status = ANY(%(statuses)s::text[]))
+      AND (%(risk)s::text IS NULL OR risk = %(risk)s::text)
+      AND (%(provider)s::text IS NULL OR tool_name = %(provider)s::text)
+      AND (%(types)s::text[] IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(findings) f
+                                                  WHERE f->>'type' = ANY(%(types)s::text[])))
+      AND (%(q)s::text IS NULL OR id = %(q_id)s::bigint OR tool_name ILIKE %(q)s::text
+           OR user_id ILIKE %(q)s::text OR COALESCE(assigned_to, '') ILIKE %(q)s::text)
+      AND (%(since)s::timestamptz IS NULL OR created_at >= %(since)s::timestamptz)
+      AND (%(until)s::timestamptz IS NULL OR created_at < %(until)s::timestamptz)
+    -- triage: highest risk first, then the one waiting longest; otherwise newest first
+    ORDER BY CASE WHEN %(triage)s THEN CASE risk WHEN 'CRITICAL' THEN 3 WHEN 'HIGH' THEN 2
+                                                 WHEN 'MEDIUM' THEN 1 ELSE 0 END END DESC,
+             CASE WHEN %(triage)s THEN created_at END ASC,
+             created_at DESC, id DESC
+    LIMIT %(limit)s OFFSET %(offset)s"""
+_STATS_SQL = """
+    SELECT COUNT(*) FILTER (WHERE status = 'OPEN') AS open,
+           COUNT(*) FILTER (WHERE status = 'ACKNOWLEDGED') AS acknowledged,
+           COUNT(*) FILTER (WHERE status = 'INVESTIGATING') AS investigating,
+           COUNT(*) FILTER (WHERE status = 'RESOLVED') AS resolved,
+           COUNT(*) FILTER (WHERE status IN ('OPEN', 'ACKNOWLEDGED', 'INVESTIGATING') AND risk = 'CRITICAL') AS active_critical,
+           EXTRACT(EPOCH FROM AVG(status_updated_at - created_at) FILTER (WHERE status = 'RESOLVED'))::float AS mttr_seconds,
+           COALESCE(MAX(id), 0) AS latest_id,
+           COALESCE(ARRAY_AGG(DISTINCT tool_name), '{}') AS providers
+    FROM incidents WHERE status <> 'AUTO_CLOSED'"""
+
+
+def incident_params(filters: dict, limit: int = 50, offset: int = 0, triage: bool = False) -> dict:
+    params = {k: filters.get(k) for k in INCIDENT_FILTER_KEYS}
+    return {**params, "limit": limit, "offset": offset, "triage": triage}
+
+
+def search_incidents(filters: dict, limit: int = 50, offset: int = 0, triage: bool = False) -> tuple[list[dict], int]:
+    """(page of incidents, total matching). The total comes from the same statement (window count)."""
     with get_connection() as conn:
-        return conn.execute(query, (limit,)).fetchall()
+        rows = conn.execute(_SEARCH_SQL, incident_params(filters, limit, offset, triage)).fetchall()
+    total = rows[0]["total_count"] if rows else 0
+    return [{k: v for k, v in r.items() if k != "total_count"} for r in rows], total
+
+
+def incident_stats() -> dict:
+    with get_connection() as conn:
+        return dict(conn.execute(_STATS_SQL).fetchone())
 
 
 # ---------------------- Incident Investigation Center ----------------------

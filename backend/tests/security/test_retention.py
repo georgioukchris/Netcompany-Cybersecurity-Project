@@ -37,7 +37,9 @@ def test_purge_statements_are_fixed_and_parameterised():
         assert sql.startswith(f"DELETE FROM {table} WHERE ") and sql.count("%s") == 1
     tables = [t for t, _ in retention.PURGES]
     assert tables.index("honeytoken_hits") < tables.index("incidents")
-    assert not {"app_users", "extension_installs", "honeytokens", "shadow_ai_tools"} & set(tables)
+    assert not {"app_users", "honeytokens", "shadow_ai_tools"} & set(tables)
+    installs = dict(retention.PURGES)["extension_installs"]
+    assert "revoked_at" in installs and "expires_at" in installs     # only dead installs
 
 
 def test_purge_runs_each_statement_with_the_days(monkeypatch):

@@ -55,3 +55,12 @@ form .btn-primary{margin-top:6px;padding:13px 20px;font-size:15px}
   .hero-mark,.brand-side h2,.points{display:none}
   .brand-side{align-items:center}
 }
+
+/* Two-step sign-in */
+.mfa-steps{margin:0 0 12px;padding-left:20px;display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.mfa-secret{display:flex;gap:8px;align-items:center;margin:4px 0 8px}
+.mfa-secret code{flex:1;font:600 14px ui-monospace,Consolas,monospace;letter-spacing:.08em;word-break:break-all;background:rgba(255,255,255,.06);border:1px solid var(--edge);border-radius:10px;padding:10px 12px;color:var(--text)}
+.mfa-link{display:inline-block;margin:0 0 14px;font-size:13px}
+#mfaRecoveryHint{display:block;margin:-6px 0 14px;font-size:12px}
+.recovery-codes{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 16px;margin:0 0 16px;padding-left:22px;font:600 14px ui-monospace,Consolas,monospace;color:var(--text)}
+#recoveryCopy{margin-bottom:8px}

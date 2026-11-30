@@ -1,5 +1,5 @@
 /* Admin Console section: honeytokens (decoy values in confidential documents) and their hits. */
-import { $, esc, NG, t, formatDate, shortDate, num } from "/assets/app.js";
+import { $, esc, NG, t, has, formatDate, shortDate, num } from "/assets/app.js";
 import { api } from "./core.js";
 import { openCase } from "./incidents.js";
 
@@ -9,9 +9,32 @@ const typeLabel = type => t(`admin.honey.type.${type}`);
 export function init() {
   $("refreshHoneyBtn").onclick = load;
   $("honeyForm").addEventListener("submit", create);
+  $("alertTestBtn").onclick = testAlert;
+}
+
+/** Alert channels: names only (the server never returns addresses or URLs). A new channel in
+ *  alerts.py shows up here by itself; its label comes from admin.alerts.channel.<name> if present. */
+async function loadAlerts() {
+  try {
+    const data = await api("/api/admin/alerts");
+    const label = name => (has(`admin.alerts.channel.${name}`) ? t(`admin.alerts.channel.${name}`) : name);
+    const any = data.channels.some(c => c.configured);
+    $("alertChannels").innerHTML = any
+      ? data.channels.map(c => `<span class="${c.configured ? "on" : ""}">${esc(t(c.configured ? "admin.alerts.on" : "admin.alerts.off", { name: label(c.name) }))}</span>`).join("")
+      : `<span>${esc(t("admin.alerts.none"))}</span>`;
+    $("alertTestBtn").hidden = !any;
+  } catch (err) { $("alertChannels").textContent = err.message; }
+}
+
+async function testAlert() {
+  try {
+    await api("/api/admin/alerts/test", { method: "POST" });
+    NG.toast(t("admin.alerts.sent"), "success");
+  } catch (err) { NG.toast(err.message, "warn"); }
 }
 
 export async function load() {
+  loadAlerts();
   try {
     const data = await api("/api/admin/honeytokens");
     tokens = data.honeytokens || [];

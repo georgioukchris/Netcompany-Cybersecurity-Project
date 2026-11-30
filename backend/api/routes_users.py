@@ -86,7 +86,7 @@ def user_view(u: dict) -> dict:
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"], "status": status,
             "password": u["has_password"], "created_at": u["created_at"],
             "last_login_at": u["last_login_at"], "invite_expires_at": u["invite_expires_at"],
-            "active_sessions": int(u["active_sessions"] or 0)}
+            "active_sessions": int(u["active_sessions"] or 0), "mfa": bool(u.get("mfa"))}
 
 
 @router.get("/api/admin/users", dependencies=[Depends(require_admin)])

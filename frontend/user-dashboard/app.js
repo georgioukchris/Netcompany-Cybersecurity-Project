@@ -2,6 +2,7 @@
  * Every call goes to this origin with the session cookie (NG.api); every text comes from the
  * i18n catalog (t). Messages and AI replies are always inserted as text, never as HTML. */
 import { $, NG, t, num, initI18n } from "/assets/app.js";
+import { mountMfaPanel } from "/assets/mfa-panel.js";
 
 const MAX_CHARS = 12000;
 const ACTION_LABEL = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW", PSEUDONYMIZE: "✂️ PSEUDONYMIZE" };
@@ -228,4 +229,4 @@ initPage();
 loadExtensionInfo();
 const user = await NG.initSession();
 if (user && new URLSearchParams(location.search).get("denied") === "admin") setStatus(t("app.status.admin_only"), "warn");
-if (user) { loadProviders(); loadPolicy(); await redeemHandoff(); }
+if (user) { loadProviders(); loadPolicy(); mountMfaPanel($("myMfa")); await redeemHandoff(); }

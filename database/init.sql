@@ -138,6 +138,22 @@ CREATE TABLE IF NOT EXISTS password_resets (
     used_at     TIMESTAMPTZ
 );
 
+-- Two-step sign-in (backend/mfa.py): TOTP secret + last accepted step; recovery codes as SHA-256 only.
+CREATE TABLE IF NOT EXISTS user_mfa (
+    user_id     BIGINT       PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+    secret      VARCHAR(64)  NOT NULL,
+    last_step   BIGINT       NOT NULL DEFAULT -1,
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    enabled_at  TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS user_mfa_recovery (
+    id         BIGSERIAL    PRIMARY KEY,
+    user_id    BIGINT       NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    code_hash  CHAR(64)     NOT NULL,
+    used_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_user_mfa_recovery_user ON user_mfa_recovery (user_id);
+
 -- Removed in 2.4.0: the unfinished Google sign-in kept its state here (never used).
 DROP TABLE IF EXISTS oauth_states;
 
@@ -171,6 +187,9 @@ CREATE TABLE IF NOT EXISTS account_activity (
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_account_activity_time ON account_activity (created_at DESC);
+ALTER TABLE account_activity DROP CONSTRAINT IF EXISTS account_activity_action_check;
+ALTER TABLE account_activity ADD CONSTRAINT account_activity_action_check
+    CHECK (action IN ('CREATE', 'INVITE', 'ACTIVATE', 'ROLE', 'DISABLE', 'ENABLE', 'DELETE', 'RENAME', 'MFA'));
 
 
 -- ===================== Per-install extension credentials (no shared token) =====================

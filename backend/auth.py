@@ -280,7 +280,8 @@ def list_users() -> list[dict]:
                    u.password_hash IS NOT NULL AS has_password,
                    (SELECT MAX(r.expires_at) FROM password_resets r
                      WHERE r.user_id = u.id AND r.purpose = 'invite' AND r.used_at IS NULL) AS invite_expires_at,
-                   (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions
+                   (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions,
+                   EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.enabled_at IS NOT NULL) AS mfa
             FROM app_users u ORDER BY u.created_at DESC, u.id DESC""").fetchall()
 
 

@@ -7,12 +7,13 @@ import access
 import limits
 import safe_rewrite
 import security_log
-from ai.gateway import SUPPORTED_PROVIDERS
+from ai import gateway
 from ai.gateway import chat as ai_chat
 from api.deps import enforce_rate, require_scan_client, require_user, session_user_from
 from api.schemas import ChatRequest, ScanRequest
 from api.services import guarded_scan, mask_text, policy_check, redact_entities
 from api.settings import DEBUG as _DEBUG
+from database import get_connection
 from version import __version__
 from policy import evaluate_policy, policy_rows
 from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
@@ -25,9 +26,22 @@ router = APIRouter()
 def health():
     return {"status": "ok", "service": "NexGuard", "version": __version__}
 
+@router.get("/health/ready")
+def health_ready():
+    """Readiness: the API can reach PostgreSQL. 503 otherwise (used by the container healthcheck).
+    No details in the answer; the reason goes to the log."""
+    try:
+        with get_connection() as conn:
+            conn.execute("SELECT 1")
+    except Exception as exc:
+        logger.warning("Readiness check failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "ready", "service": "NexGuard", "version": __version__}
+
+
 @router.get("/api/providers")
 def providers():
-    return {"providers": SUPPORTED_PROVIDERS}
+    return {"providers": gateway.supported()}
 
 @router.get("/api/policy", dependencies=[Depends(require_user)])
 def user_policy():
@@ -79,7 +93,7 @@ def chat(request: ChatRequest, http_request: Request):
         raise HTTPException(status_code=401, detail="Απαιτείται σύνδεση.")
     enforce_rate(limits.scan_rate, client, http_request)
     provider = request.provider.lower().strip()
-    if provider not in SUPPORTED_PROVIDERS:
+    if provider not in gateway.PROVIDERS:
         raise HTTPException(status_code=400, detail="Μη υποστηριζόμενος AI provider.")
     # Scan the entire context that will be forwarded, not only the latest turn.
     combined = CHAT_SEPARATOR.join(m.content for m in request.messages)
@@ -118,6 +132,8 @@ def chat(request: ChatRequest, http_request: Request):
         answer = ai_chat(provider, request.model, outgoing)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Το AI είναι απασχολημένο αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.") from exc
     except Exception as exc:
         logger.exception("AI provider request failed")
         message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."

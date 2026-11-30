@@ -131,7 +131,21 @@ class FakeApi:
         if p == "/api/auth/config":
             return 200, {"password_reset_email": False, "password_min": 12}
         if p == "/api/admin/incidents":
-            return 200, {"incidents": self.incidents, "resolution_categories": {"FALSE_POSITIVE": "False positive"}}
+            # Like the server: filter by status / risk, page with limit / offset, total + stats.
+            from urllib.parse import parse_qs
+            qs = {k: v[0] for k, v in parse_qs(path.split("?", 1)[1] if "?" in path else "").items()}
+            active = {"OPEN", "ACKNOWLEDGED", "INVESTIGATING"}
+            st = qs.get("status", "")
+            rows = [x for x in self.incidents if (not st or (x["status"] in active if st == "ACTIVE" else x["status"] == st))
+                    and (not qs.get("risk") or x["risk"] == qs["risk"])]
+            off, lim = int(qs.get("offset", 0)), int(qs.get("limit", 50))
+            count = lambda s_: sum(1 for x in self.incidents if x["status"] == s_)  # noqa: E731
+            stats = {"open": count("OPEN"), "acknowledged": count("ACKNOWLEDGED"), "investigating": count("INVESTIGATING"),
+                     "resolved": count("RESOLVED"), "active_critical": sum(1 for x in self.incidents if x["status"] in active and x["risk"] == "CRITICAL"),
+                     "mttr_seconds": None, "latest_id": max([x["id"] for x in self.incidents] or [0]),
+                     "providers": sorted({x["tool_name"] for x in self.incidents})}
+            return 200, {"incidents": rows[off:off + lim], "total": len(rows), "stats": stats,
+                         "resolution_categories": {"FALSE_POSITIVE": "False positive"}}
         if p.startswith("/api/admin/incidents/") and method == "GET":
             x = next(i for i in self.incidents if i["id"] == int(p.rsplit("/", 1)[1]))
             return 200, {"incident": x, "activity": [], "analysis": {
@@ -147,6 +161,13 @@ class FakeApi:
             return 200, intelligence()
         if p == "/api/admin/policy":
             return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}]}
+        if p == "/api/auth/mfa" and method == "GET":
+            return 200, {"enabled": True, "recovery_codes_left": 7, "required": True}
+        if p == "/api/admin/alerts":
+            return 200, {"channels": [{"name": "webhook", "configured": True}, {"name": "email", "configured": False}],
+                         "events": [{"key": "honeytoken_hit", "label": "x", "enabled": True}]}
+        if p == "/api/admin/alerts/test":
+            return 200, {"queued": True}
         if p == "/api/policy":
             return 200, {"rows": [{"category": "Οικονομικά & Πληρωμές", "type_labels": ["Κάρτα", "CVV"], "action": "BLOCK", "why": "PCI-DSS"},
                                   {"category": "Τραπεζικοί Λογαριασμοί", "type_labels": ["IBAN"], "action": "WARN_REDACT", "why": "x"}]}
@@ -231,6 +252,32 @@ def test_admin_console_renders_without_errors_or_csp_violations(browser, site):
     # the analyst is the signed-in admin; no settings dialog any more
     assert page.locator("#analystName2").inner_text() == "Admin Demo"
     assert page.locator("#settingsDialog").count() == 0
+
+
+def test_incident_queue_is_filtered_and_paged_by_the_server(browser, site):
+    """Filters go to the server; "more" asks for the next page; the CSV link carries the same filters.
+    Expected: risk filter in the request; 30 -> 25 shown + more -> 30; export href with filters"""
+    api = FakeApi()
+    api.incidents = [incident(i, risk="HIGH" if i % 2 else "CRITICAL") for i in range(1, 31)]
+    page, problems = open_page(browser, site, "/admin/", api)
+    page.wait_for_selector("#incidentRows tr[data-id]")
+    assert page.locator("#incidentRows tr[data-id]").count() == 25 and not page.locator("#moreRow").is_hidden()
+    page.click("#moreBtn")
+    for _ in range(30):
+        if page.locator("#incidentRows tr[data-id]").count() == 30:
+            break
+        page.wait_for_timeout(100)
+    assert page.locator("#incidentRows tr[data-id]").count() == 30 and page.locator("#moreRow").is_hidden()
+    page.select_option("#riskFilter", "HIGH")
+    for _ in range(30):
+        if page.locator("#incidentRows tr[data-id]").count() == 15:
+            break
+        page.wait_for_timeout(100)
+    assert any("risk=HIGH" in p for _, p in api.requests)
+    assert page.locator("#incidentRows tr[data-id]").count() == 15
+    assert "risk=HIGH" in page.locator("#exportCsv").get_attribute("href")
+    assert page.locator("#kpiOpen").inner_text() == "30"
+    assert problems == []
 
 
 def test_new_incidents_appear_without_refresh(browser, site):
@@ -360,6 +407,27 @@ def test_honeytokens_section_creates_shows_value_once_and_opens_the_leak(browser
     assert problems == []
 
 
+def test_alert_channels_are_shown_and_testable(browser, site):
+    """The Honeytokens section shows which alert channels are on and can send a test alert.
+    Expected: webhook on, email off, test button posts"""
+    api = FakeApi()
+    page, problems = open_page(browser, site, "/admin/#honeytokens", api)
+    for _ in range(50):
+        if page.locator("#alertChannels span.on").count():
+            break
+        page.wait_for_timeout(100)
+    assert page.locator("#alertChannels span.on").count() == 1
+    assert "Webhook" in page.locator("#alertChannels").text_content()
+    page.click("#alertTestBtn")
+    for _ in range(30):
+        if ("POST", "/api/admin/alerts/test") in api.requests:
+            break
+        page.wait_for_timeout(100)
+    assert ("POST", "/api/admin/alerts/test") in api.requests
+    assert problems == []
+    page.close()
+
+
 def test_safe_redirect_metrics(browser, site):
     page, problems = open_page(browser, site, "/admin/", FakeApi())
     page.wait_for_selector("#redirectProviderRows tr td b")
@@ -406,3 +474,43 @@ def test_login_keeps_the_handoff_link(browser, site):
         page.wait_for_timeout(100)
     assert ("POST", "/api/handoff/redeem") in api.requests
     assert page.locator("#messageInput").input_value() == "Ανάλυσε τα έξοδα του Q3"
+
+
+def test_admin_sign_in_sets_up_mfa_and_shows_recovery_codes_once(browser, site):
+    """Password -> MFA set-up step (key + app link, no session yet) -> code -> recovery codes -> console.
+    Expected: key shown grouped, link is otpauth://, codes listed, continue goes to /admin/"""
+    api = FakeApi(); api.user = None
+    page, problems = open_page(browser, site, "/login/", api)
+    secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+    def login(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"mfa": "setup", "mfa_token": "c" * 43, "secret": secret,
+             "otpauth_uri": f"otpauth://totp/NexGuard:admin?secret={secret}&issuer=NexGuard"}))
+    sent = []
+
+    def second(route):
+        if route.request.method != "POST":
+            return route.fallback()
+        sent.append(json.loads(route.request.post_data))
+        api.user = {"id": 1, "email": "admin@example.com", "name": "Admin Demo", "role": "admin"}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"redirect": "/admin/", "recovery_codes": ["ABCD-EFGH", "JKLM-NPQR"]}))
+    page.route(f"{site}/api/auth/login", login)
+    page.route(f"{site}/api/auth/mfa", second)
+    page.fill("#email", "admin@example.com")
+    page.fill("#password", "correct horse battery")
+    page.click("#signinBtn")
+    page.wait_for_selector("#vMfa:not([hidden])")
+    assert page.locator("#mfaSecret").text_content() == "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP"
+    assert page.locator("#mfaLink").get_attribute("href").startswith("otpauth://totp/")
+    page.fill("#mfaCode", "123 456")
+    page.click("#mfaBtn")
+    page.wait_for_selector("#vRecovery:not([hidden])")
+    assert sent == [{"mfa_token": "c" * 43, "code": "123 456"}]
+    assert page.locator("#recoveryCodes li").all_text_contents() == ["ABCD-EFGH", "JKLM-NPQR"]
+    page.click("#recoveryContinue")
+    page.wait_for_url("**/admin/**")
+    page.wait_for_selector("#myMfa .tag")
+    assert "Ενεργή" in page.locator("#myMfa").text_content()
+    assert [m for m in problems if "401" not in m and "404" not in m] == []

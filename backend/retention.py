@@ -5,9 +5,11 @@ values), but even that is kept no longer than needed. The purge runs once at sta
 once a day (main.py lifespan). DATA_RETENTION_DAYS=0 keeps everything (no purge).
 
 Covered: incidents (their activity log goes with them: ON DELETE CASCADE), Shadow AI events,
-honeytoken hits, Safe Redirect handoffs, account activity and the security-policy audit.
-Not covered: users, extension installs, honeytokens and the Shadow AI inventory (configuration,
-not events), and sessions / reset links / enrolment codes (they expire and are pruned on use).
+honeytoken hits, Safe Redirect handoffs, account activity, the security-policy audit, and extension
+installs that have been revoked or expired for longer than the retention.
+Not covered: users, active installs, honeytokens and the Shadow AI inventory (configuration, not
+events), and sessions / reset links / enrolment codes (they expire and are pruned on use).
+A new event table = one line in PURGES (and a case in tests/integration/test_database.py).
 """
 from __future__ import annotations
 
@@ -33,6 +35,10 @@ PURGES = (
     ("account_activity", "DELETE FROM account_activity WHERE created_at < NOW() - make_interval(days => %s)"),
     ("security_policy_audit",
      "DELETE FROM security_policy_audit WHERE created_at < NOW() - make_interval(days => %s)"),
+    # Installs that can no longer authenticate (revoked or expired) for longer than the retention.
+    ("extension_installs",
+     "DELETE FROM extension_installs WHERE LEAST(COALESCE(revoked_at, 'infinity'), expires_at)"
+     " < NOW() - make_interval(days => %s)"),
 )
 
 

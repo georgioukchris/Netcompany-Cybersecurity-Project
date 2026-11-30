@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.5.0 — 2026-11-30 — no gaps left from the second audit
+
+Security:
+- **Two-step sign-in (MFA).** TOTP from any authenticator app, required for administrators by default
+  (`ADMIN_MFA=required|optional`): an admin without it sets it up at sign-in and gets 8 single-use recovery codes
+  (stored hashed). Any user can enable it from the account card; another admin can reset it (lost phone). Codes
+  work once; wrong codes count on the login throttle. RFC 6238 test vectors in the tests.
+- **HSTS** on HTTPS deployments.
+
+Detection and response:
+- **Real-time alerts** for honeytoken leaks and CRITICAL incidents: webhook (Teams / Slack / JSON) and/or e-mail,
+  metadata only, deduplicated, capped per hour, never on the request path. Channel status + test alert in the
+  Admin Console. New channels / events plug into `alerts.py`.
+- **Incident queue on the server.** Filters, triage order and paging in one fixed, parameterised query, so every
+  incident is reachable (it used to be the latest 500); KPIs and header counts cover all incidents. **CSV export**
+  of the filtered queue (metadata only, ≤ 10,000 rows, safe against spreadsheet formulas).
+
+Reliability:
+- AI calls: per-call timeout (`AI_TIMEOUT_S`, 30 s) and a concurrency cap (`AI_MAX_CONCURRENT`, 4 → 503 "busy");
+  the gateway is a provider registry; the chat's models come from `GEMINI_MODELS` / `GEMINI_MODEL`.
+- `/health/ready` checks PostgreSQL; the container healthcheck uses it.
+- Containers: backend memory / CPU / PID limits, log rotation for both services.
+- Retention also removes extension installs revoked or expired longer than the retention period.
+
+Extension:
+- 12 real-browser tests of `prompt-guard.js` on a simulated chat page (Enter, click, submit, files, ALLOW / BLOCK /
+  REDACT / WARN / Safe Redirect, every failure path sends nothing).
+- `make package` builds the zips for signing / store upload; docs for permanent installation (signed Firefox
+  add-on, private Chrome Web Store item, force-install policies).
+
+Front-end: the login page's "back" links now work (they had no handler).
+
+
 ## 2.4.0 — 2026-11-30 — audit fixes: gaps, cleanup, docs
 
 Gaps closed:

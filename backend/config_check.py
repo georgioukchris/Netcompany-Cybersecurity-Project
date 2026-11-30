@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 
+import alerts
+import mfa
 import retention
 
 MIN_SECRET_LEN = 32
@@ -51,6 +53,8 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
                         "credentials μέσω enrolment code (Admin Console → Extensions)")
     if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
         problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
+    problems.extend(alerts.config_problems(env))
+    problems.extend(mfa.config_problems(env))
     try:
         retention.parse_days(env.get("DATA_RETENTION_DAYS"))
     except ValueError as exc:

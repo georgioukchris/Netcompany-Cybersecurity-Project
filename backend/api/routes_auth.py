@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 import auth
+import mfa
 import security_log
 from api.deps import check_same_origin, client_ip, session_user_from
 
@@ -68,11 +69,61 @@ def auth_login(body: LoginRequest, request: Request):
         security_log.event("login_failed", user=email, ip=ip)
         # Same message whether the email exists, the password is wrong or the account is disabled.
         raise HTTPException(status_code=401, detail="Λάθος email ή κωδικός.")
-    auth.login_by_email.clear(email)
-    token, max_age = auth.create_session(user["id"], body.remember)
-    security_log.event("login_ok", user=email, ip=ip)
-    payload = {"user": auth.public_user(user), "redirect": safe_next(body.next, user)}
+    # Second step: users with MFA, and every admin when ADMIN_MFA=required (set-up at sign-in).
+    enabled = mfa.is_enabled(user["id"])
+    if enabled or (user["role"] == "admin" and mfa.admin_mfa_required()):
+        challenge = mfa.new_challenge(user["id"], body.remember, body.next, setup=not enabled)
+        security_log.event("login_password_ok_mfa_pending", user=email, ip=ip, setup=not enabled)
+        if enabled:
+            return {"mfa": "verify", "mfa_token": challenge}
+        secret = mfa.start_setup(user["id"])
+        return {"mfa": "setup", "mfa_token": challenge, "secret": secret,
+                "otpauth_uri": mfa.otpauth_uri(secret, user["email"])}
+    return finish_login(request, user, body.remember, body.next)
+
+
+def finish_login(request: Request, user: dict, remember: bool, next_path: str | None, **extra) -> Response:
+    auth.login_by_email.clear(user["email"])
+    token, max_age = auth.create_session(user["id"], remember)
+    security_log.event("login_ok", user=user["email"], ip=client_ip(request))
+    payload = {"user": auth.public_user(user), "redirect": safe_next(next_path, user), **extra}
     return with_session(JSONResponse(payload), request, token, max_age)
+
+
+class MfaLoginRequest(BaseModel):
+    mfa_token: str = Field(min_length=20, max_length=100)
+    code: str = Field(min_length=6, max_length=20)
+
+
+@router.post("/api/auth/mfa")
+def auth_mfa(body: MfaLoginRequest, request: Request):
+    """Second step of the sign-in: the authenticator code (or a recovery code). For an admin who is
+    setting MFA up, the first valid code activates it and the recovery codes are returned once."""
+    check_same_origin(request)
+    challenge = mfa.get_challenge(body.mfa_token)
+    if challenge is None:
+        raise HTTPException(status_code=401, detail="Η σύνδεση έληξε. Βάλε ξανά email και κωδικό.")
+    user = auth.get_user(challenge["user_id"])
+    if user is None or user["disabled"] or auth.login_by_email.blocked(user["email"]):
+        mfa.end_challenge(body.mfa_token)
+        raise HTTPException(status_code=429, detail="Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε 15 λεπτά.")
+    extra = {}
+    if challenge["setup"]:
+        codes = mfa.confirm_setup(user["id"], body.code)
+        method = "setup" if codes else None
+        extra = {"recovery_codes": codes} if codes else {}
+        if codes:
+            auth.log_activity(user["email"], "MFA", user["email"], "ενεργοποίηση MFA")
+    else:
+        method = mfa.verify(user["id"], body.code)
+    if method is None:
+        auth.login_by_email.hit(user["email"])
+        auth.login_by_ip.hit(client_ip(request))
+        security_log.event("login_mfa_failed", user=user["email"], ip=client_ip(request))
+        raise HTTPException(status_code=401, detail="Λάθος κωδικός επαλήθευσης.")
+    mfa.end_challenge(body.mfa_token)
+    security_log.event("login_mfa_ok", user=user["email"], method=method)
+    return finish_login(request, user, challenge["remember"], challenge["next"], **extra)
 
 
 @router.post("/api/auth/logout")

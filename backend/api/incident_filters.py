@@ -1,0 +1,67 @@
+"""Validation of the incident-queue filters (Admin Console list and CSV export).
+
+Each query-string filter is parsed here into the named parameters of database._SEARCH_SQL.
+Adding a filter: a parser line in parse_filters + its clause in _SEARCH_SQL."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import HTTPException
+
+from intelligence import CATEGORIES, THREAT_TYPES
+
+STATUSES = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING", "RESOLVED")
+ACTIVE = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING")
+RISKS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+CATEGORY_TYPES = {key: list(c["types"]) for key, c in CATEGORIES.items()} | {"THREAT": sorted(THREAT_TYPES)}
+
+
+def _bad(name: str):
+    raise HTTPException(status_code=422, detail=f"Μη έγκυρο φίλτρο: {name}")
+
+
+def _like(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _date(value: str | None, name: str) -> str | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
+    except ValueError:
+        _bad(name)
+
+
+def parse_filters(status: str | None = None, risk: str | None = None, provider: str | None = None,
+                  category: str | None = None, q: str | None = None,
+                  since: str | None = None, until: str | None = None) -> tuple[dict, bool]:
+    """(filters for database.search_incidents, triage order?). Unknown values -> 422."""
+    f: dict = {}
+    status = (status or "").strip().upper()
+    if status == "ACTIVE":
+        f["statuses"] = list(ACTIVE)
+    elif status:
+        if status not in STATUSES:
+            _bad("status")
+        f["statuses"] = [status]
+    if risk:
+        if risk.upper() not in RISKS:
+            _bad("risk")
+        f["risk"] = risk.upper()
+    if provider:
+        if len(provider) > 100:
+            _bad("provider")
+        f["provider"] = provider            # exact match on the stored tool name (bound parameter)
+    if category:
+        if category.upper() not in CATEGORY_TYPES:
+            _bad("category")
+        f["types"] = CATEGORY_TYPES[category.upper()]
+    text = (q or "").strip()[:100]
+    if text:
+        f["q"] = _like(text)
+        f["q_id"] = int(text.lstrip("#")) if text.lstrip("#").isdigit() and len(text) < 18 else None
+    f["since"], f["until"] = _date(since, "since"), _date(until, "until")
+    triage = f.get("statuses") is not None and set(f["statuses"]) <= set(ACTIVE)
+    return f, triage

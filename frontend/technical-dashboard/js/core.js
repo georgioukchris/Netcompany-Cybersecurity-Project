@@ -5,7 +5,7 @@ export const api = NG.api;
 
 /** Data shared between sections (one object, so every module sees the same values). */
 export const state = {
-  incidents: [], resolutionCategories: {},
+  incidents: [], incidentStats: null, resolutionCategories: {},
   shadowTools: [], shadowEvents: [],
   intel: null, intelHours: 24,
 };
@@ -55,9 +55,13 @@ export function updateHeroStats() {
     $("statFindingsSub").textContent = intel.total_incidents
       ? t("admin.stats.of_checks", { pct: Math.round(100 * intel.incidents_with_findings / intel.total_incidents) }) : "";
   }
-  const active = incidents.filter(x => ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"].includes(x.status));
-  $("statActive").textContent = active.length;
-  const crit = active.filter(x => x.risk === "CRITICAL").length;
+  // Counts over ALL incidents (server stats), not only the page on screen.
+  const stats = state.incidentStats;
+  const active = stats ? (stats.open || 0) + (stats.acknowledged || 0) + (stats.investigating || 0)
+    : incidents.filter(x => ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"].includes(x.status)).length;
+  $("statActive").textContent = active;
+  const crit = stats ? stats.active_critical || 0
+    : incidents.filter(x => ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"].includes(x.status) && x.risk === "CRITICAL").length;
   $("statCritical").textContent = crit ? t("admin.stats.critical", { n: crit }) : "";
   $("statCritical").classList.toggle("hot", crit > 0);
   if (shadowTools.length) {

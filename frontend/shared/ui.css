@@ -31,3 +31,14 @@ i.dot{display:inline-block;background:var(--c,#7d8ea6)}
 
 /* ---- i18n: the page stays invisible for the moment between load and translation (/assets/i18n.js) ---- */
 html.i18n-pending body{visibility:hidden}
+
+/* Two-step sign-in card (shared/mfa-panel.js) */
+.mfa-card{background:var(--card);border:1px solid var(--edge);border-radius:var(--r-lg,16px);padding:14px 16px;margin:16px 0}
+.mfa-head{display:flex;align-items:center;gap:10px}
+.mfa-body p{margin:8px 0;font-size:12px}
+.mfa-key{display:block;font:600 13px ui-monospace,Consolas,monospace;letter-spacing:.08em;word-break:break-all;background:rgba(255,255,255,.06);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;margin:6px 0}
+.mfa-body a{font-size:12px}
+.mfa-form{display:flex;gap:8px;margin-top:10px}
+.mfa-form input{flex:1;max-width:200px;background:rgba(20,24,62,.55);color:var(--text);border:1px solid var(--edge-2);border-radius:10px;padding:8px 10px;font:13px var(--body)}
+.mfa-codes{display:grid;grid-template-columns:repeat(4,auto);gap:4px 18px;font:600 13px ui-monospace,Consolas,monospace;margin:8px 0 12px}
+.methods .mfa-on{margin-left:6px;color:var(--green,#40d6a0)}

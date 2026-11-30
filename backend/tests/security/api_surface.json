@@ -9,6 +9,13 @@
   ],
   [
    "GET",
+   "/api/admin/alerts",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
    "/api/admin/honeytokens",
    [
     "require_admin"
@@ -17,6 +24,13 @@
   [
    "GET",
    "/api/admin/incidents",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
+   "/api/admin/incidents.csv",
    [
     "require_admin"
    ]
@@ -96,6 +110,11 @@
   ],
   [
    "GET",
+   "/api/auth/mfa",
+   []
+  ],
+  [
+   "GET",
    "/api/extension/info",
    []
   ],
@@ -137,6 +156,11 @@
    []
   ],
   [
+   "GET",
+   "/health/ready",
+   []
+  ],
+  [
    "PATCH",
    "/api/admin/shadow/tools/{tool_id}",
    [
@@ -146,6 +170,13 @@
   [
    "PATCH",
    "/api/admin/users/{user_id}",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/alerts/test",
    [
     "require_admin"
    ]
@@ -208,12 +239,39 @@
   ],
   [
    "POST",
+   "/api/admin/users/{user_id}/mfa-reset",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
    "/api/auth/login",
    []
   ],
   [
    "POST",
    "/api/auth/logout",
+   []
+  ],
+  [
+   "POST",
+   "/api/auth/mfa",
+   []
+  ],
+  [
+   "POST",
+   "/api/auth/mfa/disable",
+   []
+  ],
+  [
+   "POST",
+   "/api/auth/mfa/enable",
+   []
+  ],
+  [
+   "POST",
+   "/api/auth/mfa/setup",
    []
   ],
   [

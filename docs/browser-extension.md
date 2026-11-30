@@ -110,6 +110,25 @@ Each install receives its own credential (`ngx1.…`), stored only as a hash on 
 so a user cannot report as another team. It expires after 30 days and is rotated automatically; re-using a
 rotated credential revokes the install. Admins can revoke any install.
 
+## Permanent installation (beyond the demo)
+
+The steps above load the extension in developer mode: Firefox removes a temporary add-on when it closes,
+and Chrome warns about developer-mode extensions. For real use the extension must be **signed / published**
+and pushed by policy. `make package` builds `dist/nexguard-<browser>-<version>.zip` (manifest at the root),
+the file every store and signing tool expects. Signing needs **your organisation's own accounts**; it cannot
+be done from this repository.
+
+- **Firefox (signed, unlisted):** upload the zip at addons.mozilla.org → *Submit a New Add-on* → *On your own*
+  (or `web-ext sign --channel=unlisted` with your AMO API key). Mozilla signs it without listing it publicly;
+  host the `.xpi` internally and force-install it with `policies.json` → `ExtensionSettings`
+  (`"installation_mode": "force_installed"`, `"install_url": "https://…/nexguard.xpi"`). The add-on id
+  stays `ai-shield-shadow-radar@local.demo` so existing installs keep their storage.
+- **Chrome / Edge:** publish the zip in the Chrome Web Store as *Private* (visible only to your Google
+  Workspace domain) or *Unlisted*; Edge has the equivalent in Partner Center. Then force-install with the
+  `ExtensionInstallForcelist` policy (Group Policy / Intune / Google Admin console). Self-hosted `.crx` files
+  are accepted only on managed devices, with an `update_url` that you serve.
+- Every release: `make version VERSION=x.y.z`, `make package`, upload, and the browsers update themselves.
+
 **Managed deployment.** Chrome reads `apiBase` and `enrollmentCode` from enterprise policy
 (`chrome.storage.managed`, schema `managed_schema.json`); Firefox from `policies.json`. Force-install the extension
 so users cannot remove it.

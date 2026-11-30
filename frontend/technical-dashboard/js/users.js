@@ -1,6 +1,7 @@
 /* Admin Console section: user accounts, invitations and the account activity log. */
 import { $, esc, NG, t, has, formatDate, shortDate } from "/assets/app.js";
 import { api } from "./core.js";
+import { mountMfaPanel } from "/assets/mfa-panel.js";
 
 let users = [], meId = null;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
@@ -18,6 +19,7 @@ export function init() {
 }
 
 export async function load() {
+  mountMfaPanel($("myMfa"));
   try {
     const data = await api("/api/admin/users");
     users = data.users; meId = data.me;
@@ -49,6 +51,7 @@ function render() {
       u.status === "invited" ? `<button class="btn btn-sm btn-outline" data-uact="invite" data-id="${u.id}">${L("btn_reinvite")}</button>` : "",
       u.status === "disabled" ? `<button class="btn btn-sm btn-outline" data-uact="enable" data-id="${u.id}">${L("btn_enable")}</button>`
                               : `<button class="btn btn-sm btn-outline" data-uact="disable" data-id="${u.id}">${L("btn_disable")}</button>`,
+      u.mfa ? `<button class="btn btn-sm btn-outline" data-uact="mfa" data-id="${u.id}">${L("btn_mfa_reset")}</button>` : "",
       `<button class="btn btn-sm btn-danger" data-uact="delete" data-id="${u.id}" aria-label="${esc(t("admin.users.delete_label", { email: u.email }))}">${L("btn_delete")}</button>`,
     ].join("");
     return `<tr class="static" data-user="${u.id}">
@@ -57,7 +60,7 @@ function render() {
         <option value="user" ${u.role === "user" ? "selected" : ""}>${esc(t("common.role_user"))}</option>
         <option value="admin" ${u.role === "admin" ? "selected" : ""}>${esc(t("common.role_admin"))}</option></select></td>
       <td><span class="tag u-${esc(u.status)}">${esc(has(`admin.users.status.${u.status}`) ? t(`admin.users.status.${u.status}`) : u.status)}</span>${invite}</td>
-      <td class="methods">${u.password ? `<span>${L("method_password")}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="methods">${u.password ? `<span>${L("method_password")}</span>` : '<span class="muted">—</span>'}${u.mfa ? `<span class="mfa-on">${L("method_mfa")}</span>` : ""}</td>
       <td>${u.last_login_at ? esc(shortDate(u.last_login_at)) : `<span class="muted">${L("never")}</span>`}</td>
       <td class="right actions">${actions}</td></tr>`;
   }).join("") : `<tr class="static"><td colspan="6" class="empty">${L("none_filtered")}</td></tr>`;
@@ -112,7 +115,7 @@ async function changeRole(sel) {
 
 async function userAction(act, id, btn) {
   const u = users.find(x => x.id === id);
-  if (act === "disable" || act === "delete") {
+  if (act === "disable" || act === "delete" || act === "mfa") {
     const ok = await NG.confirmDialog(t(`admin.users.confirm_${act}`, { email: u.email }),
       { title: t(`admin.users.confirm_${act}_title`), ok: t(`admin.users.btn_${act}`), danger: true });
     if (!ok) return;
@@ -122,6 +125,8 @@ async function userAction(act, id, btn) {
     if (act === "invite") {
       inviteOutcome(u.email, await api(`/api/admin/users/${id}/invite`, { method: "POST" }));
       $("inviteResult").scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (act === "mfa") {
+      await api(`/api/admin/users/${id}/mfa-reset`, { method: "POST" });
     } else if (act === "delete") {
       await api(`/api/admin/users/${id}`, { method: "DELETE" });
     } else {

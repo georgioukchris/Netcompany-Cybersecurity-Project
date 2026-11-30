@@ -4,7 +4,7 @@ import { t, initI18n } from "/assets/i18n.js";
 await initI18n();
 {
   const $ = id => document.getElementById(id);
-  const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset") };
+  const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset"), mfa: $("vMfa"), recovery: $("vRecovery") };
   const params = new URLSearchParams(location.search);
   const next = params.get("next") || "";
   // Safe Redirect: a one-time #handoff=<token> link survives the sign-in (fragments never reach the server).
@@ -12,6 +12,8 @@ await initI18n();
   const withHandoff = target => (handoff && target.startsWith("/app") ? target.split("#")[0] + handoff : target);
   let minLen = 10;
   let resetToken = "";
+  let mfaToken = "";          // pending sign-in between password and code (server memory, 5 minutes)
+  let afterRecovery = "";
 
   const ERRORS = { account_disabled: "login.error.account_disabled" };
 
@@ -66,6 +68,8 @@ await initI18n();
     busy(btn, true, t("login.signing_in"));
     try {
       const data = await post("/api/auth/login", { email, password, remember: $("remember").checked, next });
+      $("password").value = "";
+      if (data.mfa) { startMfa(data); busy(btn, false); return; }
       location.assign(withHandoff(data.redirect || "/app/"));
     } catch (err) {
       alertBox(err.message);
@@ -74,6 +78,67 @@ await initI18n();
       busy(btn, false);
     }
   });
+
+  // "Back" links: <a data-view="signin"> switches view in place (no navigation).
+  document.querySelectorAll("a[data-view]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    mfaToken = "";
+    alertBox("");
+    show(a.dataset.view);
+  }));
+
+  // ------------------------------------------------------------ second step (authenticator code)
+  function startMfa(data) {
+    mfaToken = data.mfa_token;
+    const setup = data.mfa === "setup";
+    $("mfaTitle").textContent = t(setup ? "login.mfa.title_setup" : "login.mfa.title");
+    $("mfaIntro").textContent = t(setup ? "login.mfa.setup_intro" : "login.mfa.verify_intro");
+    $("mfaSetup").hidden = !setup;
+    $("mfaRecoveryHint").hidden = setup;
+    if (setup) {
+      $("mfaSecret").textContent = data.secret.replace(/(.{4})/g, "$1 ").trim();
+      $("mfaLink").href = data.otpauth_uri;
+      $("mfaLink").hidden = false;
+    }
+    $("mfaCode").value = "";
+    alertBox("");
+    show("mfa");
+  }
+  $("mfaCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("mfaSecret").textContent.replace(/\s/g, "")); $("mfaCopy").textContent = t("login.mfa.copied"); }
+    catch { /* the key stays visible to type it */ }
+  });
+  $("mfaForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const code = $("mfaCode").value.trim();
+    if (code.replace(/[\s-]/g, "").length < 6) { alertBox(t("login.mfa.need_code")); return; }
+    const btn = $("mfaBtn");
+    busy(btn, true, t("login.mfa.checking"));
+    try {
+      const data = await post("/api/auth/mfa", { mfa_token: mfaToken, code });
+      mfaToken = "";
+      const target = withHandoff(data.redirect || "/app/");
+      if (Array.isArray(data.recovery_codes) && data.recovery_codes.length) {
+        afterRecovery = target;
+        $("recoveryCodes").replaceChildren(...data.recovery_codes.map(c => { const li = document.createElement("li"); li.textContent = c; return li; }));
+        alertBox("");
+        show("recovery");
+      } else {
+        location.assign(target);
+      }
+    } catch (err) {
+      alertBox(err.message);
+      $("mfaCode").value = "";
+      $("mfaCode").focus();
+    } finally {
+      busy(btn, false);
+    }
+  });
+  $("recoveryCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText([...$("recoveryCodes").children].map(li => li.textContent).join("\n")); $("recoveryCopy").textContent = t("login.mfa.copied"); }
+    catch { /* codes stay on screen */ }
+  });
+  $("recoveryContinue").addEventListener("click", () => location.assign(afterRecovery || "/app/"));
 
   // ------------------------------------------------------------ reset password
   function paintRules() {

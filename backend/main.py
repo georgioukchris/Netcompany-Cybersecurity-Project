@@ -24,17 +24,19 @@ import limits
 import retention
 from api import (
     routes_admin,
+    routes_alerts,
     routes_auth,
     routes_downloads,
     routes_extension,
     routes_honeytokens,
+    routes_mfa,
     routes_redirect,
     routes_scan,
     routes_shadow,
     routes_users,
 )
 from api.deps import session_user_from
-from api.settings import DEBUG
+from api.settings import DEBUG, HSTS_VALUE, HTTPS
 from database import close_pool, init_db
 from version import __version__
 
@@ -169,6 +171,8 @@ async def security_headers(request, call_next):
     h.setdefault("Referrer-Policy", "no-referrer")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
     h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if HTTPS or request.url.scheme == "https":
+        h.setdefault("Strict-Transport-Security", HSTS_VALUE)
     if not request.url.path.startswith(("/api", "/downloads", "/health")):
         h["Content-Security-Policy"] = DASHBOARD_CSP
     return response
@@ -192,7 +196,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
-                       routes_auth, routes_users, routes_redirect, routes_honeytokens):
+                       routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_mfa):
     app.include_router(_router_module.router)
 
 
