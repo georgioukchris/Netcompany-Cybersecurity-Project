@@ -29,11 +29,18 @@ def surface():
     from starlette.middleware.base import BaseHTTPMiddleware
     from starlette.routing import Mount
     routes, mounts = [], []
-    for r in app.routes:
-        if isinstance(r, Mount):
-            mounts.append([r.path or "/", r.name])
-        elif getattr(r, "methods", None) and hasattr(r, "dependant"):     # FastAPI APIRoute (duck-typed)
-            routes += [[m, r.path, _dep_names(getattr(r, "dependencies", []))] for m in r.methods]
+
+    def walk(items):
+        for r in items:
+            if isinstance(r, Mount):
+                mounts.append([r.path or "/", r.name])
+            elif getattr(r, "methods", None) and hasattr(r, "dependant"):     # FastAPI APIRoute
+                routes.extend([m, r.path, _dep_names(getattr(r, "dependencies", []))] for m in r.methods)
+            else:   # newer FastAPI keeps included routers as one wrapper entry: look inside
+                inner = getattr(r, "routes", None) or getattr(getattr(r, "router", None), "routes", None)
+                walk(inner or [])
+
+    walk(app.routes)
     middlewares = []
     for m in reversed(app.user_middleware):          # user_middleware is stored outermost-first
         if m.cls is BaseHTTPMiddleware:
