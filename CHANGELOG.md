@@ -20,6 +20,7 @@ Fixes:
 - Pre-commit hooks updated, run in CI and kept current by Dependabot.
 
 Tests and docs:
+- Coverage 74% → 82% (CI floor raised to 80%).
 - New tests for user administration, incident actions, extension enrolment / rotation / revocation, every file
   format in-process (incl. XXE, deep JSON, zip bomb), downloads, GDPR, public endpoints, cookie, admin token.
 - `scripts/test_report.py`: every CI run publishes the per-test results (`security-test-results` artifact);

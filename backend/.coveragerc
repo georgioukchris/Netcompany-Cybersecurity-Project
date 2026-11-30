@@ -7,7 +7,7 @@ omit =
 branch = True
 
 [report]
-# The suite covered 74% when this floor was set (2.6.0); it may only go up.
-fail_under = 72
+# The suite covered 82% in 2.7.0 (74% in 2.6.0); the floor only goes up.
+fail_under = 80
 skip_covered = True
 show_missing = False
