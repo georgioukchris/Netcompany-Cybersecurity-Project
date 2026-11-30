@@ -1,0 +1,11 @@
+# Coverage of the backend code by the test suite (CI: pytest --cov). Tests themselves are not counted.
+[run]
+source = .
+omit =
+    tests/*
+    manage_users.py
+branch = True
+
+[report]
+skip_covered = True
+show_missing = False

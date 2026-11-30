@@ -42,3 +42,8 @@ html.i18n-pending body{visibility:hidden}
 .mfa-form input{flex:1;max-width:200px;background:rgba(20,24,62,.55);color:var(--text);border:1px solid var(--edge-2);border-radius:10px;padding:8px 10px;font:13px var(--body)}
 .mfa-codes{display:grid;grid-template-columns:repeat(4,auto);gap:4px 18px;font:600 13px ui-monospace,Consolas,monospace;margin:8px 0 12px}
 .methods .mfa-on{margin-left:6px;color:var(--green,#40d6a0)}
+.account-block+.account-block{border-top:1px solid var(--edge);margin-top:12px;padding-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.account-block+.account-block>b{flex:1}
+.pw-form{display:flex;flex-wrap:wrap;gap:8px;width:100%}
+.pw-form input{flex:1 1 160px;background:rgba(20,24,62,.55);color:var(--text);border:1px solid var(--edge-2);border-radius:10px;padding:8px 10px;font:13px var(--body)}
+.account-block p{width:100%;margin:4px 0;font-size:12px}

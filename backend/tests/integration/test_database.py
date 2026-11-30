@@ -205,7 +205,10 @@ def test_mfa_storage_against_a_real_database():
     user = auth.create_user(f"mfa-{uuid.uuid4().hex[:10]}@example.com", "MFA", "admin", None)
     secret = mfa.start_setup(user["id"])
     assert mfa.start_setup(user["id"]) != secret                # unfinished set-up can restart
-    secret = scalar("SELECT secret FROM user_mfa WHERE user_id = %s", (user["id"],))
+    import crypto_box
+    stored = scalar("SELECT secret FROM user_mfa WHERE user_id = %s", (user["id"],))
+    assert stored.startswith("v1:")                                   # encrypted at rest
+    secret = crypto_box.decrypt(stored, f"user_mfa:{user['id']}")
     step = int(_time.time() // 30)
     codes = mfa.confirm_setup(user["id"], mfa.code_at(secret, step))
     assert len(codes) == 8 and mfa.is_enabled(user["id"])
@@ -241,10 +244,32 @@ def test_incident_search_against_a_real_database():
     assert total == 3 and [r["risk"] for r in rows] == ["CRITICAL", "MEDIUM", "HIGH"]      # newest first, no AUTO_CLOSED
     rows, total = database.search_incidents({**q, "statuses": ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"]}, 50, 0, True)
     assert total == 2 and [r["risk"] for r in rows] == ["CRITICAL", "HIGH"]                 # triage
-    rows, _ = database.search_incidents({**q, "types": ["API_SECRET", "PASSWORD"]}, 50, 0, False)
+    from api.incident_filters import types_path
+    rows, _ = database.search_incidents({**q, "types_path": types_path(["API_SECRET", "PASSWORD"])}, 50, 0, False)
     assert [r["risk"] for r in rows] == ["CRITICAL"]
     rows, total = database.search_incidents(q, 1, 1, False)
     assert total == 3 and len(rows) == 1 and rows[0]["risk"] == "MEDIUM"                   # second page
     assert database.search_incidents({"q": "%no\\_such\\%thing%"}, 5, 0, False) == ([], 0)
     stats = database.incident_stats()
     assert stats["open"] >= 2 and stats["latest_id"] >= rows[0]["id"] and "chatgpt" in stats["providers"]
+
+
+def test_admin_session_rules_against_a_real_database(monkeypatch):
+    """MFA-verified admin session works; a password-only admin session is ended when MFA is
+    required; an idle admin session is ended and deleted; users keep "remember me".
+    Expected: as asserted"""
+    monkeypatch.setenv("ADMIN_MFA", "required")
+    admin = auth.create_user(f"adm-{uuid.uuid4().hex[:8]}@example.com", "Adm", "admin", None)
+    ok, max_age = auth.create_session(admin["id"], True, mfa=True, role="admin")
+    assert max_age == auth.SESSION_HOURS * 3600 and auth.session_user(ok)["mfa"] is True
+    weak, _ = auth.create_session(admin["id"], False, mfa=False, role="admin")
+    assert auth.session_user(weak) is None
+    assert scalar("SELECT COUNT(*) FROM user_sessions WHERE token_hash = %s", (auth.token_hash(weak),)) == 0
+    with database.get_connection() as conn:
+        conn.execute("UPDATE user_sessions SET last_seen_at = NOW() - INTERVAL '2 hours' WHERE token_hash = %s",
+                     (auth.token_hash(ok),))
+    assert auth.session_user(ok) is None
+    other, _ = auth.create_session(admin["id"], False, mfa=True, role="admin")
+    keep, _ = auth.create_session(admin["id"], False, mfa=True, role="admin")
+    auth.delete_other_sessions(admin["id"], keep)
+    assert auth.session_user(other) is None and auth.session_user(keep) is not None

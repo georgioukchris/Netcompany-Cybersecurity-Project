@@ -17,6 +17,7 @@ from security.helpers import AFM, CARD, OPENAI  # noqa: E402
 
 @pytest.fixture()
 def fresh(monkeypatch):
+    monkeypatch.setattr(alerts, "RETRY_WAITS_S", ())          # no real waiting in tests
     monkeypatch.setattr(alerts, "_recent", {})
     monkeypatch.setattr(alerts, "_sent_times", [])
     for k in ("ALERT_WEBHOOK_URL", "ALERT_EMAILS", "ALERT_EVENTS", "ALERT_DEDUP_SECONDS", "ALERT_MAX_PER_HOUR"):
@@ -88,8 +89,29 @@ def test_a_failing_channel_never_raises(fresh, monkeypatch, caplog):
         def configured(self): return True
         def send(self, alert): sent.append(alert)
     monkeypatch.setattr(alerts, "CHANNELS", [Broken(), Ok()])
+    monkeypatch.setattr(alerts, "RETRY_WAITS_S", (2, 10, 30))
+    monkeypatch.setattr(alerts.time, "sleep", lambda s: None)
     alerts._deliver("critical_incident", {"incident_id": 3})
-    assert sent and "Alert via broken failed" in caplog.text
+    assert sent and "Alert via broken failed after 4 attempts" in caplog.text
+
+
+def test_a_channel_that_recovers_gets_the_alert(fresh, monkeypatch):
+    """A webhook that is briefly down receives the alert on a later try.
+    Expected: delivered on the 3rd attempt after waiting 2 s and 10 s"""
+    tries, waits = [], []
+
+    class Flaky:
+        name = "flaky"
+        def configured(self): return True
+        def send(self, alert):
+            tries.append(1)
+            if len(tries) < 3:
+                raise OSError("503")
+    monkeypatch.setattr(alerts, "CHANNELS", [Flaky()])
+    monkeypatch.setattr(alerts, "RETRY_WAITS_S", (2, 10, 30))
+    monkeypatch.setattr(alerts.time, "sleep", waits.append)
+    alerts._deliver("critical_incident", {"incident_id": 4})
+    assert len(tries) == 3 and waits == [2, 10]
 
 
 @pytest.mark.parametrize("case", [

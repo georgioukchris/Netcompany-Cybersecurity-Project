@@ -29,6 +29,10 @@ ALTER TABLE incidents ADD CONSTRAINT incidents_status_check
 UPDATE incidents SET status = 'AUTO_CLOSED'
     WHERE status = 'OPEN' AND action = 'ALLOW' AND findings = '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status, created_at DESC);
+-- Admin Console search (database._SEARCH_SQL): finding types (jsonpath @?) and text search on the source.
+CREATE INDEX IF NOT EXISTS idx_incidents_findings ON incidents USING GIN (findings jsonb_path_ops);
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS idx_incidents_user_trgm ON incidents USING GIN (user_id gin_trgm_ops);
 
 -- DLP WARN: the user confirmed the warning and the prompt was sent (NULL = not applicable / not confirmed).
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS user_confirmed_at TIMESTAMPTZ;
@@ -141,7 +145,7 @@ CREATE TABLE IF NOT EXISTS password_resets (
 -- Two-step sign-in (backend/mfa.py): TOTP secret + last accepted step; recovery codes as SHA-256 only.
 CREATE TABLE IF NOT EXISTS user_mfa (
     user_id     BIGINT       PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
-    secret      VARCHAR(64)  NOT NULL,
+    secret      VARCHAR(255) NOT NULL,          -- AES-GCM ciphertext (crypto_box.py)
     last_step   BIGINT       NOT NULL DEFAULT -1,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     enabled_at  TIMESTAMPTZ
@@ -153,6 +157,7 @@ CREATE TABLE IF NOT EXISTS user_mfa_recovery (
     used_at    TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_user_mfa_recovery_user ON user_mfa_recovery (user_id);
+ALTER TABLE user_mfa ALTER COLUMN secret TYPE VARCHAR(255);
 
 -- Removed in 2.4.0: the unfinished Google sign-in kept its state here (never used).
 DROP TABLE IF EXISTS oauth_states;
@@ -169,6 +174,9 @@ ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 ALTER TABLE app_users ALTER COLUMN password_hash DROP NOT NULL;   -- invited users have no password yet
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+-- When the sign-in of this session passed the second step (NULL: password only). Admin sessions need it
+-- when ADMIN_MFA=required; sessions from before 2.6.0 have NULL and must sign in again.
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS mfa_at TIMESTAMPTZ;
 ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS used_at    TIMESTAMPTZ;
 
@@ -189,7 +197,7 @@ CREATE TABLE IF NOT EXISTS account_activity (
 CREATE INDEX IF NOT EXISTS idx_account_activity_time ON account_activity (created_at DESC);
 ALTER TABLE account_activity DROP CONSTRAINT IF EXISTS account_activity_action_check;
 ALTER TABLE account_activity ADD CONSTRAINT account_activity_action_check
-    CHECK (action IN ('CREATE', 'INVITE', 'ACTIVATE', 'ROLE', 'DISABLE', 'ENABLE', 'DELETE', 'RENAME', 'MFA'));
+    CHECK (action IN ('CREATE', 'INVITE', 'ACTIVATE', 'ROLE', 'DISABLE', 'ENABLE', 'DELETE', 'RENAME', 'MFA', 'PASSWORD'));
 
 
 -- ===================== Per-install extension credentials (no shared token) =====================

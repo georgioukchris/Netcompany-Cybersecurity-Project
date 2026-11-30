@@ -7,20 +7,20 @@
 <meta content="#0b1024" name="theme-color"/>
 <meta content="noindex" name="robots"/>
 <title data-i18n="login.page.1">Σύνδεση — NexGuard</title>
-<link href="/assets/img/favicon.png?v=2.5.0" rel="icon" type="image/png"/>
-<link href="/assets/img/apple-touch-icon.png?v=2.5.0" rel="apple-touch-icon"/>
-<link href="/assets/fonts.css?v=2.5.0" rel="stylesheet"/>
-<link href="/assets/ui.css?v=2.5.0" rel="stylesheet"/>
-<link href="/assets/nexguard.css?v=2.5.0" rel="stylesheet"/>
-<link href="login.css?v=2.5.0" rel="stylesheet"/>
+<link href="/assets/img/favicon.png?v=2.6.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.6.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.6.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.6.0" rel="stylesheet"/>
+<link href="/assets/nexguard.css?v=2.6.0" rel="stylesheet"/>
+<link href="login.css?v=2.6.0" rel="stylesheet"/>
 </head>
 <body>
 <div aria-hidden="true" class="backdrop"><span class="glow g1"></span><span class="glow g2"></span><span class="horizon"></span></div>
 <main class="shell">
 <!-- brand side -->
 <section class="brand-side" data-i18n-attr="aria-label:login.page.2.aria_label">
-<a class="logo" href="/"><img alt="" height="40" src="/assets/img/nexguard-mark.webp?v=2.5.0" width="68"/><span><span class="wordmark" data-i18n="login.page.3"></span><span class="tagline" data-i18n="login.page.4"></span></span></a>
-<div aria-hidden="true" class="hero-mark"><img alt="" src="/assets/img/nexguard-emblem.webp?v=2.5.0"/></div>
+<a class="logo" href="/"><img alt="" height="40" src="/assets/img/nexguard-mark.webp?v=2.6.0" width="68"/><span><span class="wordmark" data-i18n="login.page.3"></span><span class="tagline" data-i18n="login.page.4"></span></span></a>
+<div aria-hidden="true" class="hero-mark"><img alt="" src="/assets/img/nexguard-emblem.webp?v=2.6.0"/></div>
 <h2 data-i18n="login.page.5"></h2>
 <ul class="points">
 <li><span class="ico">🛡</span><div><b data-i18n="login.page.6"></b><small data-i18n="login.page.7"></small></div></li>
@@ -56,6 +56,19 @@
 </div>
 <button class="btn btn-primary wide" data-i18n="login.signinBtn.1" id="signinBtn" type="submit"></button>
 </form>
+<a class="back" data-i18n="login.forgot.link" data-view="forgot" hidden="" href="#forgot" id="forgotLink"></a>
+</div>
+<!-- forgot password: one-time link by e-mail (only when SMTP is configured) -->
+<div class="view" hidden="" id="vForgot">
+<p class="eyebrow" data-i18n="login.forgot.eyebrow"></p>
+<h1 data-i18n="login.forgot.title"></h1>
+<p class="muted lead" data-i18n="login.forgot.intro"></p>
+<form id="forgotForm" novalidate="">
+<label class="field"><span data-i18n="login.signinForm.1"></span>
+<input autocomplete="username" id="forgotEmail" maxlength="254" required="" type="email"/></label>
+<button class="btn btn-primary wide" data-i18n="login.forgot.submit" id="forgotBtn" type="submit"></button>
+</form>
+<a class="back" data-i18n="login.vReset.1" data-view="signin" href="#signin"></a>
 </div>
 <!-- second step: authenticator code / set-up (backend/mfa.py) -->
 <div class="view" hidden="" id="vMfa">
@@ -107,6 +120,6 @@
 <p class="legal" data-i18n="login.page.14"><a data-i18n="login.page.15" href="/"></a></p>
 </section>
 </main>
-<script src="login.js?v=2.5.0" type="module"></script>
+<script src="login.js?v=2.6.0" type="module"></script>
 </body>
 </html>

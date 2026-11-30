@@ -1,7 +1,7 @@
 /* Admin Console section: user accounts, invitations and the account activity log. */
 import { $, esc, NG, t, has, formatDate, shortDate } from "/assets/app.js";
 import { api } from "./core.js";
-import { mountMfaPanel } from "/assets/mfa-panel.js";
+import { mountAccountPanel } from "/assets/account-panel.js";
 
 let users = [], meId = null;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
@@ -19,7 +19,7 @@ export function init() {
 }
 
 export async function load() {
-  mountMfaPanel($("myMfa"));
+  mountAccountPanel($("myAccount"));
   try {
     const data = await api("/api/admin/users");
     users = data.users; meId = data.me;

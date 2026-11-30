@@ -4,8 +4,9 @@ ADMIN_MFA=required (default): every administrator signs in with password + code;
 MFA is taken through the set-up at sign-in. ADMIN_MFA=optional: MFA is offered, not forced. Any
 user may turn it on for their own account.
 
-Storage: the TOTP secret (it must be readable to check codes) in user_mfa, the last accepted time
-step (a code works once), recovery codes only as SHA-256. The pending sign-in between the password
+Storage: the TOTP secret (it must be readable to check codes) encrypted with AES-GCM under
+DATA_ENCRYPTION_KEY (crypto_box.py; the key is not in the database or the backups), the last
+accepted time step (a code works once), recovery codes only as SHA-256. The pending sign-in between the password
 and the code is an in-memory challenge (5 minutes, 5 attempts), like the Safe Redirect handoffs:
 several backend processes would need a shared store.
 """
@@ -21,6 +22,7 @@ import threading
 import time
 from urllib.parse import quote
 
+import crypto_box
 from database import get_connection
 
 ISSUER = "NexGuard"
@@ -97,17 +99,31 @@ def is_enabled(user_id: int) -> bool:
     return status(user_id)["enabled"]
 
 
+def _aad(user_id: int) -> str:
+    return f"user_mfa:{user_id}"
+
+
+def _secret(user_id: int, stored: str, conn) -> str:
+    """Decrypted secret; legacy plaintext or old-key values are re-encrypted in place."""
+    secret = crypto_box.decrypt(stored, _aad(user_id))
+    if crypto_box.needs_rewrite(stored, _aad(user_id)):
+        conn.execute("UPDATE user_mfa SET secret = %s WHERE user_id = %s", (crypto_box.encrypt(secret, _aad(user_id)), user_id))
+    return secret
+
+
 def start_setup(user_id: int) -> str:
-    """A new (not yet active) secret; replaces any unfinished set-up. Active MFA is not touched."""
+    """A new (not yet active) secret, stored encrypted; replaces any unfinished set-up.
+    Active MFA is not touched (ValueError)."""
     secret = new_secret()
+    sealed = crypto_box.encrypt(secret, _aad(user_id))
     with get_connection() as conn:
-        conn.execute("""INSERT INTO user_mfa (user_id, secret) VALUES (%s, %s)
-                        ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, last_step = -1
-                        WHERE user_mfa.enabled_at IS NULL""", (user_id, secret))
-        row = conn.execute("SELECT secret, enabled_at FROM user_mfa WHERE user_id = %s", (user_id,)).fetchone()
-    if row["enabled_at"] is not None:
+        row = conn.execute("""INSERT INTO user_mfa (user_id, secret) VALUES (%s, %s)
+                              ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, last_step = -1
+                              WHERE user_mfa.enabled_at IS NULL
+                              RETURNING user_id""", (user_id, sealed)).fetchone()
+    if row is None:                  # the conflict row was active: nothing replaced
         raise ValueError("already_enabled")
-    return row["secret"]
+    return secret
 
 
 def confirm_setup(user_id: int, code: str) -> list[str] | None:
@@ -116,7 +132,7 @@ def confirm_setup(user_id: int, code: str) -> list[str] | None:
         row = conn.execute("SELECT secret, enabled_at FROM user_mfa WHERE user_id = %s FOR UPDATE", (user_id,)).fetchone()
         if not row or row["enabled_at"] is not None:
             return None
-        step = matching_step(row["secret"], code)
+        step = matching_step(_secret(user_id, row["secret"], conn), code)
         if step is None:
             return None
         codes = new_recovery_codes()
@@ -134,7 +150,7 @@ def verify(user_id: int, code: str) -> str | None:
                            (user_id,)).fetchone()
         if not row:
             return None
-        step = matching_step(row["secret"], code, after_step=row["last_step"])
+        step = matching_step(_secret(user_id, row["secret"], conn), code, after_step=row["last_step"])
         if step is not None:
             conn.execute("UPDATE user_mfa SET last_step = %s WHERE user_id = %s", (step, user_id))
             return "totp"
@@ -142,6 +158,17 @@ def verify(user_id: int, code: str) -> str | None:
                                WHERE user_id = %s AND code_hash = %s AND used_at IS NULL RETURNING id""",
                             (user_id, _code_hash(code))).fetchone()
         return "recovery" if used else None
+
+
+def reencrypt_all() -> int:
+    """Start-up: encrypt legacy plaintext secrets / move them to the current key. Returns how many."""
+    changed = 0
+    with get_connection() as conn:
+        for row in conn.execute("SELECT user_id, secret FROM user_mfa").fetchall():
+            if crypto_box.needs_rewrite(row["secret"], _aad(row["user_id"])):
+                _secret(row["user_id"], row["secret"], conn)
+                changed += 1
+    return changed
 
 
 def disable(user_id: int) -> None:

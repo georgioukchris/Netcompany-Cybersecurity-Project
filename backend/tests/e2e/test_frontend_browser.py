@@ -163,6 +163,10 @@ class FakeApi:
             return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}]}
         if p == "/api/auth/mfa" and method == "GET":
             return 200, {"enabled": True, "recovery_codes_left": 7, "required": True}
+        if p == "/api/auth/password":
+            return 200, {"ok": True}
+        if p == "/api/auth/forgot":
+            return 200, {"ok": True, "message": "Αν υπάρχει ενεργός λογαριασμός με αυτό το email, στάλθηκε σύνδεσμος."}
         if p == "/api/admin/alerts":
             return 200, {"channels": [{"name": "webhook", "configured": True}, {"name": "email", "configured": False}],
                          "events": [{"key": "honeytoken_hit", "label": "x", "enabled": True}]}
@@ -511,6 +515,49 @@ def test_admin_sign_in_sets_up_mfa_and_shows_recovery_codes_once(browser, site):
     assert page.locator("#recoveryCodes li").all_text_contents() == ["ABCD-EFGH", "JKLM-NPQR"]
     page.click("#recoveryContinue")
     page.wait_for_url("**/admin/**")
-    page.wait_for_selector("#myMfa .tag")
-    assert "Ενεργή" in page.locator("#myMfa").text_content()
+    page.wait_for_selector("#myAccount .tag")
+    assert "Ενεργή" in page.locator("#myAccount").text_content()
     assert [m for m in problems if "401" not in m and "404" not in m] == []
+
+
+def test_forgot_password_is_offered_only_with_email_and_answers_neutrally(browser, site):
+    """No SMTP: no link. With SMTP: link -> e-mail -> neutral message back on the sign-in view.
+    Expected: hidden, then shown; POST /api/auth/forgot with the e-mail"""
+    api = FakeApi(); api.user = None
+    page, problems = open_page(browser, site, "/login/", api)
+    assert page.locator("#forgotLink").is_hidden()
+    page.route(f"{site}/api/auth/config", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                             body=json.dumps({"password_reset_email": True, "password_min": 12})))
+    page.goto(f"{site}/login/")
+    page.wait_for_selector("#forgotLink:not([hidden])")
+    page.click("#forgotLink")
+    page.fill("#forgotEmail", "maria@example.com")
+    page.click("#forgotBtn")
+    page.wait_for_selector("#vSignin:not([hidden])")
+    assert "στάλθηκε σύνδεσμος" in page.locator("#alert").inner_text()
+    assert ("POST", "/api/auth/forgot") in api.requests
+    assert [m for m in problems if "401" not in m and "404" not in m] == []
+
+
+def test_password_change_form_in_the_account_card(browser, site):
+    """The account card changes the password with the current one (+ code when MFA is on).
+    Expected: form with 4 fields (MFA on), mismatch caught locally, POST on success"""
+    api = FakeApi()
+    page, problems = open_page(browser, site, "/admin/#users", api)
+    page.wait_for_selector("#myAccount .account-block button")
+    page.locator("#myAccount .account-block").nth(1).locator("button").click()
+    fields = page.locator("#myAccount .pw-form input")
+    assert fields.count() == 4
+    for i, v in enumerate(["Old-Passw0rd-xx", "New-Passw0rd-yy", "different", "123456"]):
+        fields.nth(i).fill(v)
+    page.click("#myAccount .pw-form button")
+    page.wait_for_timeout(300)
+    assert ("POST", "/api/auth/password") not in api.requests
+    fields.nth(2).fill("New-Passw0rd-yy")
+    page.click("#myAccount .pw-form button")
+    for _ in range(30):
+        if ("POST", "/api/auth/password") in api.requests:
+            break
+        page.wait_for_timeout(100)
+    assert ("POST", "/api/auth/password") in api.requests
+    assert problems == []

@@ -16,6 +16,8 @@ import types
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
+# Test-only key for encryption at rest (crypto_box.py); production keys come from .env.
+os.environ.setdefault("DATA_ENCRYPTION_KEY", "test-only-key-not-for-production-0123456789")
 
 try:
     import psycopg  # noqa: F401

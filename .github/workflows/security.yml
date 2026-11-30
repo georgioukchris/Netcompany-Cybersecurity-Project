@@ -18,12 +18,12 @@ jobs:
           --health-cmd "pg_isready -U nexguard -d nexguard_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4 (pinned by commit; Dependabot updates it)
         with: { fetch-depth: 0 }
       - name: Secret scanning (full history)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7   # v2
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
         with: { python-version: "3.12" }
       - name: Install
         run: |
@@ -35,14 +35,25 @@ jobs:
         run: bandit -q -r backend -x backend/tests -ll
       - name: Browser for the front-end tests
         run: python -m playwright install --with-deps chromium
+      - name: Database schema + least-privilege API role (same scripts as the migrate service)
+        env: { PGHOST: localhost, PGUSER: nexguard, PGDATABASE: nexguard_test }
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f database/init.sql
+          psql -v ON_ERROR_STOP=1 -q -v app_user=nexguard_app -v app_password=ci-only-not-a-secret -f database/app_role.sql
       - name: Security test suite (+ PostgreSQL integration, real-browser front-end tests)
         env:
           AI_SHIELD_TEST_DATABASE_URL: postgresql://nexguard@localhost:5432/nexguard_test
+          AI_SHIELD_TEST_APP_DATABASE_URL: postgresql://nexguard_app@localhost:5432/nexguard_test
           AI_SHIELD_REQUIRE_BROWSER: "1"
-        run: cd backend && python -m pytest -q -rs tests
+        run: cd backend && python -m pytest -q -rs --cov --cov-config=.coveragerc --cov-report=term tests
       - name: Extension tests
         run: node --test browser-extension/tests/background.test.js
       - name: Container scan
         run: |
           docker build -t nexguard:ci .
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL nexguard:ci
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL nexguard:ci
+      - name: Base image digests (pinned in Dockerfile / docker-compose.yml; Dependabot keeps them current)
+        run: |
+          for img in python:3.12-slim postgres:16 caddy:2; do
+            echo "$img $(docker buildx imagetools inspect "$img" --format '{{json .Manifest.Digest}}')"
+          done

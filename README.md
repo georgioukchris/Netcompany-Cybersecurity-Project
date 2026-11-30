@@ -34,13 +34,12 @@ Shortcuts: `make help` lists every target. Contribution rules: [`CONTRIBUTING.md
 ## 1. Configure
 
 ```bash
-make env                                                        # or: cp .env.example .env
-python -c "import secrets; print(secrets.token_urlsafe(32))"    # run once per secret
+make env        # creates .env with random POSTGRES_PASSWORD, APP_DB_PASSWORD and DATA_ENCRYPTION_KEY
 ```
 
-In `.env` set:
+`make env` (`scripts/init_env.py`) fills only empty or missing secrets and never changes an existing value, so it
+is also the upgrade step for an older `.env`. Then set in `.env`:
 
-- `POSTGRES_PASSWORD`: **required**, 32+ random characters.
 - `ADMIN_EMAIL` / `ADMIN_PASSWORD`: the first administrator, created on start-up (12+ characters with upper case,
   lower case and a digit; common passwords are rejected). At the first sign-in the admin also sets up a
   6-digit code from an authenticator app (section 7, *Sign-in*).
@@ -48,14 +47,25 @@ In `.env` set:
   and keep it only in `.env`.
 - `ADMIN_API_TOKEN`: optional **read-only** token for scripts (`X-Admin-Token`, GET endpoints only).
 
-Everything else has a safe default and is explained in [`.env.example`](.env.example): HTTPS settings
-(`COOKIE_SECURE`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`), SMTP for invitations, `ADMIN_MFA`, alerts
-(`ALERT_WEBHOOK_URL`, `ALERT_EMAILS`), `UNAPPROVED_AI_MODE`, `DATA_RETENTION_DAYS`, `FORWARDED_ALLOW_IPS`,
-AI timeouts and models, database pool sizes, container limits.
+The three generated secrets: `POSTGRES_PASSWORD` (database owner: migrations and backups only),
+`APP_DB_PASSWORD` (the API's own account, which can only read and write rows) and `DATA_ENCRYPTION_KEY`
+(encryption of the MFA secrets at rest; keep a copy somewhere safe, it is not in the backups).
 
-The backend **refuses to start** with an empty, short (< 32 characters) or placeholder secret, with removed legacy
-settings (`SHADOW_INGEST_TOKEN`, `DEMO_ALLOW_WEAK_PASSWORD`), with `DEBUG=true` on an HTTPS deployment, or with
-an unsafe `DATA_RETENTION_DAYS`, an invalid `ADMIN_MFA` or a non-https `ALERT_WEBHOOK_URL`. Never commit `.env` or share secrets in screenshots or logs.
+Everything else has a safe default and is explained in [`.env.example`](.env.example): HTTPS (`NEXGUARD_DOMAIN`,
+`COOKIE_SECURE`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`), SMTP for invitations and password reset, `ADMIN_MFA`,
+`ADMIN_IDLE_MINUTES`, alerts (`ALERT_WEBHOOK_URL`, `ALERT_EMAILS`), SIEM (`SECURITY_LOG_SYSLOG`),
+`UNAPPROVED_AI_MODE`, `DATA_RETENTION_DAYS`, `FORWARDED_ALLOW_IPS`, AI timeouts and models, pool sizes,
+container limits.
+
+The backend **refuses to start** with an empty, short (< 32 characters) or placeholder secret (including the
+password inside `DATABASE_URL` and `DATA_ENCRYPTION_KEY`), with the database owner password visible to the API,
+with removed legacy settings (`SHADOW_INGEST_TOKEN`, `DEMO_ALLOW_WEAK_PASSWORD`), with `DEBUG=true` on an HTTPS
+deployment, with more than one worker process, or with an unsafe `DATA_RETENTION_DAYS`, an invalid `ADMIN_MFA`,
+a non-https `ALERT_WEBHOOK_URL` or an invalid `SECURITY_LOG_SYSLOG`. Never commit `.env` or share secrets in
+screenshots or logs.
+
+**Upgrading from 2.5 or older:** `make env` (adds the two new secrets), then `docker compose up -d --build`. The
+`migrate` service creates the API's limited database account; admins sign in again (sessions now record MFA).
 
 ## 2. Run
 
@@ -72,7 +82,10 @@ make up            # docker compose up -d --build
 | http://localhost:8000/health | Liveness (the API answers) | everyone |
 | http://localhost:8000/health/ready | Readiness (the API **and** PostgreSQL answer; used by the container healthcheck) | everyone |
 
-The API documentation (`/docs`) is served only with `DEBUG=true`. The port is bound to `127.0.0.1`.
+`docker compose up` starts three services: `db` (PostgreSQL), `migrate` (applies `database/init.sql` and creates
+the API's limited account from `database/app_role.sql`, then exits) and `backend` (the API, which connects only
+with that limited account). The API documentation (`/docs`) is served only with `DEBUG=true`. The port is bound
+to `127.0.0.1`; for HTTPS see section 9.
 
 Without Docker: start PostgreSQL, set `DATABASE_URL` (plus the secrets above), then
 `cd backend && pip install -r requirements.txt && uvicorn main:app --port 8000`.
@@ -173,8 +186,13 @@ redirects → completed, per tool and team.
 
 **Sign-in.** Password, then for administrators a 6-digit code from an authenticator app (Microsoft / Google
 Authenticator, Authy, 1Password…). An admin without one sets it up at the first sign-in and receives 8 single-use
-recovery codes, shown once. Any user can turn it on from the *Επαλήθευση σε δύο βήματα* card. A lost phone: another
-admin presses *Επαναφορά MFA*. `ADMIN_MFA=optional` makes it optional for admins too (not recommended).
+recovery codes, shown once. Admin sessions are valid only if their sign-in passed that step, end after
+`ADMIN_IDLE_MINUTES` (30) without use and last at most 8 hours. Any user can turn MFA on, and change their
+password (current password + code), from the account card; both sign out their other sessions. A lost phone:
+another admin presses *Επαναφορά MFA*. Forgotten password: *Ξέχασες τον κωδικό;* on the sign-in page sends a
+30-minute link (needs SMTP; same answer whether the account exists). Wrong passwords or codes: 5 per account and
+IP, 50 per account, 30 per IP, per 15 minutes, so nobody can lock an admin out from elsewhere.
+`ADMIN_MFA=optional` makes MFA optional for admins too (not recommended).
 
 **Real-time alerts.** A honeytoken leak or a CRITICAL incident is sent at once to `ALERT_WEBHOOK_URL` (Microsoft
 Teams, Slack or any JSON endpoint) and/or `ALERT_EMAILS`: event, incident number, AI service, team, finding types,
@@ -203,29 +221,45 @@ account activity and the security-policy audit older than `DATA_RETENTION_DAYS` 
 start-up and then daily. `0` keeps everything; values below 30 are refused. Users, extension installs,
 honeytokens and the AI inventory are configuration and are not purged.
 
-**Backups.**
+**Backups** (encrypted; `openssl` and `sha256sum` on the host):
 
 ```bash
-make backup                                           # backups/nexguard-<date>.dump (pg_dump custom format)
-make restore FILE=backups/nexguard-<date>.dump CONFIRM=yes   # replaces the current data, restarts the backend
+read -rs BACKUP_PASSPHRASE && export BACKUP_PASSPHRASE       # not stored anywhere by NexGuard
+make backup                                                    # backups/nexguard-<date>.dump.enc + .sha256
+make restore FILE=backups/nexguard-<date>.dump.enc CONFIRM=yes # checks, decrypts, replaces the data
 ```
 
-`backups/` is git-ignored and each file is readable only by its owner: a dump contains the same metadata as the
-database, so keep copies encrypted and off the server.
+The dump is encrypted with AES-256 (PBKDF2, 600,000 rounds) before it touches the disk, has a checksum, and
+`backups/` is git-ignored with owner-only files. It does not contain `DATA_ENCRYPTION_KEY`: keep that key and the
+passphrase apart from the backups. A stolen backup then reveals neither the data nor the MFA secrets; a restore
+without the key works, but users must set up MFA again.
+
+**Database accounts.** The API connects as `APP_DB_USER`, which can read and write rows and nothing else (no
+schema changes, no roles, no server files or programs, no `TRUNCATE`); `migrate` and backups use the owner. The
+CI checks both sides against a real PostgreSQL.
 
 **Containers.** The backend runs with a memory / CPU / process limit (`BACKEND_MEM_LIMIT`, `BACKEND_CPUS`) and both
 containers rotate their logs (5 × 10 MB). `docker compose ps` shows the backend *unhealthy* when PostgreSQL is
 unreachable (`/health/ready`).
 
-**Behind a reverse proxy / HTTPS.** Set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…`, `ALLOWED_HOSTS` and
-`CORS_ORIGINS`, and `FORWARDED_ALLOW_IPS` to the proxy's address. Without the last one every client appears as the
-proxy: the login throttle (5 wrong passwords per account, 30 per IP, per 15 minutes) would then count all users
-as one IP. Never set `FORWARDED_ALLOW_IPS=*` on an exposed port. With HTTPS the server also sends HSTS
+**HTTPS.** The bundled Caddy front gets and renews a certificate automatically: set `NEXGUARD_DOMAIN` (a DNS name
+pointing at the host, ports 80/443 open) and the settings listed for it in `.env.example`, then
+`docker compose --profile https up -d` (`deploy/Caddyfile`). With your own reverse proxy instead: set
+`COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…`, `ALLOWED_HOSTS` and `CORS_ORIGINS`, and
+`FORWARDED_ALLOW_IPS` to the proxy's address. Without the last one every client appears as the
+proxy: the login throttle (per account and IP) would then count all users as one IP. Never set `FORWARDED_ALLOW_IPS=*` on an exposed port. With HTTPS the server also sends HSTS
 (`Strict-Transport-Security`, one year).
 
+**Security events to a SIEM.** `SECURITY_LOG_SYSLOG=udp://host:514` (or `tcp://`) sends a copy of every security
+event (sign-ins, blocks, MFA, exports, failed alerts…) as the same sanitised JSON line.
+
+**Scaling.** One API process per container (`WEB_CONCURRENCY` > 1 is refused, because pending MFA sign-ins, Safe
+Redirect links and rate limits are in memory). Several containers need a load balancer with sticky sessions.
+
 **Troubleshooting.**
-- `DATABASE CONNECTION FAILED ... POSTGRES_PASSWORD` in `docker compose logs backend`: the database volume was
-  created with a different password than the one now in `.env`; put the old one back.
+- `docker compose logs migrate` shows `password authentication failed`: the database volume was created with a
+  different `POSTGRES_PASSWORD` than the one now in `.env`; put the old one back.
+- The backend log says the schema is missing: run `docker compose up migrate` (it runs before the backend anyway).
 - Database problems answer `503` with a clear message; the backend log says what to fix.
 - Open the dashboards through the backend (`http://localhost:8000/...`), not from files, and do not mix
   `localhost` with `127.0.0.1`. A request whose Host is not in `ALLOWED_HOSTS` is rejected.

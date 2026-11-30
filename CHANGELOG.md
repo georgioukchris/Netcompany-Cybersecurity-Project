@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.6.0 — 2026-11-30 — third audit: least privilege, accounts, encryption at rest, operations
+
+**Upgrade:** run `make env` (adds `APP_DB_PASSWORD` and `DATA_ENCRYPTION_KEY`), then `docker compose up -d --build`.
+Admins sign in again.
+
+Security:
+- **Least privilege towards PostgreSQL.** New one-shot `migrate` service (owner) applies `init.sql` and creates the
+  API's rows-only role (`database/app_role.sql`); the API connects with it, never sees the owner password and
+  never runs DDL (`DB_MIGRATE=false`). Verified on PostgreSQL 16: DDL, `TRUNCATE`, `COPY … PROGRAM`, server file
+  reads and role creation are refused; CI tests both sides.
+- **Admin sessions bound to MFA**: sessions record whether the sign-in passed the second step; admin sessions
+  without it (all sessions from before this version) end. Admins: 30-minute idle limit (`ADMIN_IDLE_MINUTES`) and
+  no 14-day "remember me". Enabling MFA signs out the other sessions.
+- **Lockout per account + IP** (5), with looser per-account (50) and per-IP (30) limits: knowing an admin's
+  e-mail no longer lets anyone lock that admin out.
+- **Forgot password** (e-mail link, 30 minutes, same answer for unknown e-mails, 3 per hour) and **password change**
+  in the account card (current password + MFA code; other sessions end).
+- **Encryption at rest** of MFA secrets (AES-256-GCM, key from `DATA_ENCRYPTION_KEY`, bound to the user, rotation
+  with `DATA_ENCRYPTION_KEY_OLD`; existing secrets are encrypted at start-up).
+- **Encrypted backups** (`openssl` AES-256 + PBKDF2, checksum); restore re-applies the migrations.
+- Start-up refuses: weak password in `DATABASE_URL`, the owner password visible to the API, missing / weak
+  `DATA_ENCRYPTION_KEY`, more than one worker process, invalid `SECURITY_LOG_SYSLOG`.
+
+Operations:
+- Optional **HTTPS** front: `docker compose --profile https` with Caddy (automatic certificates, fixed proxy address
+  for `FORWARDED_ALLOW_IPS`).
+- **SIEM**: `SECURITY_LOG_SYSLOG` copies every security event (same sanitised JSON) over syslog.
+- Alerts are **retried** (2 s, 10 s, 30 s); a final failure becomes an `alert_failed` security event.
+- `make env` creates / completes `.env` with random secrets and never changes existing values.
+- Incident search indexes: GIN on findings (type filter as a jsonpath) and trigram on the source.
+
+Supply chain and tests:
+- GitHub Actions pinned to commit SHAs, trivy pinned, **Dependabot** for actions, Docker images and pip; CI prints
+  the base-image digests for pinning.
+- CI coverage report; contract test that keeps the browser tests' fake API equal to the real responses; tests for
+  every item above (unit, PostgreSQL, browser).
+
+
 ## 2.5.0 — 2026-11-30 — no gaps left from the second audit
 
 Security:

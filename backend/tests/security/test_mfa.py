@@ -11,7 +11,7 @@ from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 import auth  # noqa: E402
 import config_check  # noqa: E402
 import mfa  # noqa: E402
-from api import routes_auth, routes_mfa  # noqa: E402
+from api import routes_auth, routes_account  # noqa: E402
 
 RFC_SECRET = base64.b32encode(b"12345678901234567890").decode()
 
@@ -111,9 +111,13 @@ def flow(db, monkeypatch):
     monkeypatch.setattr(auth, "get_user_by_email", lambda e: users.get(e))
     monkeypatch.setattr(auth, "get_user", lambda uid: next((u for u in users.values() if u["id"] == uid), None))
     monkeypatch.setattr(auth, "verify_password", lambda pw, h: pw == "Correct-Horse-9")
-    monkeypatch.setattr(auth, "create_session", lambda uid, remember: (f"session-{uid}", 3600))
+    store.sessions = []
+    monkeypatch.setattr(auth, "create_session",
+                        lambda uid, remember, mfa=False, role=None: store.sessions.append((uid, remember, mfa, role))
+                        or (f"session-{uid}", 3600))
     monkeypatch.setattr(auth, "log_activity", lambda *a: None)
-    monkeypatch.setattr(auth, "login_by_email", auth.RateLimiter(5, 900))
+    monkeypatch.setattr(auth, "login_by_pair", auth.RateLimiter(5, 900))
+    monkeypatch.setattr(auth, "login_by_email", auth.RateLimiter(50, 900))
     monkeypatch.setattr(auth, "login_by_ip", auth.RateLimiter(30, 900))
     monkeypatch.setattr(mfa, "_challenges", {})
     monkeypatch.delenv("ADMIN_MFA", raising=False)
@@ -143,6 +147,7 @@ def test_admin_without_mfa_sets_it_up_at_sign_in(flow):
     expect_status(lambda: second_step(out["mfa_token"], "000000"), 401)
     resp = second_step(out["mfa_token"], flow.code(1))
     assert "session-1" in resp.headers["set-cookie"] and len(body(resp)["recovery_codes"]) == 8
+    assert flow.sessions[-1] == (1, False, True, "admin")                     # session marked as MFA-verified
     expect_status(lambda: second_step(out["mfa_token"], flow.code(1)), 401)     # challenge used up
 
 
@@ -175,6 +180,7 @@ def test_wrong_codes_count_towards_the_lockout(flow):
 
 def test_users_without_mfa_and_optional_mode_sign_in_directly(flow, monkeypatch):
     assert "session-2" in login("user@example.com").headers["set-cookie"]
+    assert flow.sessions[-1][2] is False                                       # password only
     monkeypatch.setenv("ADMIN_MFA", "optional")
     assert "session-1" in login("admin@example.com").headers["set-cookie"]
 
@@ -197,30 +203,34 @@ def test_secret_never_logged(flow, caplog):
 def test_user_can_enable_and_disable_own_mfa(flow, db, monkeypatch):
     db.sessions["u2"] = {**USER}
     r = req(cookie="u2")
-    monkeypatch.setattr(routes_mfa, "session_user_from", lambda request: USER)
-    setup = routes_mfa.mfa_setup(r)
-    assert setup["secret"] and routes_mfa.mfa_status(r)["enabled"] is False
-    expect_status(lambda: routes_mfa.mfa_enable(routes_mfa.MfaCodeRequest(code="000000"), r), 400)
-    assert len(routes_mfa.mfa_enable(routes_mfa.MfaCodeRequest(code=flow.code(2)), r)["recovery_codes"]) == 8
-    expect_status(lambda: routes_mfa.mfa_setup(r), 409)
-    expect_status(lambda: routes_mfa.mfa_disable(routes_mfa.MfaCodeRequest(code="000000"), r), 400)
-    assert routes_mfa.mfa_disable(routes_mfa.MfaCodeRequest(code=flow.code(2, offset=1)), r)["ok"]
-    assert routes_mfa.mfa_status(r)["enabled"] is False
+    monkeypatch.setattr(routes_account, "session_user_from", lambda request: USER)
+    ended, marked = [], []
+    monkeypatch.setattr(auth, "delete_other_sessions", lambda uid, keep: ended.append((uid, keep)))
+    monkeypatch.setattr(auth, "mark_session_mfa", marked.append)
+    setup = routes_account.mfa_setup(r)
+    assert setup["secret"] and routes_account.mfa_status(r)["enabled"] is False
+    expect_status(lambda: routes_account.mfa_enable(routes_account.MfaCodeRequest(code="000000"), r), 400)
+    assert len(routes_account.mfa_enable(routes_account.MfaCodeRequest(code=flow.code(2)), r)["recovery_codes"]) == 8
+    assert ended == [(2, "u2")] and marked == ["u2"]          # other sessions signed out, this one verified
+    expect_status(lambda: routes_account.mfa_setup(r), 409)
+    expect_status(lambda: routes_account.mfa_disable(routes_account.MfaCodeRequest(code="000000"), r), 400)
+    assert routes_account.mfa_disable(routes_account.MfaCodeRequest(code=flow.code(2, offset=1)), r)["ok"]
+    assert routes_account.mfa_status(r)["enabled"] is False
 
 
 def test_admin_cannot_switch_off_required_mfa(flow, monkeypatch):
-    monkeypatch.setattr(routes_mfa, "session_user_from", lambda request: ADMIN)
+    monkeypatch.setattr(routes_account, "session_user_from", lambda request: ADMIN)
     flow.rows[1] = {"secret": mfa.new_secret(), "enabled": True, "last": -1}
-    expect_status(lambda: routes_mfa.mfa_disable(routes_mfa.MfaCodeRequest(code=flow.code(1)), req()), 409)
-    assert routes_mfa.mfa_status(req())["required"] is True
+    expect_status(lambda: routes_account.mfa_disable(routes_account.MfaCodeRequest(code=flow.code(1)), req()), 409)
+    assert routes_account.mfa_status(req())["required"] is True
 
 
 def test_admin_reset_of_another_users_mfa(flow, monkeypatch):
     """Lost phone: an admin removes another user's MFA and signs them out; never their own.
     Expected: MFA gone + sessions deleted; 409 for self"""
     signed_out = []
-    monkeypatch.setattr(routes_mfa, "admin_actor", lambda request: ("admin@example.com", 1))
+    monkeypatch.setattr(routes_account, "admin_actor", lambda request: ("admin@example.com", 1))
     monkeypatch.setattr(auth, "delete_user_sessions", signed_out.append)
     flow.rows[2] = {"secret": mfa.new_secret(), "enabled": True, "last": -1}
-    assert routes_mfa.admin_mfa_reset(2, req())["ok"] and 2 not in flow.rows and signed_out == [2]
-    expect_status(lambda: routes_mfa.admin_mfa_reset(1, req()), 409)
+    assert routes_account.admin_mfa_reset(2, req())["ok"] and 2 not in flow.rows and signed_out == [2]
+    expect_status(lambda: routes_account.admin_mfa_reset(1, req()), 409)

@@ -20,13 +20,13 @@
 │   │   ├── routes_users.py   /api/admin/users/*
 │   │   ├── routes_honeytokens.py  /api/admin/honeytokens/*
 │   │   ├── routes_redirect.py     /api/shadow/handoff, /api/handoff/redeem, /api/admin/safe-redirect
-│   │   ├── routes_mfa.py          /api/auth/mfa* (own account), /api/admin/users/{id}/mfa-reset
+│   │   ├── routes_account.py      /api/auth/mfa*, /api/auth/password (own account), /api/admin/users/{id}/mfa-reset
 │   │   ├── routes_alerts.py       /api/admin/alerts (channel status, test alert)
 │   │   ├── incident_filters.py    validation of the incident-queue filters (list + CSV)
 │   │   └── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
 │   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
 │   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
-│   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels)
+│   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels), crypto_box.py (encryption at rest)
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
 │   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
@@ -38,6 +38,8 @@
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
 ├── scripts/                  repo tooling (set_version.py)
 ├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
+├── database/app_role.sql     the API's rows-only database role (run by the `migrate` service)
+├── deploy/Caddyfile          optional HTTPS front (docker compose --profile https)
 ├── frontend/                 static pages, ES modules, no build step
 │   ├── shared/               served at /assets/ (the only copy of each asset)
 │   │   ├── app.js            module: $, esc, dates, NG.api / session / toast / confirmDialog / every, re-exports i18n
@@ -97,6 +99,16 @@ list: `SUPPORTED_PROVIDERS` in `backend/ai/gateway.py` (currently Google Gemini 
 and used as is by the User Dashboard's provider/model selectors. A new chat provider needs its client in `ai/`
 and an entry there; the dashboard needs no change.
 
+## Database accounts and migrations
+
+Docker: the one-shot `migrate` service (database owner) runs `database/init.sql` and `database/app_role.sql`;
+the API connects as `APP_DB_USER` with `DB_MIGRATE=false`, so it only checks that the newest table
+(`database.LATEST_TABLE`) exists and never runs DDL. The app role can SELECT / INSERT / UPDATE / DELETE rows of the
+current and future tables (default privileges) and nothing else. A schema change = edit `init.sql` (idempotent:
+`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS` + `ADD CONSTRAINT`) and update
+`LATEST_TABLE` when you add a table. Without Docker a single account with `DB_MIGRATE=true` (default) applies the
+schema at start-up.
+
 ## Database access
 
 Always `with get_connection() as conn:` (from `database.py`): a pooled connection that commits on success and
@@ -126,12 +138,17 @@ Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`,
 | An alert event | key in `alerts.EVENTS` + one `alerts.notify(...)` where it happens | `ALERT_EVENTS`, the status strip |
 | An incident-queue filter | parser line in `api/incident_filters.parse_filters` + one clause in `database._SEARCH_SQL` | queue and CSV |
 | A table to purge | one line in `retention.PURGES` | the daily purge |
+| A secret stored in the database | `crypto_box.encrypt(value, "<table>:<id>")` / `decrypt` | key rotation via `DATA_ENCRYPTION_KEY_OLD` |
+| A block in the account card | a `mount…` function in `frontend/shared/account-panel.js` | Admin Console and User Dashboard |
+| A required secret | `config_check.ALWAYS_REQUIRED` + `scripts/init_env.py` `GENERATED` | start-up check, `make env` |
 | A Shadow-AI site | `config/providers.json` (see *Add an AI provider*) | extension, catalog, backend |
 
 ## Sign-in, MFA and alerts
 
 `mfa.py`: TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step) with the standard library; a code is accepted once
-(`last_step`); 8 recovery codes stored as SHA-256. `/api/auth/login` answers `{mfa: "verify" | "setup", mfa_token}`
+(`last_step`); the secret is stored AES-GCM-encrypted (`crypto_box.py`, bound to the user id); 8 recovery codes
+stored as SHA-256. Sessions record `mfa_at`; `auth.session_user` ends admin sessions without it (when required)
+or idle longer than `ADMIN_IDLE_MINUTES`. `/api/auth/login` answers `{mfa: "verify" | "setup", mfa_token}`
 instead of a session when a second step is needed; `/api/auth/mfa` finishes the sign-in. The pending sign-in lives in
 process memory (5 minutes, 5 attempts) — a multi-process deployment needs a shared store, like the handoffs. Wrong
 codes count on the same per-account / per-IP throttle as wrong passwords.

@@ -19,9 +19,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import auth
+import mfa
 import config_check
 import limits
 import retention
+import security_log
 from api import (
     routes_admin,
     routes_alerts,
@@ -29,7 +31,7 @@ from api import (
     routes_downloads,
     routes_extension,
     routes_honeytokens,
-    routes_mfa,
+    routes_account,
     routes_redirect,
     routes_scan,
     routes_shadow,
@@ -51,6 +53,8 @@ def prepare_database(attempts: int = 1) -> bool:
     try:
         init_db(attempts=attempts)
         auth.bootstrap_users()
+        if (n := mfa.reencrypt_all()):
+            logger.info("Encrypted %s stored MFA secret(s) with the current DATA_ENCRYPTION_KEY.", n)
         _schema["ready"] = True
         logger.info("Database ready.")
     except psycopg.OperationalError as exc:
@@ -66,6 +70,8 @@ def prepare_database(attempts: int = 1) -> bool:
 async def lifespan(_: FastAPI):
     # Secure defaults: refuse to start with placeholder / weak secrets.
     config_check.enforce()
+    if security_log.configure_forwarding():
+        logger.info("Security events are also forwarded to the SIEM (SECURITY_LOG_SYSLOG).")
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
     purger = asyncio.create_task(retention.run_daily())   # data retention: now, then daily
     try:
@@ -196,7 +202,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
-                       routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_mfa):
+                       routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account):
     app.include_router(_router_module.router)
 
 

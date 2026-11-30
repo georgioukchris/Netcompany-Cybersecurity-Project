@@ -9,8 +9,8 @@ help:            ## List the targets
 setup:           ## Install backend dev dependencies into the current Python environment
 	$(PY) -m pip install -r backend/requirements-dev.txt
 
-env:             ## Create .env from the example (never overwrites an existing one)
-	@test -f .env && echo ".env already exists" || (cp .env.example .env && echo "Created .env: set strong secrets before 'make up'")
+env:             ## Create / complete .env with random secrets (never changes an existing value)
+	@$(PY) scripts/init_env.py
 
 up:              ## Build and start the stack (db + backend)
 	docker compose up -d --build
@@ -21,16 +21,22 @@ down:            ## Stop the stack (data volume is kept)
 logs:            ## Follow backend logs
 	docker compose logs -f backend
 
-backup:          ## Database backup into backups/ (pg_dump custom format; the stack must be running)
+backup:          ## Encrypted database backup into backups/ (needs BACKUP_PASSPHRASE in the environment)
+	@test -n "$$BACKUP_PASSPHRASE" || (echo 'Set BACKUP_PASSPHRASE first (e.g. read -rs BACKUP_PASSPHRASE && export BACKUP_PASSPHRASE)' && exit 1)
 	@mkdir -p backups
-	@f=backups/nexguard-$$(date +%Y%m%d-%H%M%S).dump; \
-	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' > $$f \
-	  && test -s $$f && chmod 600 $$f && echo "Backup: $$f" || (rm -f $$f; echo "Backup FAILED"; exit 1)
+	@f=backups/nexguard-$$(date +%Y%m%d-%H%M%S).dump.enc; umask 077; \
+	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' \
+	  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out $$f \
+	  && test -s $$f && sha256sum $$f > $$f.sha256 && echo "Backup: $$f (+ .sha256)" || (rm -f $$f; echo "Backup FAILED"; exit 1)
 
-restore:         ## Restore a backup (replaces current data): make restore FILE=backups/x.dump CONFIRM=yes
-	@test -n "$(FILE)" -a -f "$(FILE)" || (echo "usage: make restore FILE=backups/<name>.dump CONFIRM=yes" && exit 1)
+restore:         ## Restore an encrypted backup (REPLACES current data): make restore FILE=backups/x.dump.enc CONFIRM=yes
+	@test -n "$(FILE)" -a -f "$(FILE)" || (echo "usage: make restore FILE=backups/<name>.dump.enc CONFIRM=yes" && exit 1)
 	@test "$(CONFIRM)" = "yes" || (echo "This REPLACES the current database. Re-run with CONFIRM=yes." && exit 1)
-	docker compose exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction' < "$(FILE)"
+	@test -n "$$BACKUP_PASSPHRASE" || (echo "Set BACKUP_PASSPHRASE (the one used for the backup)" && exit 1)
+	@if [ -f "$(FILE).sha256" ]; then sha256sum -c "$(FILE).sha256" || exit 1; fi
+	openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE -in "$(FILE)" \
+	  | docker compose exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction'
+	docker compose run --rm migrate
 	docker compose restart backend
 
 package:         ## Extension packages for store upload / signing: dist/nexguard-<browser>-<version>.zip

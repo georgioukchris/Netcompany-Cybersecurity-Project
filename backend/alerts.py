@@ -9,7 +9,8 @@ Guarantees:
   * metadata only (event, incident id, AI service, source, risk, finding types, document label):
     never prompts, file contents, file names or sensitive values;
   * never on the request path: sending runs on a small background pool; a failing channel is
-    logged and does not affect the scan;
+    retried (RETRY_WAITS_S), then logged as a security event (alert_failed, which also reaches the
+    SIEM when SECURITY_LOG_SYSLOG is set); it never affects the scan;
   * bounded: the same (event, key) at most once per ALERT_DEDUP_SECONDS, and at most
     ALERT_MAX_PER_HOUR alerts in total (a flood becomes one "suppressed" log line).
 """
@@ -32,6 +33,7 @@ EVENTS = {
     "critical_incident": "CRITICAL περιστατικό DLP",
 }
 WEBHOOK_TIMEOUT_S = 5
+RETRY_WAITS_S = (2, 10, 30)          # a channel that is briefly down gets 3 more tries (background thread)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -75,8 +77,11 @@ class WebhookChannel:
         return bool(os.getenv("ALERT_WEBHOOK_URL", "").strip()) and not config_problems(dict(os.environ))
 
     def send(self, alert: dict) -> None:
+        url = os.getenv("ALERT_WEBHOOK_URL", "").strip()
+        if not url:
+            raise OSError("ALERT_WEBHOOK_URL is no longer set")
         body = json.dumps({"text": alert["text"], **alert}, ensure_ascii=False).encode()
-        req = urllib.request.Request(os.environ["ALERT_WEBHOOK_URL"].strip(), data=body, method="POST",
+        req = urllib.request.Request(url, data=body, method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "NexGuard-Alerts"})
         opener = urllib.request.build_opener(_NoRedirect)
         with opener.open(req, timeout=WEBHOOK_TIMEOUT_S) as resp:   # nosec B310 - https enforced in config_problems
@@ -152,10 +157,17 @@ def _deliver(event: str, fields: dict) -> None:
     for channel in CHANNELS:
         if not channel.configured():
             continue
-        try:
-            channel.send(alert)
-        except Exception as exc:
-            logger.warning("Alert via %s failed: %s", channel.name, type(exc).__name__)
+        for attempt, wait in enumerate(RETRY_WAITS_S + (None,), start=1):
+            try:
+                channel.send(alert)
+                break
+            except Exception as exc:
+                if wait is None:
+                    logger.warning("Alert via %s failed after %s attempts: %s", channel.name, attempt, type(exc).__name__)
+                    import security_log            # lazy: avoid an import cycle at start-up
+                    security_log.event("alert_failed", channel=channel.name, alert=event, attempts=attempt)
+                else:
+                    time.sleep(wait)
 
 
 def notify(event: str, key: str = "", **fields) -> bool:

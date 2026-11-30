@@ -22,6 +22,7 @@ import threading
 import time
 from email.message import EmailMessage
 
+import mfa
 from database import LAST_SEEN_RESOLUTION_S, get_connection
 
 logger = logging.getLogger("nexguard.auth")
@@ -200,34 +201,53 @@ def ensure_first_admin() -> None:
 
 
 # ------------------------------------------------------------------ sessions
-def create_session(user_id: int, remember: bool) -> tuple[str, int]:
+def create_session(user_id: int, remember: bool, mfa: bool = False, role: str | None = None) -> tuple[str, int]:
+    """New session. Admin sessions never last longer than SESSION_HOURS ("remember me" is for users)
+    and record whether the sign-in passed the second step (mfa)."""
     token = new_token()
-    max_age = REMEMBER_DAYS * 86400 if remember else SESSION_HOURS * 3600
+    max_age = REMEMBER_DAYS * 86400 if remember and role != "admin" else SESSION_HOURS * 3600
     with get_connection() as conn:
-        conn.execute("""INSERT INTO user_sessions (token_hash, user_id, expires_at)
-                        VALUES (%s, %s, NOW() + make_interval(secs => %s))""", (token_hash(token), user_id, max_age))
+        conn.execute("""INSERT INTO user_sessions (token_hash, user_id, expires_at, mfa_at)
+                        VALUES (%s, %s, NOW() + make_interval(secs => %s), CASE WHEN %s THEN NOW() END)""",
+                     (token_hash(token), user_id, max_age, mfa))
         # housekeeping: drop expired sessions
         conn.execute("DELETE FROM user_sessions WHERE expires_at < NOW()")
     touch_login(user_id)
     return token, max_age
 
 
+def admin_idle_seconds() -> int:
+    """An admin session unused for this long ends (default 30 minutes, 5-480)."""
+    try:
+        minutes = int(os.getenv("ADMIN_IDLE_MINUTES", "30"))
+    except ValueError:
+        minutes = 30
+    return max(5, min(minutes, 480)) * 60
+
+
 def session_user(token: str | None) -> dict | None:
     """The signed-in user for a session cookie, or None. Read-only on most requests: last_seen_at
-    is refreshed only when older than LAST_SEEN_RESOLUTION_S."""
+    is refreshed only when older than LAST_SEEN_RESOLUTION_S.
+    Admin sessions also end after ADMIN_IDLE_MINUTES without use, and (ADMIN_MFA=required) are
+    valid only if their sign-in passed the second step."""
     if not token or len(token) > 100:
         return None
     digest = token_hash(token)
     with get_connection() as conn:
         row = conn.execute(
-            """SELECT u.id, u.email, u.display_name, u.role,
-                      s.last_seen_at < NOW() - make_interval(secs => %s) AS stale
+            """SELECT u.id, u.email, u.display_name, u.role, s.mfa_at IS NOT NULL AS mfa,
+                      s.last_seen_at < NOW() - make_interval(secs => %s) AS stale,
+                      s.last_seen_at < NOW() - make_interval(secs => %s) AS idle
                  FROM user_sessions s JOIN app_users u ON u.id = s.user_id
                 WHERE s.token_hash = %s AND s.expires_at > NOW() AND NOT u.disabled""",
-            (LAST_SEEN_RESOLUTION_S, digest)).fetchone()
+            (LAST_SEEN_RESOLUTION_S, admin_idle_seconds(), digest)).fetchone()
         if row is None:
             return None
-        if row.pop("stale"):
+        idle, stale = row.pop("idle"), row.pop("stale")
+        if row["role"] == "admin" and (idle or (not row["mfa"] and mfa.admin_mfa_required())):
+            conn.execute("DELETE FROM user_sessions WHERE token_hash = %s", (digest,))
+            return None
+        if stale:
             conn.execute("UPDATE user_sessions SET last_seen_at = NOW() WHERE token_hash = %s", (digest,))
         return row
 
@@ -241,6 +261,19 @@ def delete_session(token: str | None) -> None:
 def delete_user_sessions(user_id: int) -> None:
     with get_connection() as conn:
         conn.execute("DELETE FROM user_sessions WHERE user_id = %s", (user_id,))
+
+
+def delete_other_sessions(user_id: int, keep_token: str | None) -> None:
+    """Signs the user out everywhere except this browser (after a password or MFA change)."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM user_sessions WHERE user_id = %s AND token_hash <> %s",
+                     (user_id, token_hash(keep_token or "")))
+
+
+def mark_session_mfa(token: str | None) -> None:
+    if token:
+        with get_connection() as conn:
+            conn.execute("UPDATE user_sessions SET mfa_at = NOW() WHERE token_hash = %s", (token_hash(token),))
 
 
 # ------------------------------------------------------------------ password reset
@@ -340,9 +373,27 @@ class RateLimiter:
             self.hits.pop(key, None)
 
 
-login_by_email = RateLimiter(5, 15 * 60)     # 5 wrong passwords per account / 15 min
-login_by_ip = RateLimiter(30, 15 * 60)
-reset_by_email = RateLimiter(5, 15 * 60)   # reset emails per account / 15 min
+# Wrong passwords / codes. The tight limit is per account AND client IP, so somebody who knows an
+# admin's email cannot lock that admin out from elsewhere; a looser per-account limit stops
+# distributed guessing, and a per-IP limit stops one client trying many accounts.
+login_by_pair = RateLimiter(5, 15 * 60)      # 5 per (account, IP) / 15 min
+login_by_email = RateLimiter(50, 15 * 60)    # 50 per account from all IPs / 15 min
+login_by_ip = RateLimiter(30, 15 * 60)       # 30 per IP over all accounts / 15 min
+
+
+def login_blocked(email: str, ip: str) -> bool:
+    return login_by_pair.blocked(f"{email}|{ip}") or login_by_email.blocked(email) or login_by_ip.blocked(ip)
+
+
+def login_failed(email: str, ip: str) -> None:
+    login_by_pair.hit(f"{email}|{ip}")
+    login_by_email.hit(email)
+    login_by_ip.hit(ip)
+
+
+def login_succeeded(email: str, ip: str) -> None:
+    login_by_pair.clear(f"{email}|{ip}")
+reset_by_email = RateLimiter(3, 60 * 60)   # forgot-password e-mails per account / hour
 reset_by_ip = RateLimiter(20, 15 * 60)
 
 

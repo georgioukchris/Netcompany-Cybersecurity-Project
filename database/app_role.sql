@@ -1,0 +1,25 @@
+-- Least privilege for the API (run by the `migrate` service as the database owner, after init.sql).
+--   psql -v app_user=nexguard_app -v app_password=... -f app_role.sql
+-- The API connects as this role: it can read and write rows, nothing else. It cannot create,
+-- alter or drop tables, create roles or databases, run COPY ... PROGRAM / read server files,
+-- or bypass row security. The owner (POSTGRES_USER) is used only for migrations and backups.
+\set ON_ERROR_STOP on
+
+SELECT format('CREATE ROLE %I LOGIN', :'app_user')
+ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS '
+              'CONNECTION LIMIT 50 PASSWORD %L', :'app_user', :'app_password') \gexec
+
+-- Nobody but the owner and the app role connects; nobody else creates objects in public.
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
+SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I', current_database(), :'app_user') \gexec
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_user') \gexec
+
+-- Rows only (current and future tables / sequences created by the owner).
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO %I', :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
+              :'app_user') \gexec
+SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I',
+              :'app_user') \gexec

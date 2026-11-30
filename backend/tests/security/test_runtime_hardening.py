@@ -76,15 +76,17 @@ class FakeConn:
 
 
 def test_session_lookup_does_not_write_when_recently_seen(monkeypatch):
-    conn = FakeConn([{"id": 1, "email": "a@example.com", "display_name": "A", "role": "user", "stale": False}])
+    conn = FakeConn([{"id": 1, "email": "a@example.com", "display_name": "A", "role": "user", "mfa": False,
+                      "stale": False, "idle": False}])
     monkeypatch.setattr(auth, "get_connection", lambda: conn)
     user = auth.session_user("t" * 43)
-    assert user == {"id": 1, "email": "a@example.com", "display_name": "A", "role": "user"}
+    assert user == {"id": 1, "email": "a@example.com", "display_name": "A", "role": "user", "mfa": False}
     assert len(conn.sql) == 1 and conn.sql[0][0].startswith("SELECT")
 
 
 def test_session_lookup_refreshes_last_seen_when_stale(monkeypatch):
-    conn = FakeConn([{"id": 1, "email": "a@example.com", "display_name": "A", "role": "user", "stale": True}])
+    conn = FakeConn([{"id": 1, "email": "a@example.com", "display_name": "A", "role": "user", "mfa": False,
+                      "stale": True, "idle": False}])
     monkeypatch.setattr(auth, "get_connection", lambda: conn)
     auth.session_user("t" * 43)
     assert [q.split()[0] for q, _ in conn.sql] == ["SELECT", "UPDATE"]

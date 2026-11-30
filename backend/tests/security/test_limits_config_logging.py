@@ -118,7 +118,20 @@ def test_strong_configuration_accepted():
     Expected: no problems"""
     import secrets
     assert config_check.validate_environment({"POSTGRES_PASSWORD": secrets.token_urlsafe(32),
-                                              "ADMIN_API_TOKEN": secrets.token_urlsafe(32)}) == []
+                                              "ADMIN_API_TOKEN": secrets.token_urlsafe(32),
+                                              "DATA_ENCRYPTION_KEY": secrets.token_urlsafe(32)}) == []
+
+
+@pytest.mark.parametrize("case", [{"v": None, "desc": "missing"}, {"v": "short", "desc": "too short"},
+                                  {"v": "change_me", "desc": "placeholder"}])
+def test_encryption_key_is_required(case):
+    """Encryption at rest cannot be switched off: no strong DATA_ENCRYPTION_KEY, no start.
+    Expected: a DATA_ENCRYPTION_KEY problem"""
+    import secrets
+    env = {"POSTGRES_PASSWORD": secrets.token_urlsafe(32)}
+    if case["v"] is not None:
+        env["DATA_ENCRYPTION_KEY"] = case["v"]
+    assert any("DATA_ENCRYPTION_KEY" in p for p in config_check.validate_environment(env))
 
 
 @pytest.mark.parametrize("case", [

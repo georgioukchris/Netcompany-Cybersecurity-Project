@@ -10,12 +10,40 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env (32+ random characters)}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ai_shield} -d ${POSTGRES_DB:-ai_shield}"]
       interval: 5s
       timeout: 5s
       retries: 10
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # One-shot: schema (init.sql) and the API's least-privilege role (app_role.sql), as the database
+  # owner. Runs on every `docker compose up` (both scripts are idempotent); the backend starts after it.
+  migrate:
+    image: postgres:16
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-ai_shield}
+      PGDATABASE: ${POSTGRES_DB:-ai_shield}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env (32+ random characters)}
+      APP_DB_USER: ${APP_DB_USER:-nexguard_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set a strong APP_DB_PASSWORD in .env (32+ random characters, different from POSTGRES_PASSWORD)}
+    volumes:
+      - ./database:/sql:ro
+    command: >-
+      sh -c 'psql -v ON_ERROR_STOP=1 -q -f /sql/init.sql &&
+             psql -v ON_ERROR_STOP=1 -q -v app_user="$$APP_DB_USER" -v app_password="$$APP_DB_PASSWORD" -f /sql/app_role.sql &&
+             echo "migrate: schema and app role ready"'
     security_opt:
       - no-new-privileges:true
     logging:
@@ -40,12 +68,15 @@ services:
       # Addresses allowed to set X-Forwarded-For (your reverse proxy). Never "*" on an exposed port.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-365}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-ai_shield}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
+      # The API uses the limited role (rows only); it never receives the owner password.
+      DATABASE_URL: postgresql://${APP_DB_USER:-nexguard_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
+      DB_MIGRATE: "false"
+      POSTGRES_PASSWORD: ""
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # Container hardening: non-root user (Dockerfile), read-only root FS, no extra privileges.
     read_only: true
     tmpfs:
@@ -70,5 +101,48 @@ services:
       timeout: 5s
       retries: 3
 
+  # Optional HTTPS front (docker compose --profile https up -d): Caddy gets and renews a certificate
+  # for NEXGUARD_DOMAIN and forwards to the API. Set in .env: NEXGUARD_DOMAIN, PUBLIC_BASE_URL=https://<domain>,
+  # ALLOWED_HOSTS=<domain>, CORS_ORIGINS=https://<domain>, COOKIE_SECURE=true and
+  # FORWARDED_ALLOW_IPS=172.30.0.10 (only Caddy may set the client IP).
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NEXGUARD_DOMAIN: ${NEXGUARD_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+# Fixed subnet so FORWARDED_ALLOW_IPS can name the proxy's address (172.30.0.10).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
 volumes:
   postgres_data:
+  caddy_data:
+  caddy_config:

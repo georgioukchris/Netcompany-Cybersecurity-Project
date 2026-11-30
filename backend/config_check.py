@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import re
+from urllib.parse import unquote, urlparse
 
 import alerts
+import security_log
 import mfa
 import retention
 
@@ -19,6 +21,7 @@ KNOWN_WEAK = {
 PLACEHOLDER_RE = re.compile(r"^(?:change|replace|your|example|placeholder|xxx|<)", re.I)
 
 REQUIRED_SECRETS = ("POSTGRES_PASSWORD",)
+ALWAYS_REQUIRED = ("DATA_ENCRYPTION_KEY",)   # encryption at rest (crypto_box.py)
 OPTIONAL_SECRETS = ("ADMIN_API_TOKEN",)       # automation token: optional, but strong if set
 
 
@@ -42,9 +45,24 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     """Returns the list of problems (empty = OK)."""
     env = dict(os.environ) if env is None else env
     problems = []
-    for name in REQUIRED_SECRETS:
+    # The database password actually used: the one in DATABASE_URL (Docker: the limited app role),
+    # otherwise POSTGRES_PASSWORD (single-account setups without Docker).
+    url_password = urlparse(env.get("DATABASE_URL", "")).password
+    if url_password is not None:
+        if (p := secret_problem("Ο κωδικός της βάσης στο DATABASE_URL", unquote(url_password))):
+            problems.append(p)
+    else:
+        for name in REQUIRED_SECRETS:
+            if (p := secret_problem(name, env.get(name))):
+                problems.append(p)
+    for name in ALWAYS_REQUIRED:
         if (p := secret_problem(name, env.get(name))):
             problems.append(p)
+    if env.get("DATA_ENCRYPTION_KEY_OLD") and (p := secret_problem("DATA_ENCRYPTION_KEY_OLD", env["DATA_ENCRYPTION_KEY_OLD"])):
+        problems.append(p)
+    if env.get("DB_MIGRATE", "true").lower() == "false" and env.get("POSTGRES_PASSWORD"):
+        problems.append("Το backend δεν πρέπει να έχει τον κωδικό του ιδιοκτήτη της βάσης (POSTGRES_PASSWORD) "
+                        "όταν DB_MIGRATE=false: χρησιμοποιεί μόνο τον περιορισμένο ρόλο του DATABASE_URL")
     for name in OPTIONAL_SECRETS:
         if env.get(name) and (p := secret_problem(name, env.get(name))):
             problems.append(p)
@@ -53,7 +71,18 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
                         "credentials μέσω enrolment code (Admin Console → Extensions)")
     if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
         problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
+    # Pending MFA sign-ins, Safe Redirect links and rate limits live in this process's memory:
+    # with several worker processes they would fail at random. One worker until a shared store exists.
+    workers = (env.get("WEB_CONCURRENCY") or "1").strip()
+    if workers not in ("", "1"):
+        problems.append("WEB_CONCURRENCY πρέπει να είναι 1: οι εκκρεμείς συνδέσεις MFA, οι σύνδεσμοι Safe Redirect "
+                        "και τα όρια ρυθμού κρατιούνται στη μνήμη του process (για περισσότερη κίνηση: περισσότερα "
+                        "containers πίσω από load balancer με sticky sessions)")
     problems.extend(alerts.config_problems(env))
+    try:
+        security_log.syslog_target(env.get("SECURITY_LOG_SYSLOG"))
+    except ValueError as exc:
+        problems.append(str(exc))
     problems.extend(mfa.config_problems(env))
     try:
         retention.parse_days(env.get("DATA_RETENTION_DAYS"))

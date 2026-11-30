@@ -4,6 +4,7 @@ Each query-string filter is parsed here into the named parameters of database._S
 Adding a filter: a parser line in parse_filters + its clause in _SEARCH_SQL."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -14,6 +15,14 @@ STATUSES = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING", "RESOLVED")
 ACTIVE = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING")
 RISKS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 CATEGORY_TYPES = {key: list(c["types"]) for key, c in CATEGORIES.items()} | {"THREAT": sorted(THREAT_TYPES)}
+
+
+def types_path(types: list[str]) -> str:
+    """jsonpath "some finding has one of these types" (served by the GIN index on findings).
+    The types come only from CATEGORY_TYPES (fixed identifiers), and are JSON-quoted anyway."""
+    if not all(t.replace("_", "").isalnum() for t in types):
+        raise ValueError("unexpected finding type")
+    return "$[*] ? (" + " || ".join(f"@.type == {json.dumps(t)}" for t in types) + ")"
 
 
 def _bad(name: str):
@@ -58,6 +67,7 @@ def parse_filters(status: str | None = None, risk: str | None = None, provider: 
         if category.upper() not in CATEGORY_TYPES:
             _bad("category")
         f["types"] = CATEGORY_TYPES[category.upper()]
+        f["types_path"] = types_path(f["types"])
     text = (q or "").strip()[:100]
     if text:
         f["q"] = _like(text)

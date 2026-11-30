@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import json
 import logging
+import logging.handlers
+import os
+import socket
 import time
+from urllib.parse import urlparse
 
 _logger = logging.getLogger("nexguard.security")
 FORBIDDEN_KEYS = {"prompt", "text", "value", "values", "secret", "token", "password", "mapping", "vault",
@@ -37,3 +41,34 @@ def event(name: str, **fields) -> dict:
     record = {"ts": round(time.time(), 3), "event": name, **sanitize(fields)}
     _logger.info(json.dumps(record, ensure_ascii=False, sort_keys=True))
     return record
+
+
+# ------------------------------------------------------------------ SIEM forwarding
+def syslog_target(raw: str | None) -> tuple[str, int, int] | None:
+    """SECURITY_LOG_SYSLOG = udp://host:514 or tcp://host:514 -> (host, port, socket type).
+    ValueError for anything else (checked at start-up by config_check)."""
+    if not raw:
+        return None
+    parts = urlparse(raw.strip())
+    if parts.scheme not in ("udp", "tcp") or not parts.hostname:
+        raise ValueError("SECURITY_LOG_SYSLOG πρέπει να είναι udp://host:port ή tcp://host:port")
+    return parts.hostname, parts.port or 514, socket.SOCK_DGRAM if parts.scheme == "udp" else socket.SOCK_STREAM
+
+
+def configure_forwarding() -> bool:
+    """Also send every security event (the same sanitized JSON line) to a SIEM over syslog
+    (RFC 3164 framing, facility AUTH). Idempotent. Returns True when a forwarder is active.
+    A SIEM that is down never affects the API (logging errors are swallowed by the handler)."""
+    target = syslog_target(os.getenv("SECURITY_LOG_SYSLOG"))
+    if target is None:
+        return False
+    if any(getattr(h, "_nexguard_siem", False) for h in _logger.handlers):
+        return True
+    host, port, kind = target
+    handler = logging.handlers.SysLogHandler(address=(host, port), socktype=kind,
+                                             facility=logging.handlers.SysLogHandler.LOG_AUTH)
+    handler.setFormatter(logging.Formatter("nexguard: %(message)s"))
+    handler._nexguard_siem = True
+    _logger.addHandler(handler)
+    _logger.setLevel(logging.INFO)
+    return True

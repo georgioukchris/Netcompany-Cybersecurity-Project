@@ -4,7 +4,7 @@ import { t, initI18n } from "/assets/i18n.js";
 await initI18n();
 {
   const $ = id => document.getElementById(id);
-  const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset"), mfa: $("vMfa"), recovery: $("vRecovery") };
+  const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset"), mfa: $("vMfa"), recovery: $("vRecovery"), forgot: $("vForgot") };
   const params = new URLSearchParams(location.search);
   const next = params.get("next") || "";
   // Safe Redirect: a one-time #handoff=<token> link survives the sign-in (fragments never reach the server).
@@ -86,6 +86,21 @@ await initI18n();
     alertBox("");
     show(a.dataset.view);
   }));
+
+  // ------------------------------------------------------------ forgot password (needs SMTP)
+  $("forgotForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = $("forgotEmail").value.trim();
+    if (!validEmail(email)) { $("forgotEmail").setAttribute("aria-invalid", "true"); alertBox(t("login.error.email_password")); return; }
+    const btn = $("forgotBtn");
+    busy(btn, true, t("login.forgot.sending"));
+    try {
+      const data = await post("/api/auth/forgot", { email });
+      show("signin");
+      alertBox(data.message, "success");
+    } catch (err) { alertBox(err.message); }
+    finally { busy(btn, false); }
+  });
 
   // ------------------------------------------------------------ second step (authenticator code)
   function startMfa(data) {
@@ -193,6 +208,7 @@ await initI18n();
     try {
       const cfg = await (await fetch("/api/auth/config", { credentials: "same-origin" })).json();
       minLen = cfg.password_min || minLen;
+      $("forgotLink").hidden = !cfg.password_reset_email;
       $("minLen").textContent = minLen;
     } catch { /* keep defaults */ }
 

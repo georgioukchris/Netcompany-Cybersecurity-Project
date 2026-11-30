@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 import auth
 import mfa
 import security_log
-from api.deps import check_same_origin, client_ip, session_user_from
+from api.deps import base_url, check_same_origin, client_ip, session_user_from
 
 router = APIRouter()
 
@@ -58,14 +58,13 @@ def auth_config():
 def auth_login(body: LoginRequest, request: Request):
     check_same_origin(request)
     email, ip = auth.normalize_email(body.email), client_ip(request)
-    if auth.login_by_email.blocked(email) or auth.login_by_ip.blocked(ip):
+    if auth.login_blocked(email, ip):
         security_log.event("login_throttled", user=email, ip=ip)
         raise HTTPException(status_code=429, detail="Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε 15 λεπτά.")
     user = auth.get_user_by_email(email)
     ok = auth.verify_password(body.password, user["password_hash"] if user else None)
     if not ok or user is None or user["disabled"]:
-        auth.login_by_email.hit(email)
-        auth.login_by_ip.hit(ip)
+        auth.login_failed(email, ip)
         security_log.event("login_failed", user=email, ip=ip)
         # Same message whether the email exists, the password is wrong or the account is disabled.
         raise HTTPException(status_code=401, detail="Λάθος email ή κωδικός.")
@@ -82,9 +81,10 @@ def auth_login(body: LoginRequest, request: Request):
     return finish_login(request, user, body.remember, body.next)
 
 
-def finish_login(request: Request, user: dict, remember: bool, next_path: str | None, **extra) -> Response:
-    auth.login_by_email.clear(user["email"])
-    token, max_age = auth.create_session(user["id"], remember)
+def finish_login(request: Request, user: dict, remember: bool, next_path: str | None, mfa_passed: bool = False,
+                 **extra) -> Response:
+    auth.login_succeeded(user["email"], client_ip(request))
+    token, max_age = auth.create_session(user["id"], remember, mfa=mfa_passed, role=user["role"])
     security_log.event("login_ok", user=user["email"], ip=client_ip(request))
     payload = {"user": auth.public_user(user), "redirect": safe_next(next_path, user), **extra}
     return with_session(JSONResponse(payload), request, token, max_age)
@@ -104,7 +104,7 @@ def auth_mfa(body: MfaLoginRequest, request: Request):
     if challenge is None:
         raise HTTPException(status_code=401, detail="Η σύνδεση έληξε. Βάλε ξανά email και κωδικό.")
     user = auth.get_user(challenge["user_id"])
-    if user is None or user["disabled"] or auth.login_by_email.blocked(user["email"]):
+    if user is None or user["disabled"] or auth.login_blocked(user["email"], client_ip(request)):
         mfa.end_challenge(body.mfa_token)
         raise HTTPException(status_code=429, detail="Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε 15 λεπτά.")
     extra = {}
@@ -117,13 +117,12 @@ def auth_mfa(body: MfaLoginRequest, request: Request):
     else:
         method = mfa.verify(user["id"], body.code)
     if method is None:
-        auth.login_by_email.hit(user["email"])
-        auth.login_by_ip.hit(client_ip(request))
+        auth.login_failed(user["email"], client_ip(request))
         security_log.event("login_mfa_failed", user=user["email"], ip=client_ip(request))
         raise HTTPException(status_code=401, detail="Λάθος κωδικός επαλήθευσης.")
     mfa.end_challenge(body.mfa_token)
     security_log.event("login_mfa_ok", user=user["email"], method=method)
-    return finish_login(request, user, challenge["remember"], challenge["next"], **extra)
+    return finish_login(request, user, challenge["remember"], challenge["next"], mfa_passed=True, **extra)
 
 
 @router.post("/api/auth/logout")
@@ -141,6 +140,41 @@ def auth_me(request: Request):
     if user is None:
         return {"user": None}          # not signed in (the public pages ask this on every load)
     return {"user": {"id": user["id"], "email": user["email"], "name": user["display_name"], "role": user["role"]}}
+
+
+class ForgotRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+FORGOT_ANSWER = ("Αν υπάρχει ενεργός λογαριασμός με αυτό το email, στάλθηκε σύνδεσμος για νέο κωδικό. "
+                 "Ισχύει 30 λεπτά.")
+
+
+@router.post("/api/auth/forgot")
+def auth_forgot(body: ForgotRequest, request: Request):
+    """Forgot password: a one-time link (30 minutes) by e-mail. Same answer whether the account
+    exists or not (no account discovery); limited per account and per IP. Needs SMTP; without it
+    the login page does not offer this and an admin re-sends an invitation instead.
+    MFA is unchanged: after the new password the second step is still required."""
+    check_same_origin(request)
+    if not auth.mail_configured():
+        raise HTTPException(status_code=409, detail="Η επαναφορά με email δεν είναι διαθέσιμη. Ζήτησε από διαχειριστή νέο σύνδεσμο.")
+    email, ip = auth.normalize_email(body.email), client_ip(request)
+    if auth.reset_by_email.blocked(email) or auth.reset_by_ip.blocked(ip):
+        security_log.event("reset_throttled", user=email, ip=ip)
+        return {"ok": True, "message": FORGOT_ANSWER}
+    auth.reset_by_email.hit(email)
+    auth.reset_by_ip.hit(ip)
+    user = auth.get_user_by_email(email)
+    if user and not user["disabled"] and user["has_password"]:
+        token = auth.create_reset(user["id"], "reset")
+        link = f"{base_url(request)}/login/#reset={token}"
+        auth.send_mail(user["email"], "NexGuard · Νέος κωδικός",
+                       f"Γεια σου {user['display_name']},\n\nΖητήθηκε νέος κωδικός για τον λογαριασμό σου στο NexGuard.\n"
+                       f"Όρισέ τον μέσα σε {auth.RESET_MINUTES} λεπτά:\n\n{link}\n\n"
+                       "Αν δεν το ζήτησες εσύ, αγνόησε αυτό το μήνυμα: ο κωδικός σου δεν αλλάζει.\n\n— NexGuard")
+        security_log.event("reset_requested", user=email, ip=ip)
+    return {"ok": True, "message": FORGOT_ANSWER}
 
 
 @router.post("/api/auth/reset")

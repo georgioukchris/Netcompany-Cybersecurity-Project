@@ -1,0 +1,14 @@
+# HTTPS front for NexGuard (docker compose --profile https). Caddy obtains and renews the
+# certificate for NEXGUARD_DOMAIN automatically (ports 80 and 443 must reach this host) and adds
+# X-Forwarded-For / X-Forwarded-Proto, which the API trusts only from this container's address.
+{$NEXGUARD_DOMAIN} {
+	encode gzip
+	reverse_proxy backend:8000
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	request_body {
+		max_size 16MB
+	}
+}

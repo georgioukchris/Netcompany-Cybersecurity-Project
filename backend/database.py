@@ -77,8 +77,37 @@ SCHEMA_PATH_CANDIDATES = [
 ]
 
 
+# Docker: the `migrate` service applies init.sql as the database owner and the API runs as a role
+# that can only read and write rows (database/app_role.sql), so DB_MIGRATE=false there. Without
+# Docker (one database account) the API applies the schema itself at start-up.
+LATEST_TABLE = "user_mfa"          # the newest table in init.sql: present = schema is current
+
+
+def migrations_enabled() -> bool:
+    return os.getenv("DB_MIGRATE", "true").strip().lower() != "false"
+
+
+def check_schema(attempts: int = 1, delay: float = 2.0) -> None:
+    """DB_MIGRATE=false: only verify that the schema is in place (raises RuntimeError if not)."""
+    for attempt in range(1, attempts + 1):
+        try:
+            with get_connection() as conn:
+                found = conn.execute("SELECT to_regclass(%s) AS t", (f"public.{LATEST_TABLE}",)).fetchone()["t"]
+            if not found:
+                raise RuntimeError("database schema is missing or out of date: run the migrate service "
+                                   "(docker compose up migrate) or start once with DB_MIGRATE=true")
+            return
+        except psycopg.OperationalError:
+            if attempt == attempts:
+                raise
+            time.sleep(delay)
+
+
 def init_db(attempts: int = 1, delay: float = 2.0) -> None:
     """Create or upgrade the schema safely (idempotent). Retries while the database is starting."""
+    if not migrations_enabled():
+        check_schema(attempts, delay)
+        return
     for path in SCHEMA_PATH_CANDIDATES:
         if path.is_file():
             sql = path.read_text(encoding="utf-8")
@@ -136,7 +165,7 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
 # every filter is an optional named parameter (NULL = not used), so nothing is built from strings.
 # A new filter = one line in the WHERE of _SEARCH_SQL + one key in INCIDENT_FILTER_KEYS
 # (api/routes_admin.py validates the values).
-INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types", "q", "q_id", "since", "until")
+INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types_path", "q", "q_id", "since", "until")
 _SEARCH_SQL = """
     SELECT id, user_id, tool_name, action, risk, findings, created_at, status, assigned_to,
            resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type,
@@ -146,8 +175,7 @@ _SEARCH_SQL = """
       AND (%(statuses)s::text[] IS NULL OR status = ANY(%(statuses)s::text[]))
       AND (%(risk)s::text IS NULL OR risk = %(risk)s::text)
       AND (%(provider)s::text IS NULL OR tool_name = %(provider)s::text)
-      AND (%(types)s::text[] IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(findings) f
-                                                  WHERE f->>'type' = ANY(%(types)s::text[])))
+      AND (%(types_path)s::jsonpath IS NULL OR findings @? %(types_path)s::jsonpath)
       AND (%(q)s::text IS NULL OR id = %(q_id)s::bigint OR tool_name ILIKE %(q)s::text
            OR user_id ILIKE %(q)s::text OR COALESCE(assigned_to, '') ILIKE %(q)s::text)
       AND (%(since)s::timestamptz IS NULL OR created_at >= %(since)s::timestamptz)
