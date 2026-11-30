@@ -52,7 +52,10 @@ jobs:
           AI_SHIELD_TEST_REPORT: report.json
         run: cd backend && python -m pytest -q -rs --cov --cov-config=.coveragerc --cov-report=term tests
       - name: Extension tests
-        run: node --test browser-extension/tests/background.test.js | tee node.tap
+        # Two reporters, no pipe: a failing test fails the step (the default shell has no pipefail).
+        run: >-
+          node --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=tap --test-reporter-destination=node.tap browser-extension/tests/background.test.js
       - name: Test report (docs/security/SECURITY_TEST_RESULTS.md, from this run)
         if: always()
         run: |
