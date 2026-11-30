@@ -1,8 +1,8 @@
 
 services:
   db:
-    # Pin by digest in production (docker buildx imagetools inspect postgres:16).
-    image: postgres:16
+    # Pinned by digest (multi-arch index); Dependabot proposes updates as pull requests.
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_shield}
@@ -26,7 +26,7 @@ services:
   # One-shot: schema (init.sql) and the API's least-privilege role (app_role.sql), as the database
   # owner. Runs on every `docker compose up` (both scripts are idempotent); the backend starts after it.
   migrate:
-    image: postgres:16
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     restart: "no"
     depends_on:
       db:
@@ -106,7 +106,7 @@ services:
   # ALLOWED_HOSTS=<domain>, CORS_ORIGINS=https://<domain>, COOKIE_SECURE=true and
   # FORWARDED_ALLOW_IPS=172.30.0.10 (only Caddy may set the client IP).
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     profiles: ["https"]
     restart: unless-stopped
     depends_on:

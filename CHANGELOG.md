@@ -32,9 +32,9 @@ Operations:
 - Incident search indexes: GIN on findings (type filter as a jsonpath) and trigram on the source.
 
 Supply chain and tests:
-- GitHub Actions pinned to commit SHAs, trivy pinned, **Dependabot** for actions, Docker images and pip; CI prints
-  the base-image digests for pinning.
-- CI coverage report; contract test that keeps the browser tests' fake API equal to the real responses; tests for
+- GitHub Actions pinned to commit SHAs; `python`, `postgres` and `caddy` images pinned by digest (Dockerfile, compose
+  and the CI database); trivy pinned; **Dependabot** for actions, Dockerfile, compose and pip.
+- CI coverage report (74%) with a floor of 72%; contract test that keeps the browser tests' fake API equal to the real responses; tests for
   every item above (unit, PostgreSQL, browser).
 
 

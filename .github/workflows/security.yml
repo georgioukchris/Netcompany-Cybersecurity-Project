@@ -8,7 +8,7 @@ jobs:
     services:
       # Throw-away database for backend/tests/integration (pool, sessions, installs, incidents).
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_DB: nexguard_test
           POSTGRES_USER: nexguard
@@ -52,8 +52,3 @@ jobs:
         run: |
           docker build -t nexguard:ci .
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL nexguard:ci
-      - name: Base image digests (pinned in Dockerfile / docker-compose.yml; Dependabot keeps them current)
-        run: |
-          for img in python:3.12-slim postgres:16 caddy:2; do
-            echo "$img $(docker buildx imagetools inspect "$img" --format '{{json .Manifest.Digest}}')"
-          done
