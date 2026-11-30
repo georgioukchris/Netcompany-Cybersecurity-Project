@@ -57,12 +57,12 @@ jobs:
           node --test --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=tap --test-reporter-destination=node.tap browser-extension/tests/background.test.js
       - name: Test report (docs/security/SECURITY_TEST_RESULTS.md, from this run)
-        if: always()
+        if: always() && hashFiles('backend/report.json') != ''
         run: |
           python scripts/test_report.py backend/report.json --node node.tap > SECURITY_TEST_RESULTS.md
           echo "----- BEGIN SECURITY_TEST_RESULTS.md -----"; cat SECURITY_TEST_RESULTS.md; echo "----- END SECURITY_TEST_RESULTS.md -----"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
-        if: always()
+        if: always() && hashFiles('SECURITY_TEST_RESULTS.md') != ''
         with:
           name: security-test-results
           path: SECURITY_TEST_RESULTS.md

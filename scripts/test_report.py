@@ -33,8 +33,17 @@ def node_results(tap: str) -> list[dict]:
     return rows
 
 
+# Test descriptions quote synthetic key material ("-----BEGIN RSA PRIVATE KEY-----"). A document must not
+# carry such headers (secret scanners rightly refuse them), so they are replaced by a description.
+KEY_HEADER = re.compile(
+    r"-*\s*BEGIN [A-Z0-9 ]*(?:PRIVATE KEY(?: BLOCK)?|Static key V1)\s*-*|PuTTY-User-Key-File-\d+",
+    re.IGNORECASE,
+)
+
+
 def md_cell(text: str) -> str:
-    return str(text).replace("|", "\\|").replace("\n", " ")[:220]
+    text = KEY_HEADER.sub("[PEM private-key header]", str(text))
+    return text.replace("|", "\\|").replace("\n", " ")[:220]
 
 
 def main() -> None:
