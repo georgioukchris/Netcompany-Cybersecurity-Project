@@ -65,7 +65,7 @@ def test_error_inside_block_rolls_back():
     marker = f"rollback-{uuid.uuid4().hex[:8]}"
     with pytest.raises(RuntimeError):
         with database.get_connection() as conn:
-            conn.execute("INSERT INTO account_activity (actor, action, target_email) VALUES (%s, 'TEST', 'x@example.com')",
+            conn.execute("INSERT INTO account_activity (actor, action, target_email) VALUES (%s, 'CREATE', 'x@example.com')",
                          (marker,))
             raise RuntimeError("boom")
     assert scalar("SELECT COUNT(*) FROM account_activity WHERE actor = %s", (marker,)) == 0
