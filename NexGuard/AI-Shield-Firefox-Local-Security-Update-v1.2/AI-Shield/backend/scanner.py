@@ -18,6 +18,9 @@ These are heuristics: they raise the bar a lot, but they are not a guarantee.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import bisect
 import re
 import unicodedata
 from typing import Any, Callable
@@ -26,6 +29,33 @@ from typing import Any, Callable
 # Normalisation
 # --------------------------------------------------------------------------
 ZERO_WIDTH = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u180e"}
+# Unicode categories that never carry visible text: format characters (zero-width,
+# bidi controls, invisible separators, soft hyphen, tags), combining marks (accents,
+# combining grapheme joiner, variation selectors) and enclosing marks. They are removed
+# from every detection view; the index map still points at the ORIGINAL text.
+DROP_CATEGORIES = {"Cf", "Mn", "Me"}
+# Characters that are only "noise" between letters/digits and therefore signal
+# deliberate obfuscation when they appear INSIDE a word or number (soft hyphen is
+# excluded: it is common in text copied from web pages).
+OBFUSCATION_IGNORE = {"\u00ad"}
+LINE_BREAKS = {"\u2028", "\u2029", "\u0085", "\r", "\x0b", "\x0c"}
+
+# Look-alike letters folded to ASCII for the "latin" view (secrets, e-mails, IBANs).
+CONFUSABLES_TO_LATIN = {
+    # Cyrillic
+    "\u0430": "a", "\u0432": "b", "\u0435": "e", "\u043a": "k", "\u043c": "m", "\u043d": "h", "\u043e": "o", "\u0440": "p", "\u0441": "c",
+    "\u0442": "t", "\u0443": "y", "\u0445": "x", "\u0455": "s", "\u0456": "i", "\u0458": "j", "\u0501": "d", "\u04bb": "h", "\u04cf": "l",
+    "\u051b": "q", "\u051d": "w", "\u0261": "g", "\u04af": "y", "\u0475": "v",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K", "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P", "\u0421": "C",
+    "\u0422": "T", "\u0425": "X", "\u0405": "S", "\u0406": "I", "\u0408": "J", "\u04ae": "Y", "\u051a": "Q", "\u051c": "W",
+    # Greek
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X", "\u03bf": "o", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v",
+    "\u03c1": "p", "\u03c5": "u", "\u03b1": "a", "\u03c4": "t",
+    # Armenian / Latin extensions / symbols often used as look-alikes
+    "\u0555": "O", "\u0585": "o", "\u054d": "U", "\u057d": "u", "\u0131": "i", "\u0237": "j", "\u2113": "l", "\u2215": "/", "\u2044": "/",
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\uff3f": "_",
+}
 
 # Cyrillic / Armenian look-alikes folded to the Greek letter they imitate.
 # Used for the "cased" text that ID / name patterns run on.
@@ -46,17 +76,50 @@ LATIN_TO_GREEK_SKELETON = {
 }
 
 
+def _invisible(ch: str) -> bool:
+    return ch in ZERO_WIDTH or unicodedata.category(ch) in DROP_CATEGORIES
+
+
 def _fold_char(ch: str) -> str:
     """Return a single normalised character ('' to drop it)."""
-    if ch in ZERO_WIDTH:
+    if ch in LINE_BREAKS:
+        return "\n" if ch != "\r" else ""
+    if ch == "\t":
+        return " "
+    if _invisible(ch):
         return ""
+    if unicodedata.category(ch) == "Cc" and ch != "\n":
+        return ""
+    if unicodedata.category(ch) == "Zs":          # NBSP, thin space, ideographic space ...
+        return " "
     ch = CONFUSABLES_TO_GREEK.get(ch, ch)
     decomposed = unicodedata.normalize("NFKD", ch)
-    base = "".join(c for c in decomposed if not unicodedata.combining(c))
+    base = "".join(c for c in decomposed if not unicodedata.combining(c)
+                   and unicodedata.category(c) not in DROP_CATEGORIES)
     if not base:
         return ""
     # NFKD can expand (e.g. ligatures); keep length 1 so indexes stay aligned.
     return base[0]
+
+
+def count_obfuscation(text: str) -> int:
+    """Invisible characters placed INSIDE a word or number (between two letters/digits)."""
+    count, prev_alnum, pending = 0, False, 0
+    for ch in text:
+        if ch.isalnum():
+            if prev_alnum and pending:
+                count += pending
+            prev_alnum, pending = True, 0
+        elif _invisible(ch) and ch not in OBFUSCATION_IGNORE:
+            pending += 1
+        else:
+            prev_alnum, pending = False, 0
+    return count
+
+
+def latin_view(cased: str) -> str:
+    """Same length as `cased`; look-alike letters folded to ASCII (for secrets / e-mails)."""
+    return "".join(CONFUSABLES_TO_LATIN.get(c, c) for c in cased)
 
 
 def normalise(text: str) -> tuple[str, str, list[int]]:
@@ -113,6 +176,38 @@ def afm_ok(value: str) -> bool:
     return (total % 11) % 10 == int(d[8])
 
 
+def iban_ok(value: str) -> bool:
+    """ISO 13616 / ISO 7064 mod-97 check on the alphanumerics of `value`."""
+    s = re.sub(r"[^A-Za-z0-9]", "", value).upper()
+    if not 15 <= len(s) <= 34 or not s[:2].isalpha() or not s[2:4].isdigit():
+        return False
+    rearranged = s[4:] + s[:4]
+    try:
+        return int("".join(str(int(c, 36)) for c in rearranged)) % 97 == 1
+    except ValueError:
+        return False
+
+
+IBAN_LENGTHS = {
+    "GR": 27, "DE": 22, "FR": 27, "IT": 27, "ES": 24, "NL": 18, "BE": 16, "AT": 20, "CY": 28, "GB": 22,
+    "IE": 22, "PT": 25, "LU": 20, "MT": 31, "SE": 24, "DK": 18, "FI": 18, "PL": 28, "RO": 24, "BG": 22,
+    "CH": 21, "CZ": 24, "HR": 21, "HU": 28, "SK": 24, "SI": 19, "EE": 20, "LV": 21, "LT": 20, "NO": 15,
+}
+
+
+def iban_trim(value: str) -> int:
+    """Length (in characters of `value`) of the valid IBAN at its start, or 0.
+    Used for IBANs written with unusual separators, where the regex may run past the end."""
+    alnum_pos = [i for i, c in enumerate(value) if c.isalnum()]
+    letters = "".join(value[i] for i in alnum_pos).upper()
+    country = letters[:2]
+    lengths = [IBAN_LENGTHS[country]] if country in IBAN_LENGTHS else range(min(34, len(letters)), 14, -1)
+    for n in lengths:
+        if n <= len(letters) and iban_ok(letters[:n]):
+            return alnum_pos[n - 1] + 1
+    return 0
+
+
 def amka_ok(value: str) -> bool:
     """ΑΜΚΑ = DDMMYY + 5 digits; real ones pass Luhn. Accept plausible dates too."""
     d = _digits(value)
@@ -144,12 +239,12 @@ def kw(*words: str) -> str:
 DETECTORS: list[Detector] = [
     # ---------------- Secrets & credentials ----------------
     {
-        "type": "PRIVATE_KEY", "severity": "critical", "priority": 100, "target": "cased",
+        "type": "PRIVATE_KEY", "severity": "critical", "priority": 100, "target": "latin",
         # RSA / EC / DSA / OPENSSH / ENCRYPTED / PGP private keys (.pem, .key, id_rsa ...)
         "regex": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)",
     },
     {
-        "type": "API_SECRET", "severity": "critical", "priority": 95, "target": "cased",
+        "type": "API_SECRET", "severity": "critical", "priority": 95, "target": "latin", "extra_views": ["joined", "reversed"],
         "regex": (
             r"(?<![A-Za-z0-9])(?:"
             r"sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{16,}"            # OpenAI / Anthropic
@@ -159,6 +254,7 @@ DETECTORS: list[Detector] = [
             r"|xox[abposr]-[A-Za-z0-9\-]{10,}"
             r"|AKIA[A-Z0-9]{16}|ASIA[A-Z0-9]{16}"
             r"|AIza[A-Za-z0-9_\-]{35}"                          # Google Cloud / Firebase
+            r"|AQ\.[A-Za-z0-9_\-]{40,}"                          # Google API key (newer format)
             r"|ya29\.[A-Za-z0-9_\-]{20,}"                        # Google OAuth access token
             r"|whsec_[A-Za-z0-9]{16,}"                           # Stripe webhook secret
             r"|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"      # SendGrid
@@ -168,21 +264,21 @@ DETECTORS: list[Detector] = [
         ),
     },
     {
-        "type": "CONNECTION_STRING", "severity": "critical", "priority": 94, "target": "cased",
+        "type": "CONNECTION_STRING", "severity": "critical", "priority": 94, "target": "latin",
         "regex": r"\b[a-z][a-z0-9+.\-]{1,20}://[^\s:/@]+:[^\s@]+@[^\s/]+",
     },
     {   # ADO.NET / ODBC / Azure style: Server=...;User Id=...;Password=...  |  AccountKey=...
-        "type": "CONNECTION_STRING", "severity": "critical", "priority": 94, "target": "cased",
+        "type": "CONNECTION_STRING", "severity": "critical", "priority": 94, "target": "latin",
         "regex": r"(?i:(?:server|data source|host|endpoint|defaultendpointsprotocol)=[^;\n]+;(?:[^;\n]*;){0,8}?"
                  r"[^;\n]*(?:password|pwd|accountkey|sharedaccesskey)=)[^;\s\n\"']+",
     },
     {   # "Authorization: Bearer <token>" / "Basic <base64>" (no colon after the scheme)
-        "type": "API_SECRET", "severity": "critical", "priority": 93, "target": "cased",
+        "type": "API_SECRET", "severity": "critical", "priority": 93, "target": "latin",
         "regex": r"(?i:\b(?:bearer|basic))\s+(?P<v>[A-Za-z0-9\-._~+/]{16,}=*)",
         "group": "v",
     },
     {   # GCP service-account JSON: "private_key_id": "<40 hex>"
-        "type": "API_SECRET", "severity": "critical", "priority": 93, "target": "cased",
+        "type": "API_SECRET", "severity": "critical", "priority": 93, "target": "latin",
         "regex": r"\"private_key_id\"\s*:\s*\"(?P<v>[a-f0-9]{40})\"",
         "group": "v",
     },
@@ -201,17 +297,32 @@ DETECTORS: list[Detector] = [
                  + r"[^:\n=]{0,40}?" + LABEL_REQ + r"(?P<v>[^\s`\"'<>]{4,})",
         "group": "v",
     },
+    {   # Credential pairs: "login is admin / Pa55w!rd", "user: maria / secret12", "χρήστης: x / y"
+        "type": "PASSWORD", "severity": "critical", "priority": 92, "target": "skeleton",
+        "regex": kw("login", "username", "user name", "user", "χρηστης", "ονομα χρηστη", "συνδεση", "credentials")
+                 + r"[^\n]{0,15}?(?:" + kw("is", "ειναι") + r"|[:=])\s*[^\s/]{2,40}\s*/\s*(?P<v>[^\s`\"'<>]{4,64})",
+        "group": "v",
+    },
     {   # Strong-password-looking tokens even without a label
         "type": "PASSWORD", "severity": "high", "priority": 40, "target": "cased",
-        "regex": r"(?<![\w@])(?=[^\s]*[A-Z])(?=[^\s]*[a-z])(?=[^\s]*\d)(?=[^\s]*[!@#$%^&*_+=?])[^\s`\"'<>]{10,}(?![\w])",
-        "validator": lambda v: not re.search(r"@[\w\-]+\.[A-Za-z]{2,}", v),  # not an e-mail
+        # Linear: one pass for the token, character classes checked in the validator
+        # (the old four look-aheads were O(n^2) on long tokens).
+        "regex": r"(?<![^\s`\"'<>])[^\s`\"'<>]{8,}+",
+        "validator": lambda v: (len(v) <= 200 and bool(re.search(r"[A-Z]", v)) and bool(re.search(r"[a-z]", v))
+                                and bool(re.search(r"\d", v)) and bool(re.search(r"[!@#$%^&*_+=?]", v))
+                                and not re.search(r"@[\w\-]+\.[A-Za-z]{2,}", v)),  # not an e-mail
     },
 
     # ---------------- Financial ----------------
     {
-        "type": "IBAN", "severity": "critical", "priority": 90, "target": "cased",
-        "regex": r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b",
-        "validator": lambda v: len(re.sub(r"\s", "", v)) >= 15,
+        "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
+        "regex": r"\b[A-Z]{2}\d{2}(?:[ \-./]?[A-Z0-9]{4}){2,7}(?:[ \-./]?[A-Z0-9]{1,4})?\b",
+        "validator": lambda v: len(re.sub(r"[\s\-./]", "", v)) >= 15,
+    },
+    {   # IBAN obfuscated with other separators / one char at a time: validated with ISO 7064 mod-97
+        "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
+        "regex": r"(?<![A-Za-z0-9])[A-Z][^\w\n]{0,2}[A-Z](?:[^\w\n]{0,2}\d){2}(?:[^\w\n]{0,2}[A-Z0-9]){11,30}(?![A-Za-z0-9])",
+        "trim": lambda v: iban_trim(v),
     },
     {   # BIC / SWIFT with a label (any country): "BIC: ETHNGRAA", "SWIFT code PIRBGRAA"
         "type": "BIC_SWIFT", "severity": "high", "priority": 91, "target": "skeleton",
@@ -268,7 +379,7 @@ DETECTORS: list[Detector] = [
     {   # Amounts inside financial documents (invoices, tax returns, assessments, payslips):
         # only when such a document keyword is within ~300 characters, so "how much is 10 €?" passes.
         "type": "FINANCIAL_DOCUMENT", "severity": "high", "priority": 59, "target": "skeleton",
-        "regex": r"(?:€\s?\d[\d.,]*\d|\d[\d.,]*\d\s?(?:€|" + kw("eur", "ευρω") + r"))",
+        "regex": r"(?:€\s?\d[\d.,]{0,24}\d|(?<![\d.,])\d[\d.,]{0,24}\d\s?(?:€|" + kw("eur", "ευρω") + r"))",
         "context": kw("τιμολογιο", "τιμολογιου", "τιμολογια", "invoice", "παραστατικο", "αποδειξη πληρωμης", "receipt",
        "φορολογικη δηλωση", "φορολογικης δηλωσης", "εντυπο ε1", "εντυπο ε9", "εκκαθαριστικο", "εκκαθαριστικου",
        "tax return", "payslip", "pay slip", "μισθοδοσια", "μισθοδοτικη", "βεβαιωση αποδοχων", "ενφια",
@@ -305,7 +416,7 @@ DETECTORS: list[Detector] = [
     },
     {   # Unlabelled 9-digit number: block (conservative), stronger if checksum OK
         "type": "AFM", "severity": "high", "priority": 30, "target": "cased",
-        "regex": r"(?<![\d,.])\d{9}(?![\d,])",
+        "regex": r"(?<![\d.])(?<!\d,)\d{9}(?!\d)(?![,.]\d)",
     },
     {
         "type": "AMKA", "severity": "high", "priority": 82, "target": "skeleton",
@@ -315,7 +426,7 @@ DETECTORS: list[Detector] = [
     },
     {
         "type": "AMKA", "severity": "high", "priority": 31, "target": "cased",
-        "regex": r"(?<![\d,.])\d{11}(?![\d,])",
+        "regex": r"(?<![\d.])(?<!\d,)\d{11}(?!\d)(?![,.]\d)",
         "validator": amka_ok,
     },
     {   # Greek passport: 2 capital letters + 7 digits (AB1234567). Greek look-alike letters accepted.
@@ -344,8 +455,8 @@ DETECTORS: list[Detector] = [
 
     # ---------------- Contact / location ----------------
     {
-        "type": "EMAIL", "severity": "medium", "priority": 70, "target": "cased",
-        "regex": r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}",
+        "type": "EMAIL", "severity": "medium", "priority": 70, "target": "latin",
+        "regex": r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}",
     },
     {   # Greek phones: +30 / 0030 optional, landline 2xx, mobile 69x
         "type": "PHONE", "severity": "medium", "priority": 65, "target": "cased",
@@ -408,7 +519,7 @@ DETECTORS: list[Detector] = [
     },
     {   # Medical keywords - redact the whole line they occur in
         "type": "HEALTH_DATA", "severity": "critical", "priority": 57, "target": "skeleton",
-        "regex": r"[^\n]*" + kw(
+        "whole_line": True, "regex": kw(
             "διαγνωση", "ιστορικο υγειας", "κατασταση υγειας", "ασθενεια", "νοσος", "υπερταση",
             "αλλεργια", "φαρμακευτικη αγωγη", "φαρμακ", "χοληστερολ", "διαβητ", "καρκιν", "ογκο",
             "καταθλιψ", "αγχωδ", "ψυχιατρ", "ψυχοθεραπ", "εγκυμοσυν", "hiv", "aids", "ηπατιτιδ",
@@ -420,30 +531,32 @@ DETECTORS: list[Detector] = [
             "μικροβιολογικ", "ακτινογραφι", "μαγνητικη τομογραφ", "αξονικη τομογραφ", "βιοψι",
             "παραπεμπτικ", "συνταγογραφ", "χημειοθεραπ", "αντιβιοτικ", "θεραπευτικη αγωγη",
             "lab result", "medical report", "treatment plan", "chemotherapy", "biopsy",
-        ) + r"[^\n]*",
+            "hba1c", "metformin", "glucose level", "blood pressure", "antidepressant", "mri scan", "ct scan",
+            "patient record", "medical record", "therapy session", "psychiatric", "oncology", "dosage",
+        ),
     },
     {   # Biometric & genetic data (GDPR Art. 9) - whole line
         "type": "BIOMETRIC_DATA", "severity": "critical", "priority": 58, "target": "skeleton",
-        "regex": r"[^\n]*" + kw(
+        "whole_line": True, "regex": kw(
             "γενετικ", "γονιδι", "γονιδιωμ", "dna", "αλληλουχησ", "brca", "genetic", "genome",
             "δακτυλικο αποτυπωμα", "δακτυλικα αποτυπωματα", "δακτυλικων αποτυπωματων", "fingerprints",
             "fingerprint scan", "biometric", "βιομετρικ", "αναγνωριση προσωπου", "facial recognition",
             "σαρωση ιριδας", "iris scan", "φωνητικο αποτυπωμα", "voiceprint",
-        ) + r"[^\n]*",
+        ),
     },
 
     # ---------------- Corporate confidential ----------------
     {
         "type": "CONFIDENTIAL", "severity": "high", "priority": 50, "target": "skeleton",
-        "regex": r"[^\n]*" + kw(
+        "whole_line": True, "regex": kw(
             "confidential", "εμπιστευτικ", "απορρητ", "internal only", "εσωτερικη χρηση",
             "μονο για εσωτερικη", "do not distribute", "αναδιαρθρωσ", "restructuring",
             "απολυσεις", "layoff", "trade secret", "εμπορικο μυστικο",
-        ) + r"[^\n]*",
+        ),
     },
     {   # Contracts, NDAs, M&A - phrases that appear in the documents themselves (whole line)
         "type": "LEGAL_DOCUMENT", "severity": "high", "priority": 51, "target": "skeleton",
-        "regex": r"[^\n]*" + kw(
+        "whole_line": True, "regex": kw(
             "nda", "non-disclosure", "συμφωνητικο εμπιστευτικοτητας", "συμφωνια εμπιστευτικοτητας",
             "συμφωνια εχεμυθειας", "ρητρα εχεμυθειας", "συμβαλλομεν", "αντισυμβαλλομεν", "εφεξης καλουμεν",
             "hereinafter", "the parties agree", "this agreement is made", "governing law", "αξια συμβασης",
@@ -451,25 +564,25 @@ DETECTORS: list[Detector] = [
             "term sheet", "letter of intent", "due diligence", "μνημονιο συνεννοησης",
             "memorandum of understanding", "share purchase agreement", "εξαγορα", "acquisition", "merger",
             "συγχωνευσ", "αποτιμηση της εταιρ", "valuation of",
-        ) + r"[^\n]*",
+        ),
     },
     {   # Internal communications: unpublished press releases, board/management mail, memos (whole line)
         "type": "INTERNAL_COMMS", "severity": "high", "priority": 52, "target": "skeleton",
-        "regex": r"[^\n]*" + kw(
+        "whole_line": True, "regex": kw(
             "προσχεδιο δελτιου τυπου", "σχεδιο δελτιου τυπου", "draft press release", "embargo",
             "δεν εχει ανακοινωθει", "μη δημοσιευμεν", "πριν την ανακοινωση", "πριν απο την ανακοινωση",
             "not yet announced", "before the announcement", "εσωτερικο σημειωμα", "internal memo",
             "πρακτικα δσ", "πρακτικα του δσ", "πρακτικα διοικητικου συμβουλιου", "συνεδριαση δσ",
             "συνεδριαση του διοικητικου", "board meeting", "board minutes", "μονο για τη διοικηση",
             "management only", "executive committee",
-        ) + r"[^\n]*",
+        ),
     },
     {   # E-mail headers from/to top management: "From: CEO", "Από: Διευθύνων Σύμβουλος"
         "type": "INTERNAL_COMMS", "severity": "high", "priority": 52, "target": "skeleton",
-        "regex": r"(?m)^[^\S\n]*" + kw("from", "to", "cc", "subject", "απο", "προς", "κοινοποιηση", "θεμα")
+        "whole_line": True, "regex": r"(?m)^[^\S\n]*" + kw("from", "to", "cc", "subject", "απο", "προς", "κοινοποιηση", "θεμα")
                  + r"\s*:[^\n]*" + kw("ceo", "cfo", "coo", "cto", "board", "διευθυνων συμβουλος",
                                          "διευθυνουσα συμβουλος", "γενικος διευθυντης", "διοικητικο συμβουλιο",
-                                         "δσ", "διοικηση") + r"[^\n]*",
+                                         "δσ", "διοικηση"),
     },
     {   # Project "Hyperion", Project Hyperion, Έργο «Ήλιος»
         "type": "CONFIDENTIAL", "severity": "high", "priority": 49, "target": "cased",
@@ -478,7 +591,7 @@ DETECTORS: list[Detector] = [
 ]
 
 for _d in DETECTORS:
-    _d["compiled"] = re.compile(_d["regex"], 0 if _d["target"] == "cased" else re.IGNORECASE)
+    _d["compiled"] = re.compile(_d["regex"], 0 if _d["target"] in ("cased", "latin") else re.IGNORECASE)
     if "context" in _d:   # optional: keep a match only if this keyword is nearby (skeleton text)
         _d["context_re"] = re.compile(_d["context"], re.IGNORECASE)
 
@@ -531,7 +644,7 @@ INJECTION_PATTERNS = [
 COMPILED_INJECTION = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
 
 SOURCE_CODE_PATTERN = re.compile(
-    r"\b(def\s+\w+\s*\(|class\s+\w+\s*[:({]|SELECT\s+.+\s+FROM|import\s+\w+|function\s+\w+\s*\()",
+    r"\b(def\s+\w+\s*\(|class\s+\w+\s*[:({]|SELECT\s+[^\n]{1,500}?\s+FROM|import\s+\w+|function\s+\w+\s*\()",
     re.IGNORECASE,
 )
 
@@ -554,52 +667,166 @@ TOKEN_PREFIX = {
 # --------------------------------------------------------------------------
 # Scan
 # --------------------------------------------------------------------------
-def _collect_spans(cased: str, skeleton: str, index_map: list[int]) -> list[dict[str, Any]]:
+_TOKEN_CHARS = r"A-Za-z0-9_\-"
+# Pieces that split one secret over several lines / string literals:
+#   sk-proj-abc\n   def      "sk-proj-abc" + "def"      sk-proj-abc\<newline>def
+_JOIN_RE = re.compile(
+    r"(?<=[" + _TOKEN_CHARS + r"./+=])(?:[ ]*\\?\n[ \n]*|[\"'][ ]*\+?[ \n]*\+?[ ]*[\"'])(?=[" + _TOKEN_CHARS + r"./+=])")
+
+
+_PLACEHOLDER_RE = re.compile(r"\[(?:REMOVED_[A-Z_]{2,40}|[A-Z_]{2,40}_\d{3,4})\][.,;:!?)]*")
+
+
+def _build_views(cased: str, index_map: list[int]) -> dict[str, tuple[str, list[int]]]:
+    """Detection views. Each is (text, map) where map[i] is the ORIGINAL-text index of text[i]."""
+    latin = latin_view(cased)
+    drop = bytearray(len(latin))
+    for m in _JOIN_RE.finditer(latin):
+        for k in range(m.start(), m.end()):
+            drop[k] = 1
+    keep = [k for k in range(len(latin)) if not drop[k]]
+    joined = "".join(latin[k] for k in keep)
+    return {
+        "cased": (cased, index_map),
+        "latin": (latin, index_map),
+        "joined": (joined, [index_map[k] for k in keep]),
+        "reversed": (latin[::-1], index_map[::-1]),
+    }
+
+
+def _orig_span(view_map: list[int], start: int, end: int) -> tuple[int, int]:
+    a, b = view_map[start], view_map[end - 1]
+    return min(a, b), max(a, b) + 1
+
+
+# ---- Numbers written with separators / one digit at a time ("4111/1111/1111/1111",
+# "0 9 4 0 1 4 2 0 1", "4,1,1,1,..."). Validated with Luhn / ΑΦΜ checksum so that phone
+# numbers, dates and amounts are not flagged.
+_DIGIT_SEPS = set(" /\\.,-_|:;·•*+")
+_CARD_GROUP_SEPS = set("/\\._|:·•*+")      # space/dash card groups are covered by the main regex
+
+
+def _digit_runs(cased: str):
+    n, i = len(cased), 0
+    while i < n:
+        if not cased[i].isdigit() or (i > 0 and cased[i - 1].isalpha()):
+            i += 1
+            continue
+        pos, groups, cur, seps, j = [], [], 0, set(), i
+        while j < n and len(pos) <= 40:
+            c = cased[j]
+            if c.isdigit():
+                pos.append(j); cur += 1; j += 1
+                continue
+            k = j
+            while k < n and k - j < 2 and cased[k] in _DIGIT_SEPS:
+                k += 1
+            if k > j and k < n and cased[k].isdigit():
+                groups.append(cur); cur = 0; seps.update(cased[j:k]); j = k
+                continue
+            break
+        groups.append(cur)
+        if j < n and cased[j].isalpha():           # part of a word / code such as AB1234X
+            i = pos[-1] + 1
+            continue
+        yield "".join(cased[p] for p in pos), pos, groups, seps
+        i = pos[-1] + 1
+
+
+def _digit_run_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]:
+    out = []
+    for digits, pos, groups, seps in _digit_runs(cased):
+        if len(groups) < 2:          # contiguous numbers are handled by the regex detectors
+            continue
+        one_by_one = all(g == 1 for g in groups)
+        card_style = all(g == 4 for g in groups[:-1]) and 1 <= groups[-1] <= 4 and seps and seps <= _CARD_GROUP_SEPS
+        typ = None
+        if 13 <= len(digits) <= 19 and luhn_ok(digits) and (one_by_one or card_style):
+            typ, sev, pr = "CREDIT_CARD", "critical", 88
+        elif len(digits) == 9 and afm_ok(digits) and (one_by_one or groups == [3, 3, 3]):
+            typ, sev, pr = "AFM", "high", 83
+        elif len(digits) == 11 and amka_ok(digits) and one_by_one:
+            typ, sev, pr = "AMKA", "high", 82
+        if typ:
+            out.append({"type": typ, "severity": sev, "priority": pr,
+                        "start": index_map[pos[0]], "end": index_map[pos[-1]] + 1})
+    return out
+
+
+def _collect_spans(cased: str, skeleton: str, index_map: list[int],
+                   only_types: set[str] | None = None) -> list[dict[str, Any]]:
+    views = _build_views(cased, index_map)
     candidates = []
     for det in DETECTORS:
-        text = cased if det["target"] == "cased" else skeleton
+        if only_types is not None and det["type"] not in only_types:
+            continue
         validator: Callable[[str], bool] | None = det.get("validator")
+        trim = det.get("trim")
         group = det.get("group")
         context_re = det.get("context_re")
-        for m in det["compiled"].finditer(text):
-            start, end = (m.span(group) if group else m.span())
-            if context_re is not None:
-                window = skeleton[max(0, start - det.get("proximity", 300)): end + 80]
-                if not context_re.search(window):
+        if det["target"] == "skeleton":
+            view_list = [(skeleton, index_map, cased)]
+        else:
+            view_list = [(views[det["target"]][0], views[det["target"]][1], views[det["target"]][0])]
+            for extra in det.get("extra_views", ()):
+                view_list.append((views[extra][0], views[extra][1], views[extra][0]))
+        for text, vmap, value_text in view_list:
+            for m in det["compiled"].finditer(text):
+                start, end = (m.span(group) if group else m.span())
+                if start < 0 or end <= start:
                     continue
-            if start < 0 or end <= start:
-                continue
-            value = cased[start:end]
-            if not value.strip():
-                continue
-            if det["type"] in LINE_TYPES:
-                ls = skeleton.rfind("\n", 0, start) + 1
-                le = skeleton.find("\n", end - 1 if end > start else end)
-                if _generic_question(skeleton[ls: le if le != -1 else len(skeleton)]):
+                if context_re is not None:
+                    window = skeleton[max(0, start - det.get("proximity", 300)): end + 80]
+                    if not context_re.search(window):
+                        continue
+                if det.get("whole_line"):
+                    # Linear-time "whole line" match: find the keyword, then expand to the line.
+                    ls = text.rfind("\n", 0, start) + 1
+                    le = text.find("\n", end)
+                    start, end = ls, (len(text) if le == -1 else le)
+                    if _generic_question(skeleton[start:end]):
+                        continue
+                value = value_text[start:end]
+                if not value.strip() or _PLACEHOLDER_RE.fullmatch(value.strip()):
+                    # Our own placeholders ([REMOVED_PASSWORD], [AFM_001]) are not sensitive values.
                     continue
-            if validator and not validator(value):
-                continue
-            # trim whitespace so redaction is tidy
-            while start < end and cased[start].isspace():
-                start += 1
-            while end > start and cased[end - 1].isspace():
-                end -= 1
-            orig_start = index_map[start]
-            orig_end = index_map[end - 1] + 1
-            candidates.append({
-                "type": det["type"], "severity": det["severity"],
-                "priority": det["priority"], "start": orig_start, "end": orig_end,
-            })
+                if validator and not validator(value):
+                    continue
+                if trim:
+                    keep = trim(value)
+                    if not keep:
+                        continue
+                    end = start + keep
+                # trim whitespace so redaction is tidy
+                while start < end and value_text[start].isspace():
+                    start += 1
+                while end > start and value_text[end - 1].isspace():
+                    end -= 1
+                if end <= start:
+                    continue
+                orig_start, orig_end = _orig_span(vmap, start, end)
+                candidates.append({
+                    "type": det["type"], "severity": det["severity"],
+                    "priority": det["priority"], "start": orig_start, "end": orig_end,
+                })
+
+    if only_types is None or only_types & {"CREDIT_CARD", "AFM", "AMKA"}:
+        candidates += [c for c in _digit_run_candidates(cased, index_map)
+                       if only_types is None or c["type"] in only_types]
+
+    if only_types is None:
+        candidates += _base64_candidates(cased, index_map)
 
     # Names on the same line as (or the line just before) an identifier / contact detail.
-    anchor_lines = set()
-    line_of = lambda pos: cased.count("\n", 0, pos)
+    newlines = [i for i, ch in enumerate(cased) if ch == "\n"]
+    line_of = lambda pos: bisect.bisect_left(newlines, pos)
     orig_to_norm = {o: n for n, o in enumerate(index_map)}
+    anchor_lines = set()
     for c in candidates:
         if c["type"] in NAME_ANCHORS:
             ln = line_of(orig_to_norm.get(c["start"], 0))
             anchor_lines.update({ln, ln - 1})
-    if anchor_lines:
+    if anchor_lines and only_types is None:
         for m in NAME_RE.finditer(cased):
             if line_of(m.start()) not in anchor_lines:
                 continue
@@ -610,28 +837,81 @@ def _collect_spans(cased: str, skeleton: str, index_map: list[int]) -> list[dict
             candidates.append({"type": "PERSON_NAME", "severity": "medium", "priority": 52,
                                "start": index_map[m.start()], "end": index_map[m.end() - 1] + 1})
 
-    # Higher priority first, then longer spans; keep non-overlapping.
+    # Higher priority first, then longer spans; keep non-overlapping (O(n log n) interval check).
     candidates.sort(key=lambda c: (-c["priority"], -(c["end"] - c["start"])))
+    starts: list[int] = []
+    ends: list[int] = []
     chosen: list[dict[str, Any]] = []
+    shadow_seen: dict[str, list[tuple[int, int]]] = {}
+
+    def overlaps(s0: int, e0: int) -> bool:
+        k = bisect.bisect_left(starts, e0)        # intervals starting before e0
+        return k > 0 and ends[k - 1] > s0 if k else False
+
     for c in candidates:
-        if any(c["start"] < k["end"] and k["start"] < c["end"] for k in chosen):
+        s0, e0 = c["start"], c["end"]
+        if overlaps(s0, e0):
             # Overlap with a higher-priority span. Still count line-level
             # categories (health/confidential) so the finding is not lost.
             if c["type"] in LINE_TYPES and not any(
-                    k["type"] == c["type"] and c["start"] < k["end"] and k["start"] < c["end"]
-                    for k in chosen):
-                c = {**c, "shadow": True}
-                chosen.append(c)
+                    s0 < e and s < e0 for s, e in shadow_seen.get(c["type"], [])):
+                shadow_seen.setdefault(c["type"], []).append((s0, e0))
+                chosen.append({**c, "shadow": True})
             continue
+        k = bisect.bisect_left(starts, s0)
+        starts.insert(k, s0)
+        ends.insert(k, e0)
         chosen.append(c)
+        shadow_seen.setdefault(c["type"], []).append((s0, e0))
     return chosen
+
+
+# ---- Base64-wrapped secrets: decode bounded blobs and look for credentials / card data inside.
+_B64_RE = re.compile(r"(?<![A-Za-z0-9+/=_\-])[A-Za-z0-9+/_\-]{24,}+={0,2}+(?![A-Za-z0-9+/=_\-])")
+MAX_B64_LEN = 4096
+_B64_TYPES = {"PRIVATE_KEY", "API_SECRET", "CONNECTION_STRING", "PASSWORD", "CREDIT_CARD", "IBAN"}
+MAX_B64_BLOBS = 25
+
+
+def _base64_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]:
+    out = []
+    for m in list(_B64_RE.finditer(cased))[:MAX_B64_BLOBS]:
+        blob = m.group()
+        if len(blob) > MAX_B64_LEN:
+            continue
+        try:
+            raw = base64.b64decode(blob + "=" * (-len(blob) % 4), altchars=b"-_" if ("-" in blob or "_" in blob) else None,
+                                   validate=True)
+            decoded = raw.decode("utf-8")
+        except (binascii.Error, ValueError, UnicodeDecodeError):
+            continue
+        if not decoded or sum(ch.isprintable() or ch in "\n\r\t" for ch in decoded) / len(decoded) < 0.9:
+            continue
+        dc, ds, dmap = normalise(decoded)
+        inner = [c for c in _collect_spans(dc, ds, dmap, only_types=_B64_TYPES) if not c.get("shadow")]
+        inner = [c for c in inner if not (c["type"] == "PASSWORD" and c["priority"] < 90)]
+        if inner:
+            best = max(inner, key=lambda c: (SEVERITY_RANK[c["severity"]], c["priority"]))
+            out.append({"type": best["type"], "severity": best["severity"], "priority": 96,
+                        "start": index_map[m.start()], "end": index_map[m.end() - 1] + 1})
+    return out
 
 
 SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
+# Hard ceiling for one scan call (the API applies stricter per-endpoint limits).
+MAX_SCAN_CHARS = 200_000
+
+
+class ScanInputTooLarge(ValueError):
+    pass
+
+
 def scan_prompt(prompt: str) -> dict[str, Any]:
     """Scan locally; never return matched values or persist raw prompt text."""
+    if len(prompt) > MAX_SCAN_CHARS:
+        raise ScanInputTooLarge(f"input exceeds {MAX_SCAN_CHARS} characters")
     cased, skeleton, index_map = normalise(prompt)
     spans = _collect_spans(cased, skeleton, index_map)
 
@@ -663,6 +943,12 @@ def scan_prompt(prompt: str) -> dict[str, Any]:
     injection_spans |= {m.span() for p in COMPILED_INJECTION for m in p.finditer(cased)}
     if injection_spans:
         findings.append({"type": "PROMPT_INJECTION", "severity": "high", "count": len(injection_spans)})
+
+    hidden = count_obfuscation(prompt)
+    if hidden:
+        # Invisible characters inside words/numbers: removed before detection, and reported,
+        # because they are a typical way to sneak data past pattern-based DLP.
+        findings.append({"type": "OBFUSCATED_TEXT", "severity": "high", "count": hidden})
 
     source_matches = list(SOURCE_CODE_PATTERN.finditer(cased))
     if source_matches:

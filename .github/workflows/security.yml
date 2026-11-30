@@ -1,0 +1,34 @@
+name: security
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: NexGuard/AI-Shield-Firefox-Local-Security-Update-v1.2/AI-Shield
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Secret scanning (full history)
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ell
+          pip install -r backend/requirements-dev.txt
+      - name: Dependency audit (SCA)
+        run: pip-audit -r backend/requirements.txt --strict
+      - name: SAST
+        run: bandit -q -r backend -x backend/tests -ll
+      - name: Security test suite
+        run: cd backend && python -m pytest -q tests
+      - name: Extension tests
+        run: node --test browser-extension/tests/background.test.js
+      - name: Container scan
+        run: |
+          docker build -t nexguard:ci .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --exit-code 1 --severity HIGH,CRITICAL nexguard:ci

@@ -9,9 +9,9 @@ const url = path => `${base()}${path}`;
 // Signed in at /login as an admin: the session cookie authenticates every call and the
 // analyst is the signed-in person. The admin token (Settings) is only a fallback for API use.
 let SESSION = null;
-const adminHeaders = () => SESSION ? {} : ({ "X-Admin-Token": localStorage.getItem(TOKEN_KEY) || "" });
+const adminHeaders = () => SESSION ? {} : ({ "X-Admin-Token": sessionStorage.getItem(TOKEN_KEY) || "" });
 const analyst = () => SESSION ? SESSION.name : (localStorage.getItem(ANALYST_KEY) || "").trim();
-const hasAuth = () => !!SESSION || !!localStorage.getItem(TOKEN_KEY);
+const hasAuth = () => !!SESSION || !!sessionStorage.getItem(TOKEN_KEY);
 
 // Five data categories. Colours: validated categorical palette for this dark surface
 // (#111c2d): lightness band, chroma, CVD and normal-vision separation, 3:1 contrast.
@@ -121,7 +121,7 @@ const catChip = key => key && CATS[key]
 $("settingsBtn").onclick = () => openSettings();
 function openSettings() {
   $("apiBase").value = SERVED_BY_BACKEND ? "" : (localStorage.getItem(BASE_KEY) ?? DEFAULT_API);
-  $("adminToken").value = localStorage.getItem(TOKEN_KEY) || "";
+  $("adminToken").value = sessionStorage.getItem(TOKEN_KEY) || "";
   $("analystName").value = analyst();
   $("settingsDialog").showModal();
 }
@@ -130,7 +130,7 @@ $("saveSettings").onclick = async e => {
   const b = $("apiBase").value.trim(), t = $("adminToken").value.trim(), a = $("analystName").value.trim();
   if (SERVED_BY_BACKEND) localStorage.removeItem(BASE_KEY);
   else if (b) localStorage.setItem(BASE_KEY, b); else localStorage.removeItem(BASE_KEY);
-  if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY);
+  if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY);
   if (a) localStorage.setItem(ANALYST_KEY, a); else localStorage.removeItem(ANALYST_KEY);
   showAnalyst();
   $("settingsDialog").close();
@@ -737,3 +737,48 @@ async function userAction(act, id, btn) {
   } catch (err) { alert(err.message); }
   await loadUsers();
 }
+
+
+// =================== Browser extension identities (per-install credentials) ===================
+async function loadInstalls() {
+  if (!SESSION && !hasAuth()) return;
+  try {
+    const [data, audit] = await Promise.all([api("/api/admin/installs"), api("/api/admin/security-audit?limit=40")]);
+    const rows = data.installs || [];
+    $("installRows").innerHTML = rows.length ? rows.map(i => {
+      const revoked = !!i.revoked_at;
+      const expired = !revoked && new Date(i.expires_at) < new Date();
+      const state = revoked ? `Ανακλήθηκε${i.revoked_reason ? " · " + esc(i.revoked_reason) : ""}` : expired ? "Έληξε" : "Ενεργό";
+      return `<tr class="static"><td><code>${esc(i.install_uid)}</code><small class="sub">v${esc(i.extension_version || "—")}</small></td>
+        <td>${esc(i.team_label)}</td><td>${esc(i.last_seen_at ? formatDate(i.last_seen_at) : "ποτέ")}</td>
+        <td>${esc(formatDate(i.expires_at))}</td><td>${state}</td>
+        <td class="right">${revoked ? "" : `<button class="btn btn-sm btn-danger" data-revoke="${esc(i.id)}">Ανάκληση</button>`}</td></tr>`;
+    }).join("") : '<tr class="static"><td colspan="6" class="empty">Κανένα εγγεγραμμένο extension.</td></tr>';
+    document.querySelectorAll("#installRows button[data-revoke]").forEach(b => b.onclick = async () => {
+      if (!confirm("Ανάκληση των credentials αυτού του extension; Θα χρειαστεί νέα εγγραφή.")) return;
+      b.disabled = true;
+      try { await api(`/api/admin/installs/${encodeURIComponent(b.dataset.revoke)}/revoke`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "revoked by admin" }) }); }
+      catch (err) { alert(`Ανάκληση: ${err.message}`); }
+      loadInstalls();
+    });
+    $("policyAudit").innerHTML = (audit.events || []).length ? audit.events.map(a => `<li><span class="act">${esc(a.action)}</span>
+      <span><b>${esc(a.target)}</b>${a.detail ? ` · ${esc(a.detail)}` : ""} <span class="muted">από ${esc(a.actor)}</span></span>
+      <time>${esc(formatDate(a.created_at))}</time></li>`).join("") : '<li class="muted">Καμία αλλαγή ακόμα.</li>';
+  } catch (err) {
+    $("installRows").innerHTML = `<tr class="static"><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
+  }
+}
+$("refreshInstallsBtn").onclick = loadInstalls;
+$("enrollForm").onsubmit = async e => {
+  e.preventDefault();
+  const team = $("enrollTeam").value.trim();
+  const out = $("enrollResult");
+  try {
+    const d = await api("/api/admin/installs/enroll-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ team_label: team }) });
+    out.className = "invite-result warn"; out.hidden = false;
+    // textContent only: the code is shown once and never stored in the page's storage.
+    out.textContent = `Κωδικός εγγραφής για «${d.team_label}» (μίας χρήσης, λήγει ${formatDate(d.expires_at)}): ${d.code}`;
+    loadInstalls();
+  } catch (err) { out.className = "invite-result bad"; out.hidden = false; out.textContent = err.message; }
+};
+loadInstalls();

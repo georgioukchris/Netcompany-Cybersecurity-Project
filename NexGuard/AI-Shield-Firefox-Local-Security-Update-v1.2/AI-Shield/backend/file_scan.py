@@ -1,0 +1,493 @@
+"""File inspection for the DLP pipeline: detect the REAL file type, extract its text
+locally, and hand the text to the same scanner/policy used for prompts.
+
+NO SCAN - NO SEND: anything that cannot be inspected completely (unknown or binary
+format, encrypted, corrupt, too large, decompression bomb, OCR unavailable, timeout)
+is reported with an `error` code and the caller blocks it.
+
+Supported: PDF, DOCX, XLSX, PPTX, XLS (BIFF), CSV, TXT, JSON, XML, PNG, JPEG, WEBP.
+Legacy .DOC (binary Word) has no safe pure-Python parser here, so it is always blocked.
+
+Extraction runs in a separate process with CPU-time, memory and wall-clock limits,
+so a malicious document cannot exhaust the API process. Nothing is written to disk
+or logged: not the bytes, not the text, not the file name.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import zipfile
+
+MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_TEXT_CHARS = 100_000                 # scanner is linear: 100k chars ~ 0.5 s
+MAX_ZIP_ENTRIES = 2_000
+MAX_ZIP_TOTAL_UNCOMPRESSED = 60 * 1024 * 1024
+MAX_ZIP_ENTRY_UNCOMPRESSED = 25 * 1024 * 1024
+MAX_ZIP_RATIO = 120                      # uncompressed / compressed per entry
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_JSON_DEPTH = 64
+EXTRACT_TIMEOUT_S = 25
+EXTRACT_MEMORY_BYTES = 1024 * 1024 * 1024
+
+TEXT_KINDS = {"csv", "txt", "json", "xml"}
+OOXML_KINDS = {"docx", "xlsx", "pptx"}
+IMAGE_KINDS = {"png", "jpeg", "webp"}
+SUPPORTED_KINDS = {"pdf", "xls", "doc"} | TEXT_KINDS | OOXML_KINDS | IMAGE_KINDS
+
+# Extension -> kinds it may legitimately contain (used to detect disguised files).
+EXTENSION_KINDS = {
+    "pdf": {"pdf"}, "docx": {"docx"}, "xlsx": {"xlsx"}, "pptx": {"pptx"}, "xls": {"xls"}, "doc": {"doc"},
+    "csv": {"csv", "txt"}, "txt": {"txt", "csv", "json", "xml"}, "json": {"json"}, "xml": {"xml"},
+    "png": {"png"}, "jpg": {"jpeg"}, "jpeg": {"jpeg"}, "webp": {"webp"}, "md": {"txt", "csv"},
+    "log": {"txt", "csv", "json", "xml"},
+}
+
+
+class FileInspectionError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+# ------------------------------------------------------------------ type detection
+def _extension(filename: str | None) -> str:
+    name = (filename or "").strip().lower()
+    return name.rsplit(".", 1)[-1] if "." in name else ""
+
+
+def _decode_text(data: bytes) -> str | None:
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
+    if b"\x00" in data[:8192]:
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = data.decode("cp1253")           # Greek Windows text files
+        except UnicodeDecodeError:
+            return None
+    sample = text[:4096]
+    if sample and sum(c.isprintable() or c in "\r\n\t" for c in sample) / len(sample) < 0.95:
+        return None
+    return text
+
+
+def sniff(data: bytes, filename: str | None = None) -> str:
+    """Return the real kind from the content (magic bytes / structure), never from the name."""
+    head = data[:16]
+    if b"%PDF-" in data[:1024]:
+        return "pdf"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if head[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        # OLE2 compound file: Excel 97-2003 has a "Workbook"/"Book" stream, Word has "WordDocument".
+        window = data[:min(len(data), 1 << 20)]
+        if "Workbook".encode("utf-16-le") in window or "Book".encode("utf-16-le") in window:
+            return "xls"
+        if "WordDocument".encode("utf-16-le") in window:
+            return "doc"
+        return "ole"
+    if head.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                names = set(zf.namelist()[:MAX_ZIP_ENTRIES + 1])
+        except (zipfile.BadZipFile, ValueError, OSError):
+            return "zip"
+        if "word/document.xml" in names:
+            return "docx"
+        if "xl/workbook.xml" in names:
+            return "xlsx"
+        if "ppt/presentation.xml" in names:
+            return "pptx"
+        return "zip"
+    text = _decode_text(data)
+    if text is None:
+        return "binary"
+    stripped = text.lstrip()
+    if stripped.startswith(("{", "[")):
+        try:
+            json.loads(text)
+            return "json"
+        except (ValueError, RecursionError):
+            pass
+    if stripped.startswith("<"):
+        return "xml"
+    first_lines = text.splitlines()[:5]
+    if _extension(filename) == "csv" or (len(first_lines) >= 2 and all(l.count(",") >= 1 or l.count(";") >= 1 for l in first_lines)):
+        return "csv"
+    return "txt"
+
+
+def check_extension(kind: str, filename: str | None) -> bool:
+    """False when the name claims a different type than the content (disguised file)."""
+    ext = _extension(filename)
+    if not ext or ext not in EXTENSION_KINDS:
+        return True                       # unknown/no extension: the real kind decides
+    return kind in EXTENSION_KINDS[ext]
+
+
+# ------------------------------------------------------------------ zip / OOXML safety
+def _safe_zip(data: bytes) -> zipfile.ZipFile:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, ValueError, OSError) as exc:
+        raise FileInspectionError("corrupt", "Το αρχείο είναι κατεστραμμένο.") from exc
+    infos = zf.infolist()
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise FileInspectionError("zip_bomb", "Το αρχείο έχει υπερβολικά πολλά εσωτερικά τμήματα.")
+    total = 0
+    for info in infos:
+        if info.flag_bits & 0x1:
+            raise FileInspectionError("encrypted", "Το αρχείο είναι κρυπτογραφημένο και δεν μπορεί να ελεγχθεί.")
+        if info.file_size > MAX_ZIP_ENTRY_UNCOMPRESSED:
+            raise FileInspectionError("zip_bomb", "Εσωτερικό τμήμα του αρχείου είναι υπερβολικά μεγάλο.")
+        if info.compress_size and info.file_size / info.compress_size > MAX_ZIP_RATIO and info.file_size > 1_000_000:
+            raise FileInspectionError("zip_bomb", "Ύποπτος λόγος συμπίεσης (πιθανό zip bomb).")
+        total += info.file_size
+        if total > MAX_ZIP_TOTAL_UNCOMPRESSED:
+            raise FileInspectionError("zip_bomb", "Το αποσυμπιεσμένο μέγεθος ξεπερνά το όριο (πιθανό zip bomb).")
+    return zf
+
+
+def _read_member(zf: zipfile.ZipFile, name: str) -> bytes:
+    """Read with a hard cap: the declared size in the header can lie."""
+    with zf.open(name) as fh:
+        data = fh.read(MAX_ZIP_ENTRY_UNCOMPRESSED + 1)
+    if len(data) > MAX_ZIP_ENTRY_UNCOMPRESSED:
+        raise FileInspectionError("zip_bomb", "Εσωτερικό τμήμα ξεπερνά το όριο αποσυμπίεσης.")
+    return data
+
+
+def _xml_root(data: bytes):
+    from defusedxml import ElementTree as DET        # blocks DTDs, entity expansion, external entities
+    try:
+        return DET.fromstring(data, forbid_dtd=True)
+    except Exception as exc:  # defusedxml.DTDForbidden, EntitiesForbidden, ParseError ...
+        raise FileInspectionError("unsafe_xml", "Το έγγραφο περιέχει μη ασφαλές ή κατεστραμμένο XML.") from exc
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _ooxml_text(zf: zipfile.ZipFile, members: list[str], text_tags: set[str], para_tags: set[str]) -> str:
+    out: list[str] = []
+    for name in members:
+        root = _xml_root(_read_member(zf, name))
+        for el in root.iter():
+            tag = _local(el.tag)
+            if tag in text_tags and el.text:
+                out.append(el.text)
+            elif tag in para_tags:
+                out.append("\n")
+            elif tag == "tab":
+                out.append(" ")
+        out.append("\n")
+    return "".join(out)
+
+
+def _docx_text(data: bytes) -> str:
+    zf = _safe_zip(data)
+    names = zf.namelist()
+    members = [n for n in names if re.fullmatch(
+        r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", n)]
+    members += [n for n in names if n == "docProps/core.xml"]
+    return _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title", "subject", "description",
+                                     "keywords"}, {"p", "br", "cr"})
+
+
+def _pptx_text(data: bytes) -> str:
+    zf = _safe_zip(data)
+    names = zf.namelist()
+    members = sorted(n for n in names if re.fullmatch(r"ppt/(slides/slide|notesSlides/notesSlide)\d+\.xml", n))
+    members += [n for n in names if n == "docProps/core.xml"]
+    return _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title"}, {"p", "br"})
+
+
+def _xlsx_text(data: bytes) -> str:
+    zf = _safe_zip(data)
+    names = set(zf.namelist())
+    shared: list[str] = []
+    if "xl/sharedStrings.xml" in names:
+        root = _xml_root(_read_member(zf, "xl/sharedStrings.xml"))
+        for si in root.iter():
+            if _local(si.tag) == "si":
+                shared.append("".join(t.text or "" for t in si.iter() if _local(t.tag) == "t"))
+    out: list[str] = []
+    sheets = sorted(n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+    for name in sheets:
+        root = _xml_root(_read_member(zf, name))
+        for row in root.iter():
+            if _local(row.tag) != "row":
+                continue
+            cells = []
+            for c in row:
+                if _local(c.tag) != "c":
+                    continue
+                ctype = c.get("t")
+                value = ""
+                for child in c.iter():
+                    lt = _local(child.tag)
+                    if lt == "v" and child.text is not None:
+                        value = child.text
+                    elif lt == "t" and ctype == "inlineStr" and child.text:
+                        value += child.text
+                if ctype == "s" and value.isdigit() and int(value) < len(shared):
+                    value = shared[int(value)]
+                cells.append(value)
+            out.append("\t".join(cells))
+        out.append("\n")
+    if "docProps/core.xml" in names:
+        out.append(_ooxml_text(zf, ["docProps/core.xml"], {"creator", "lastModifiedBy", "title"}, set()))
+    return "\n".join(out)
+
+
+def _xls_text(data: bytes) -> str:
+    import xlrd
+    try:
+        book = xlrd.open_workbook(file_contents=data, on_demand=True, formatting_info=False)
+    except Exception as exc:
+        raise FileInspectionError("unreadable", "Το αρχείο Excel (.xls) δεν μπορεί να διαβαστεί.") from exc
+    out: list[str] = []
+    try:
+        for idx in range(book.nsheets):
+            sheet = book.sheet_by_index(idx)
+            for r in range(sheet.nrows):
+                row = []
+                for value in sheet.row_values(r):
+                    if isinstance(value, float) and value.is_integer():
+                        value = int(value)          # 4111111111111111.0 -> 4111111111111111
+                    row.append(str(value))
+                out.append("\t".join(row))
+            book.unload_sheet(idx)
+    finally:
+        book.release_resources()
+    return "\n".join(out)
+
+
+def _json_depth_ok(text: str) -> None:
+    depth = max_depth = 0
+    in_str = esc = False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "[{":
+            depth += 1
+            max_depth = max(max_depth, depth)
+            if max_depth > MAX_JSON_DEPTH:
+                raise FileInspectionError("too_deep", "Το JSON έχει υπερβολικό βάθος.")
+        elif ch in "]}":
+            depth -= 1
+
+
+def _text_file(kind: str, data: bytes) -> str:
+    text = _decode_text(data)
+    if text is None:
+        raise FileInspectionError("unreadable", "Το αρχείο κειμένου δεν έχει αναγνώσιμη κωδικοποίηση.")
+    if kind == "json":
+        _json_depth_ok(text)
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError) as exc:
+            raise FileInspectionError("corrupt", "Το JSON δεν είναι έγκυρο.") from exc
+    if kind == "xml":
+        root = _xml_root(text.encode("utf-8"))
+        # Scan both the raw markup (attribute values) and the text content.
+        text = text + "\n" + "\n".join(t for t in root.itertext() if t.strip())
+    return text
+
+
+def ocr_available() -> bool:
+    if shutil.which("tesseract") is None:
+        return False
+    try:
+        import pytesseract  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _ocr_langs() -> str:
+    try:
+        import pytesseract
+        langs = set(pytesseract.get_languages(config=""))
+    except Exception:
+        langs = {"eng"}
+    chosen = [lang for lang in ("ell", "eng") if lang in langs]
+    return "+".join(chosen) or "eng"
+
+
+def _image_text(data: bytes) -> str:
+    if not ocr_available():
+        raise FileInspectionError("ocr_unavailable",
+                                  "Δεν υπάρχει τοπικό OCR για έλεγχο της εικόνας, οπότε δεν επιτρέπεται η αποστολή της.")
+    import pytesseract
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            probe.verify()
+        img = Image.open(io.BytesIO(data))
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise FileInspectionError("too_large", "Η εικόνα έχει υπερβολικά μεγάλη ανάλυση.")
+        img = img.convert("L")
+        if max(img.size) < 1000:          # small screenshots: upscale for better OCR
+            scale = 1000 / max(img.size)
+            img = img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))))
+        return pytesseract.image_to_string(img, lang=_ocr_langs(), timeout=EXTRACT_TIMEOUT_S - 5)
+    except FileInspectionError:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise FileInspectionError("too_large", "Η εικόνα είναι πιθανό decompression bomb.") from exc
+    except RuntimeError as exc:   # pytesseract timeout
+        raise FileInspectionError("timeout", "Ο έλεγχος της εικόνας δεν ολοκληρώθηκε εγκαίρως.") from exc
+    except Exception as exc:
+        raise FileInspectionError("unreadable", "Η εικόνα είναι κατεστραμμένη ή δεν μπορεί να διαβαστεί.") from exc
+
+
+MAX_PDF_OCR_IMAGES = 20
+
+
+def _pdf_images_text(data: bytes) -> str:
+    if not ocr_available():
+        raise FileInspectionError("ocr_unavailable", "Το PDF δεν έχει κείμενο (σκαναρισμένο) και δεν υπάρχει τοπικό OCR "
+                                                     "για έλεγχο, οπότε δεν επιτρέπεται η αποστολή του.")
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data), strict=False)
+    parts, seen = [], 0
+    for page in reader.pages:
+        for image in page.images:
+            seen += 1
+            if seen > MAX_PDF_OCR_IMAGES:
+                raise FileInspectionError("too_many_images", "Το σκαναρισμένο PDF έχει υπερβολικά πολλές εικόνες για έλεγχο.")
+            parts.append(_image_text(image.data))
+    return "\n".join(parts)
+
+
+def _extract(kind: str, data: bytes) -> dict:
+    if kind == "pdf":
+        from pdf_extract import PdfInspectionError, extract_pdf_text
+        try:
+            r = extract_pdf_text(data)
+        except PdfInspectionError as exc:
+            raise FileInspectionError(exc.code, exc.message) from exc
+        if r["text"].strip():
+            return {"text": r["text"], "pages": r["pages"]}
+        # Scanned / image-only PDF: OCR the embedded page images (never let it through unchecked).
+        return {"text": _pdf_images_text(data), "pages": r["pages"], "ocr": True}
+    if kind == "docx":
+        return {"text": _docx_text(data)}
+    if kind == "xlsx":
+        return {"text": _xlsx_text(data)}
+    if kind == "pptx":
+        return {"text": _pptx_text(data)}
+    if kind == "xls":
+        return {"text": _xls_text(data)}
+    if kind in TEXT_KINDS:
+        return {"text": _text_file(kind, data)}
+    if kind in IMAGE_KINDS:
+        return {"text": _image_text(data), "ocr": True}
+    if kind == "doc":
+        raise FileInspectionError("unsupported", "Τα παλιά αρχεία Word (.doc) δεν μπορούν να ελεγχθούν με ασφάλεια. "
+                                                 "Αποθήκευσέ το ως .docx ή PDF.")
+    raise FileInspectionError("unsupported", "Μη υποστηριζόμενος τύπος αρχείου: δεν μπορεί να ελεγχθεί, οπότε δεν αποστέλλεται.")
+
+
+def extract_in_process(kind: str, data: bytes) -> dict:
+    """Same as the isolated version, in-process (tests / small text files)."""
+    result = _extract(kind, data)
+    text = result.get("text") or ""
+    if len(text) > MAX_TEXT_CHARS:
+        raise FileInspectionError("too_much_text",
+                                  f"Το αρχείο έχει πάνω από {MAX_TEXT_CHARS} χαρακτήρες κειμένου και δεν μπορεί να ελεγχθεί ολόκληρο.")
+    return result
+
+
+# ------------------------------------------------------------------ isolation
+def _child_main() -> None:
+    """Entry point of the isolated worker: kind on the first line of stdin, then the bytes.
+    Answers one JSON object on stdout."""
+    import sys
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (EXTRACT_MEMORY_BYTES, EXTRACT_MEMORY_BYTES))
+        resource.setrlimit(resource.RLIMIT_CPU, (EXTRACT_TIMEOUT_S, EXTRACT_TIMEOUT_S + 1))
+    except Exception:
+        pass
+    raw = sys.stdin.buffer.read()
+    kind, _, data = raw.partition(b"\n")
+    try:
+        out = {"ok": True, **extract_in_process(kind.decode("ascii"), data)}
+    except FileInspectionError as exc:
+        out = {"ok": False, "code": exc.code, "message": exc.message}
+    except MemoryError:
+        out = {"ok": False, "code": "too_large", "message": "Το αρχείο χρειάζεται υπερβολική μνήμη για έλεγχο."}
+    except Exception:
+        out = {"ok": False, "code": "unreadable", "message": "Το αρχείο δεν μπορεί να διαβαστεί."}
+    sys.stdout.write(json.dumps(out, ensure_ascii=True))
+
+
+def extract_isolated(kind: str, data: bytes, timeout: float = EXTRACT_TIMEOUT_S) -> dict:
+    """Run extraction in a fresh Python process (-I: no cwd/user-site imports) with
+    CPU/memory limits and a wall-clock timeout. The process is killed on timeout."""
+    import subprocess
+    import sys
+    worker = os.path.abspath(__file__)
+    try:
+        proc = subprocess.run([sys.executable, "-I", worker, "--worker"], input=kind.encode("ascii") + b"\n" + data,
+                              capture_output=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise FileInspectionError("timeout", "Ο έλεγχος του αρχείου δεν ολοκληρώθηκε εγκαίρως.") from exc
+    try:
+        result = json.loads(proc.stdout.decode("utf-8") or "{}")
+    except ValueError:
+        result = {}
+    if "ok" not in result:
+        raise FileInspectionError("unreadable", "Ο έλεγχος του αρχείου διακόπηκε (όριο μνήμης/CPU).")
+    if not result.pop("ok"):
+        raise FileInspectionError(result.get("code", "unreadable"), result.get("message", "Το αρχείο δεν μπορεί να διαβαστεί."))
+    return result
+
+
+def inspect_file(data: bytes, filename: str | None = None, isolated: bool = True) -> dict:
+    """Returns {"kind", "text", "pages"?, "ocr"?}. Raises FileInspectionError (=> BLOCK)."""
+    if len(data) > MAX_FILE_BYTES:
+        raise FileInspectionError("too_large", f"Το αρχείο ξεπερνά τα {MAX_FILE_BYTES // (1024 * 1024)} MB.")
+    if not data:
+        raise FileInspectionError("empty", "Το αρχείο είναι κενό.")
+    kind = sniff(data, filename)
+    if kind not in SUPPORTED_KINDS:
+        raise FileInspectionError("unsupported", "Μη υποστηριζόμενος ή άγνωστος τύπος αρχείου: δεν αποστέλλεται χωρίς έλεγχο.")
+    if not check_extension(kind, filename):
+        raise FileInspectionError("type_mismatch", "Η επέκταση του αρχείου δεν ταιριάζει με το πραγματικό περιεχόμενό του.")
+    use_process = isolated and os.getenv("AI_SHIELD_INPROCESS_EXTRACT", "").lower() != "true"
+    result = extract_isolated(kind, data) if use_process else extract_in_process(kind, data)
+    return {"kind": kind, **result}
+
+
+if __name__ == "__main__" and "--worker" in __import__("sys").argv:
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # our own modules (pdf_extract)
+    _child_main()

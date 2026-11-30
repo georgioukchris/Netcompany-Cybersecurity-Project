@@ -1,0 +1,25 @@
+"""Synthetic test data only (test card numbers, checksum-valid but fictitious identifiers)."""
+from policy import evaluate_policy
+from scanner import scan_prompt
+
+CARD = "4111111111111111"                 # Visa test PAN
+CARD2 = "5555555555554444"                # Mastercard test PAN
+AFM = "094014201"                         # checksum-valid, fictitious
+IBAN = "GR1601101250000000012300695"      # standard example IBAN
+OPENAI = "sk-proj-abcdefghijklmnop1234567890"
+GEMINI_AQ = "AQ.Ab0SYNTHETICxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+
+def action(text):
+    r = scan_prompt(text)
+    return evaluate_policy(r["findings"])["action"]
+
+
+def types_of(text):
+    return {f["type"] for f in scan_prompt(text)["findings"]}
+
+
+def hidden_values_leak(text, values):
+    """True if any of `values` would still be visible after redaction."""
+    redacted = scan_prompt(text)["redacted_prompt"]
+    return any(v in redacted for v in values)

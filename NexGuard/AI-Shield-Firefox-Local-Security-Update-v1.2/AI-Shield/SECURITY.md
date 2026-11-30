@@ -1,0 +1,58 @@
+# Security Policy — NexGuard / AI Shield
+
+## Principle: NO SCAN — NO SEND
+
+No prompt, file or other content may be sent to an external AI provider unless the required security check has completed successfully. Every failure blocks the send:
+
+- the scanner is unreachable or busy (503);
+- the extension is not enrolled or its credential was revoked;
+- a file cannot be fully inspected;
+- the audit event cannot be written;
+- pseudonymisation does not hide every value.
+
+Priorities, in order: privacy, security, reliability, performance, user experience.
+
+## Reporting a vulnerability
+
+Do not open a public issue. Email the maintainers privately (repository owners `georgioukchris`, `mike123404`) with steps to reproduce, using synthetic data only. We aim to acknowledge reports within 3 working days.
+
+## Architecture and controls
+
+| Layer | Control | Where |
+|---|---|---|
+| Detection | Normalisation: invisible/format characters removed, look-alike letters mapped to Latin, every character mapped back to the original text. Multi-view linear-time detectors: cased, Latin, joined lines, reversed, digit runs with Luhn / ΑΦΜ / ΑΜΚΑ checks, IBAN mod-97, base64 decoding. Obfuscation signal. | `backend/scanner.py` |
+| Smart BLOCK | Safe rewrite: blocked values replaced with irreversible placeholders, the result re-scanned and offered only if not BLOCK; never auto-sent, never logged. | `backend/safe_rewrite.py` |
+| Policy | One central matrix (BLOCK > WARN > REDACT > ALLOW). Unknown types map to WARN; uninspectable files map to BLOCK. | `backend/policy.py` |
+| Files | Real-type detection; text extraction in an isolated `python -I` worker with CPU, memory and time limits; OCR (Tesseract); zip-bomb, XXE / DTD and JSON-depth limits; 10 MB / 100k-character ceilings. | `backend/file_scan.py` |
+| Pseudonymisation | Reversible tokens (`[AFM_001]`). For the gateway chat, the vault lives in request memory. For the extension, it lives in the background worker's memory / `storage.session` (trusted contexts). Real values are never written into the AI site's page. | `backend/pseudonymizer.py`, `browser-extension/*/background.js` |
+| Identity | Users: scrypt hashes, hashed session tokens, HttpOnly + SameSite cookies, CSRF Origin check. Extensions: per-install credential from a one-time enrolment code; SHA-256 storage; 30-day expiry; automatic rotation; reuse detection that revokes the install; admin revocation. | `backend/auth.py`, `backend/credentials.py`, `backend/access.py`, `backend/installs.py` |
+| Authorisation | All scan endpoints require a session or an enrolled install. Admin endpoints require an admin session. The static `ADMIN_API_TOKEN` is read-only (GET). | `backend/main.py` |
+| Abuse resistance | 413 body limits (2 MB, 15 MB for files); per-client token buckets (429); concurrency gates (503); hard scan ceiling; Host allow-list (DNS rebinding). | `backend/limits.py`, `backend/main.py` |
+| Secure defaults | Start-up refuses empty, short, placeholder or legacy secrets and DEBUG on HTTPS. No demo or weak accounts. OpenAPI docs off. | `backend/config_check.py` |
+| Logging | Structured JSON security events with metadata only. Prompt, text, value, secret, token, mapping and file-name fields are dropped. Incidents store types and counts only. Policy changes go to `security_policy_audit`. | `backend/security_log.py` |
+| Browser | Strict CSP for dashboards and extension pages; escaped rendering; extension messages accepted only from this extension; value-revealing messages only from extension pages. | `frontend/`, `browser-extension/` |
+| Container | Non-root user, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, API bound to 127.0.0.1. | `Dockerfile`, `docker-compose.yml` |
+| Supply chain | Secure minimum versions; CI with `pip-audit`, `bandit`, `gitleaks`, `trivy` and the security test suite. | `backend/requirements.txt`, `.github/workflows/security.yml` |
+
+## Dependency notes
+
+- `pypdf>=6.21.2`: a series of 2026 denial-of-service CVEs in PDF parsing were fixed up to 6.21.2. Parsing also runs in the isolated worker.
+- `starlette>=0.49.1`: CVE-2025-62727 (Range header DoS in `StaticFiles`).
+- `defusedxml` is used for every XML part (OOXML, XML files).
+- A hashed lock file must be generated on a networked machine (see `REMEDIATION_PLAN.md`).
+
+## Secrets
+
+- Never commit `.env`. `.env.example` holds empty placeholders only.
+- Generate secrets with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+- **Leaked key:** commit `deffa41` published a Google/Gemini API key in `.env.example`. It has been removed from the file, but **it remains in git history until purged and must be revoked by the key owner.**
+
+## Known limitations (read before production use)
+
+1. **The browser extension is not a network enforcement boundary.** Prompt Guard cannot be switched off from the extension, but a user can uninstall the extension, use another browser, profile or device, or a native AI app. Real enforcement needs a force-installed extension through enterprise policy plus egress controls (SWG/CASB) that allow AI domains only from managed browsers.
+2. **Pattern-based detection is not exhaustive.** Paraphrased, translated or creatively encoded data (hex, ROT13, custom ciphers, data spread over many prompts) can still pass. Image OCR depends on image quality and on the installed Tesseract languages.
+3. **Detection follows DOM heuristics on third-party sites.** Sites change their markup. Edit-and-resend, regenerate, voice and connectors must be checked after every site update.
+4. **No in-page de-anonymisation.** AI answers show pseudonyms on the AI site. Real values are visible only in the extension's Restore view. This is a deliberate privacy-over-convenience choice.
+5. **Single-process limits.** Rate limits and login throttling live in memory per worker. Use a shared store when running several workers or replicas.
+6. **WARN relies on the user.** Confirmation is not proof that disclosure is acceptable.
+7. Not certified (ISO 27001, SOC 2, Common Criteria). No formal penetration test has been performed on a production deployment.

@@ -7,7 +7,7 @@
 <title>NexGuard — Secure AI Chat</title>
 <link rel="icon" type="image/png" href="img/favicon.png?v=1.9.0">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=1.9.0">
-<link rel="stylesheet" href="style.css?v=1.9.0">
+<link rel="stylesheet" href="style.css?v=2.0.1">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
@@ -121,19 +121,19 @@
         <li><b>Κατέβασε το αρχείο</b><span>Πάτα «Firefox» αριστερά. Κράτα το zip όπως είναι, χωρίς αποσυμπίεση.</span></li>
         <li><b>Άνοιξε το about:debugging</b><span>Γράψε στη γραμμή διευθύνσεων <code>about:debugging#/runtime/this-firefox</code></span></li>
         <li><b>Load Temporary Add-on…</b><span>Διάλεξε το <code>ai-shield-firefox-….zip</code> που κατέβασες.</span></li>
-        <li><b>Ρύθμισε τη σύνδεση</b><span><code>about:addons</code> → AI Shield → ⋯ → <b>Options</b>. Βάλε το API URL, το token επέκτασης και την ομάδα σου, ενεργοποίησε το Prompt Guard και πάτα Αποθήκευση.</span></li>
+        <li><b>Ρύθμισε τη σύνδεση</b><span><code>about:addons</code> → AI Shield → ⋯ → <b>Options</b>. Βάλε το API URL και τον <b>κωδικό εγγραφής</b> που σου έδωσε ο διαχειριστής και πάτα «Εγγραφή». Το Prompt Guard είναι υποχρεωτικό.</span></li>
         <li><b>Ανανέωσε τις σελίδες AI</b><span>F5 στα ChatGPT / Gemini / Claude. Δοκίμασε από τις ρυθμίσεις → «Δοκιμή πολιτικής».</span></li>
       </ol>
       <ol class="steps" data-steps="chrome" hidden>
         <li><b>Κατέβασε και αποσυμπίεσε</b><span>Πάτα «Chrome / Edge / Brave» αριστερά και κάνε <b>αποσυμπίεση</b> (Extract All) σε έναν φάκελο.</span></li>
         <li><b>Άνοιξε τα extensions</b><span><code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) και ενεργοποίησε το <b>Developer mode</b>.</span></li>
         <li><b>Load unpacked</b><span>Διάλεξε τον φάκελο που περιέχει το <code>manifest.json</code>.</span></li>
-        <li><b>Ρύθμισε τη σύνδεση</b><span>Details → <b>Extension options</b>. Βάλε το API URL, το token επέκτασης και την ομάδα σου, ενεργοποίησε το Prompt Guard και πάτα Αποθήκευση.</span></li>
+        <li><b>Ρύθμισε τη σύνδεση</b><span>Details → <b>Extension options</b>. Βάλε το API URL και τον <b>κωδικό εγγραφής</b> που σου έδωσε ο διαχειριστής και πάτα «Εγγραφή». Το Prompt Guard είναι υποχρεωτικό.</span></li>
         <li><b>Ανανέωσε τις σελίδες AI</b><span>F5 στα ChatGPT / Gemini / Claude. Δοκίμασε από τις ρυθμίσεις → «Δοκιμή πολιτικής».</span></li>
       </ol>
       <div class="ext-note">
         <div><small>API URL</small><code id="extApiUrl">http://localhost:8000</code><button type="button" class="copy" data-copy="extApiUrl" title="Αντιγραφή">⧉</button></div>
-        <p>🔑 Το <b>token επέκτασης</b> (SHADOW_INGEST_TOKEN) σου το δίνει ο διαχειριστής. Στον Firefox το extension μένει μέχρι να κλείσει ο browser· στο επόμενο άνοιγμα επανάλαβε το βήμα 3.</p>
+        <p>🔑 Τον <b>κωδικό εγγραφής</b> (μίας χρήσης, 24 ώρες) σου τον δίνει ο διαχειριστής από το Admin Console → Browser extensions. Στον Firefox το extension μένει μέχρι να κλείσει ο browser· στο επόμενο άνοιγμα επανάλαβε το βήμα 3.</p>
       </div>
     </div>
   </section>
@@ -150,6 +150,6 @@
     <button class="btn btn-primary" id="saveSettings">Αποθήκευση</button>
   </form>
 </dialog>
-<script src="script.js?v=1.9.0"></script>
+<script src="script.js?v=2.0.1"></script>
 </body>
 </html>

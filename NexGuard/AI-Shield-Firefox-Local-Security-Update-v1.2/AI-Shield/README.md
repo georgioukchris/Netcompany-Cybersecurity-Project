@@ -1,20 +1,31 @@
 # AI Shield — Secure AI Gateway
 
+> **v2.0 security hardening (NO SCAN — NO SEND).** Highlights: linear-time scanner (20,000 characters in
+> ~0.3 s instead of 82–103 s), Unicode/obfuscation-resistant detection, inspection of **all** attachment types
+> (PDF, DOCX, XLSX, PPTX, XLS, CSV, TXT, JSON, XML, PNG/JPEG/WEBP with local OCR), mandatory server-driven
+> Prompt Guard, per-install revocable extension credentials (no shared token), real values never written into
+> the AI site's page, request-size limits / rate limiting / concurrency limits, start-up rejection of weak secrets.
+> See `SECURITY.md`, `REMEDIATION_PLAN.md` and `SECURITY_REPORT.md`.
+
 AI Shield is a FastAPI + PostgreSQL gateway. The user dashboard sends prompts to the backend; the backend scans the complete conversation context, applies the existing policy, redacts configured personal data, and only then calls the selected AI provider. Provider responses are scanned before being returned.
 
 ## 1. Configure
 
 ```bash
 cp .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(32))"   # run once per secret
 ```
 
 Open `.env` and set:
-- `GEMINI_API_KEY` — create one at https://aistudio.google.com/apikey
-- `POSTGRES_PASSWORD` — change the local database password
-- `ADMIN_API_TOKEN` — choose a long random admin token
-- `SHADOW_INGEST_TOKEN` — choose a separate long random token for the Firefox extension (the Compose stack will require it). This is a local backend access credential, not an OpenAI API key.
+- `POSTGRES_PASSWORD` — **required**, 32+ random characters.
+- `ADMIN_EMAIL` / `ADMIN_PASSWORD` — the first administrator (password: 12+ characters, upper and lower case, a digit; common passwords are rejected).
+- `GEMINI_API_KEY` — optional, only for the Secure AI Chat; create **your own** at https://aistudio.google.com/apikey and keep it only in `.env`.
+- `ADMIN_API_TOKEN` — optional **read-only** automation token (GET endpoints only). Leave empty to disable.
 
-The Gemini API key is needed only for the separate User Dashboard → Gemini feature. It is not used by Firefox Prompt Guard or ChatGPT.com. Never put API keys in frontend JavaScript, commit `.env`, or share secrets in screenshots/logs. The Gemini free tier has usage limits and its own data-use terms; do not send real sensitive or company data in this demo.
+The backend **refuses to start** if a secret is empty, shorter than 32 characters, a known placeholder
+(`change_this_admin_token`, `my_token`, …), or if legacy settings are present (`SHADOW_INGEST_TOKEN`,
+`DEMO_ALLOW_WEAK_PASSWORD`). There is no shared extension token any more: each browser extension is enrolled
+individually (section 6). Never commit `.env`, put keys in frontend code, or share secrets in screenshots/logs.
 
 ## 2. Run with Docker
 
@@ -27,10 +38,10 @@ Open:
 - Sign in: http://localhost:8000/login/ (first admin: `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, see section 6b2)
 - User chat: http://localhost:8000/app/ (signed-in users)
 - Admin Console: http://localhost:8000/admin/ (admins)
-- API docs: http://localhost:8000/docs
+- API docs: only with `DEBUG=true` (disabled by default)
 - Health: http://localhost:8000/health
 
-`ADMIN_API_TOKEN` is now only for scripts/API access (`X-Admin-Token`); people sign in at /login.
+`ADMIN_API_TOKEN` is only for read-only scripts (`X-Admin-Token`, GET only); people sign in at /login and every change is made by a named admin.
 
 ## 3. Run backend without Docker
 
@@ -50,16 +61,16 @@ Set `DATABASE_URL`, `GEMINI_API_KEY`, and `ADMIN_API_TOKEN` in the environment b
 ## 4. Current functionality
 
 - `GET /api/providers` — supported providers and models (Gemini in this version).
-- `POST /api/scan` — standalone prompt scan.
-- `POST /api/chat` — scan conversation context, apply policy, call Gemini, scan response.
-- `GET /api/admin/incidents` — audit events (requires `X-Admin-Token`).
-- `GET /api/shadow/catalog` — AI domain catalog consumed by the extension.
-- `POST /api/shadow/events` — metadata-only discovery event ingestion (requires `X-Discovery-Token`).
-- `GET /api/admin/shadow/inventory` — AI tool inventory and aggregates (admin token required).
-- `GET /api/admin/shadow/events` — recent discovery events (admin token required).
-- `PATCH /api/admin/shadow/tools/{id}` — change a tool to `APPROVED`, `REVIEW` or `UNAPPROVED`.
-- `POST /api/admin/shadow/tools` — register an additional AI domain (new domains default to `UNAPPROVED`).
-- `POST /api/admin/shadow/demo-seed` — insert clearly labelled synthetic events for a demo.
+- `POST /api/scan` — prompt scan; **requires** a signed-in session or an enrolled extension credential (identity comes from the session/credential, never from the body). Rate-limited, max 20,000 characters.
+- `POST /api/chat` — signed-in users: scan the whole conversation, apply policy, pseudonymize (also values recognised only in context), call Gemini, scan the response.
+- `GET /api/admin/*` — admin session, or the read-only `X-Admin-Token` (GET only).
+- `GET /api/shadow/catalog` — AI domain catalog consumed by the extension (public, non-sensitive).
+- `POST /api/shadow/events`, `/api/shadow/scan-prompt`, `/api/shadow/scan-file`, `GET /api/shadow/policy` — enrolled extension only (`Authorization: Bearer ngx1.…`).
+- `POST /api/extension/enroll` (one-time code → credential), `POST /api/extension/rotate`, `GET /api/extension/policy` (server-side Prompt Guard policy).
+- `POST /api/admin/installs/enroll-code`, `GET /api/admin/installs`, `POST /api/admin/installs/{id}/revoke`, `GET /api/admin/security-audit` — extension identities and the security-policy audit trail.
+- `GET /api/admin/shadow/inventory`, `GET /api/admin/shadow/events`, `PATCH /api/admin/shadow/tools/{id}` (audited), `POST /api/admin/shadow/demo-seed`.
+
+Request bodies above 2 MB (15 MB for file scans) get `413`; floods get `429`; a saturated scanner answers `503` and the extension then sends nothing.
 
 Example chat request:
 
@@ -70,10 +81,21 @@ Example chat request:
   "messages": [
     {"role": "user", "content": "Explain zero trust security."}
   ],
-  "user_id": "demo-user",
   "confirm_warning": false
 }
 ```
+
+## 4b. Smart BLOCK — safe rewrite (v2.1)
+
+A BLOCK is no longer a dead end. When a prompt is blocked (API keys, passwords, private keys,
+connection strings, card data), AI Shield also returns a **safe version**: the same text with each
+forbidden value replaced by an irreversible placeholder such as `[REMOVED_API_SECRET]`.
+
+- The safe version is **scanned again** and is offered only if it is no longer BLOCK.
+- It is **never sent automatically**. In the extension the user sees it in the BLOCK dialog; in the Secure AI Chat it appears under the decision with a *«Χρήση ασφαλούς εκδοχής»* button. Either way it goes into the input box, and pressing Send runs the full check again. Remaining personal data (ΑΦΜ, IBAN …) is then pseudonymized as usual.
+- Removed values are never stored or restored. The rewritten text is never logged; the log only records that an offer was made.
+- Files are not rewritten (a blocked file stays blocked). In a chat, only the last message is rewritten, and only if no earlier message contains a blocked value.
+- `safe_rewrite` is returned by `/api/scan`, `/api/shadow/scan-prompt`, `/api/shadow/policy-preview` and blocked `/api/chat` responses, as `{text, removed: [{type, label, count}], action_after, reason_after}` or `null`.
 
 ## 5. Policy behavior
 
@@ -134,12 +156,13 @@ Chrome/Edge: extract it, then *chrome://extensions → Developer mode → Load u
 3. Choose the `browser-extension/chrome/` folder.
 4. Open the extension's **Details → Extension options** page.
 
-Add a separate strong token to `.env` (for example generate one with `openssl rand -hex 32`) and restart Compose. In the extension options enter:
-- API Base URL: `http://localhost:8000`
-- Discovery ingest token: the exact `SHADOW_INGEST_TOKEN` value from `.env`
-- Team label: an optional team code such as `Engineering` (do not enter employee names)
+**Enrol the extension (per-install credentials):**
+1. Admin Console → **Browser extensions** → enter the team → **Νέος κωδικός εγγραφής**. The one-time code is valid for 24 hours and shown once.
+2. Extension options → API Base URL `http://localhost:8000` (remote servers require HTTPS) → paste the code → **Εγγραφή**.
+3. The install receives its own credential (`ngx1.<install>.<secret>`), bound to the team on the server. It expires after 30 days and is rotated automatically; re-using an old (rotated) credential revokes the install. Admins can revoke any install from the same panel.
+4. Reload any open ChatGPT / Gemini / Claude tabs.
 
-Save the settings. Visit a domain in the AI catalog (for example `chatgpt.com` or `claude.ai`) and refresh the Technical Dashboard. The extension obtains its domain catalog from the backend, so newly registered domains are picked up automatically on the next catalog refresh or settings save.
+Prompt Guard is **mandatory**: it is set by the server policy (`GET /api/extension/policy`) and has no switch in the extension. Without enrolment, or when the backend cannot be reached, nothing is sent. Managed deployments can push `apiBase` and `enrollmentCode` through enterprise policy (`chrome.storage.managed`, schema in `browser-extension/chrome/managed_schema.json`) and force-install the extension so users cannot remove it.
 
 ### What it collects
 
@@ -153,7 +176,7 @@ Use **Demo data** in the Shadow Radar panel to insert synthetic events for sever
 
 ### Extension security note
 
-`SHADOW_INGEST_TOKEN` is a shared local-demo credential stored in the extension's local storage. Use a strong, separate value, do not commit it, and do not reuse the admin token. A production deployment should replace it with per-install, revocable credentials and authenticated device enrollment.
+Each install has its own revocable, expiring, rotating credential; only SHA-256 hashes are stored on the server. The team label is bound server-side at enrolment, so users cannot attribute events to other teams. Real values from the pseudonym vault are never written into the AI website; they are shown only in the extension's own **Restore** view (toolbar icon). The extension is still a browser-side control: see `SECURITY.md` → *Known limitations*.
 
 Supported AI services: ChatGPT, Gemini and Claude only. The catalog is fixed in `database/init.sql`
 (a database constraint rejects any other provider; existing volumes are cleaned on start) and the
@@ -198,17 +221,11 @@ policy action, timestamp and investigation status.
 | `http://localhost:8000/app/` | User Dashboard (Secure AI Chat, extension download) | signed-in users and admins |
 | `http://localhost:8000/admin/` | Admin Console | admins only |
 
-**First admin:** set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` (at least 10 characters with upper case, lower case and a number) and start the stack: the account is created on startup.
+**First admin:** set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` (at least 12 characters with upper case, lower case and a number; common passwords are rejected) and start the stack: the account is created on startup.
 
-If `ADMIN_EMAIL` names an account that already exists (for example the demo user, `ADMIN_EMAIL=test@test.com`) and there is no active administrator yet, that account is made admin on startup; no SQL is needed. Once an admin exists, nothing is changed on later restarts.
+If `ADMIN_EMAIL` names an account that already exists and there is no active administrator yet, that account is made admin on startup — **unless its configured password does not meet the policy**.
 
-**Demo account with a simple password (local demos only):**
-```
-DEMO_USER_EMAIL=test@test.com
-DEMO_USER_PASSWORD=test
-DEMO_ALLOW_WEAK_PASSWORD=true
-```
-Only this demo user may have a password that breaks the rules (also when `ADMIN_EMAIL` makes it admin); the server logs a warning on startup. Remove these lines before the site is reachable by anyone else.
+**No weak demo accounts:** the former `test/test` demo user and `DEMO_ALLOW_WEAK_PASSWORD` were removed. A `DEMO_USER_EMAIL` / `DEMO_USER_PASSWORD` pair is still accepted, but the password must pass the same policy.
 
 **Registering users (Admin Console → Χρήστες):** enter the email, name and role (User / Administrator) and press *Εγγραφή & πρόσκληση*. The person receives an invitation email (valid 72 hours, single use) and sets their own password at `/login/#invite=…`; nobody else ever sees it. Without SMTP the console shows the invitation link to copy and pass on. From the same table: change role (effective immediately), resend an invitation, disable (signs the user out everywhere) / enable, delete. You cannot remove your own admin access, and at least one active administrator always remains. Every change is recorded in *Ιστορικό λογαριασμών*.
 
@@ -230,35 +247,37 @@ The Admin Console now works with the admin's session: no admin token in the brow
 
 A Google account can sign in if an account with the same (verified) email exists, or if its domain is in `GOOGLE_ALLOWED_DOMAINS` (a *user* account is then created; admins are only made with `manage_users.py`).
 
-**Security:** scrypt password hashes; sessions in an HttpOnly, SameSite=Lax cookie (8 hours, or 30 days with "remember me"), stored only as SHA-256; server-side logout; 5 wrong passwords lock the account for 15 minutes; CSRF origin check; no open redirects; OAuth 2.0 with PKCE, state and nonce. Behind HTTPS set `COOKIE_SECURE=true` and `PUBLIC_BASE_URL=https://…`.
+**Security:** scrypt password hashes; sessions in an HttpOnly, SameSite=Lax cookie (8 hours, or 14 days with "remember me"), stored only as SHA-256; sessions revoked on logout, password reset, role change and disable; 5 wrong passwords lock the account for 15 minutes; failed logins are logged; CSRF origin check; no open redirects. Behind HTTPS set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…` and `ALLOWED_HOSTS`. (The Google sign-in helper code has no routes and is not active.)
 
-## 6c. PDF attachments (v1.8.0, extension 1.5.0)
+## 6c. File attachments — all types (v2.0)
 
-When a user attaches a PDF on ChatGPT, Gemini or Claude (file picker, drag & drop or paste), the extension holds it back and sends it **only to the local AI Shield backend** (`POST /api/shadow/scan-file`, extension token). The backend reads the text in memory with `pypdf` and applies **the same DLP policy as typed prompts**:
+When a user attaches **any** file on ChatGPT, Gemini or Claude (file picker, drag & drop or paste, including pasted screenshots), the extension holds it back and sends it only to the AI Shield backend (`POST /api/shadow/scan-file`, per-install credential). The backend:
 
-| Policy | What happens to the PDF |
+1. detects the **real** type from the content (magic bytes / structure) — a file whose extension does not match its content is blocked;
+2. extracts the text in an **isolated worker process** (fresh `python -I`, CPU/memory limits, 25 s wall-clock timeout): PDF (`pypdf`; scanned PDFs are OCR'd), DOCX/XLSX/PPTX (own OOXML reader with `defusedxml`, zip-bomb limits), XLS (`xlrd`), CSV/TXT/JSON/XML (encoding, depth and DTD/XXE checks), PNG/JPEG/WEBP (local Tesseract OCR, Greek + English);
+3. applies **the same DLP policy as prompts**.
+
+| Policy | What happens to the file |
 |---|---|
-| BLOCK (passwords, keys, cards…) | Not attached. The user sees why. |
-| WARN (health, contracts…) | The user must confirm; then the original PDF is attached. |
-| REDACT / WARN_REDACT (AFM, IBAN, email…) | The PDF is **not** attached. Its text is put in the message with consistent pseudonyms (`[AFM_001]`), and the AI's answer shows the real values only on the user's screen. |
-| ALLOW | The original PDF is attached. |
+| BLOCK | Not attached. |
+| WARN | The user must confirm; then the original is attached. |
+| REDACT / WARN_REDACT | The file is **not** attached; its text is put in the message with pseudonyms (`[AFM_001]`). Images with such data are **blocked** (values cannot be removed from pixels). |
+| ALLOW | The original file is attached. |
 
-Fail closed: encrypted PDFs, files over 10 MB / 200 pages / 60,000 characters, or an unreachable backend → not attached. Image-only (scanned) PDFs have no text to check → WARN. Other file types are not affected.
-Privacy: the file, its text and its **name** are never stored or logged; incidents record only finding types/counts plus `content_type = 'pdf'`, shown as a **PDF** tag in the Technical Dashboard. New dependency: `pypdf` (in `backend/requirements.txt`).
+NO SCAN — NO SEND: unknown/unsupported types (ZIP, executables, legacy `.doc`), encrypted or corrupt files, files over 10 MB or 100,000 characters of text, decompression bombs, unsafe XML, OCR unavailable or a timeout → **blocked and recorded as an incident** (`UNINSPECTABLE_FILE`). Files with no readable text at all (e.g. a photo) → WARN, recorded. The file, its text and its name are never stored or logged.
 
 ## 6d. Security hardening (v1.7.5)
 
 - **No third-party requests:** the dashboards' fonts (Poppins, DM Sans, SIL OFL) are bundled in `frontend/*/fonts/`; nothing is loaded from Google or any CDN.
 - **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; the dashboards also get a strict `Content-Security-Policy` (`script-src 'self'`, `font-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`).
-- **Authentication first:** admin and extension endpoints authenticate through FastAPI dependencies (`require_admin`, `require_discovery`), so an unauthenticated request always gets `401` and never the request schema.
+- **Authentication first:** admin, scan and extension endpoints authenticate through FastAPI dependencies (`require_admin`, `require_scan_client`, `require_extension`), so an unauthenticated request always gets `401` and never the request schema.
 - **Extension 1.4.2:** before every send it waits for the page's editor state to settle and verifies that exactly the scanned text is in the composer; if the text changed after the scan, nothing is sent.
 
 ## 7. Important limitations before production
 
-This is a hackathon/demo baseline, not a certified DLP product. Regex scanning can produce false positives and miss sensitive data. The current `AMKA` and `AFM` patterns are format-based and do not validate checksum/identity. Prompt-injection detection is not a guarantee and must be implemented as a separate layered control. Add authentication and per-user authorization, HTTPS, strict CORS, rate limiting, request-size limits, secret manager integration, retention/deletion controls, dependency scanning, and security tests before production. Do not treat user confirmation as proof that data is safe to disclose.
+NexGuard is a security-first DLP prototype, **not a certified DLP product**. Pattern-based detection is much harder to evade after v2.0, but it can still miss data that is paraphrased, translated, split across messages in creative ways, or hidden in images the OCR cannot read. The browser extension cannot stop a user who uninstalls it, uses another browser/profile/device or the providers' native apps; pair it with enterprise browser policy (force-install) and network egress controls. See `SECURITY.md` for the full list and `REMEDIATION_PLAN.md` for the remaining items.
 
-Audit records store metadata/findings only, not raw prompts, replies, or API keys. Shadow Radar stores AI domain, event time, coarse team label, pseudonymous install hash, source, and the policy status at the time of the event.
-
+Audit records store metadata/findings only, not raw prompts, replies, file contents, file names or API keys. Shadow Radar stores AI domain, event time, team label (bound to the install), install id, source, and the policy status at the time of the event.
 
 ## Shadow Radar Prompt Guard (v1.1)
 See `browser-extension/README.md` for setup. Domain discovery is separate from optional pre-send prompt scanning.
@@ -266,17 +285,15 @@ See `browser-extension/README.md` for setup. Domain discovery is separate from o
 
 ## Troubleshooting: API CONNECTION / CORS
 
-Open the admin dashboard through the backend, preferably at `http://localhost:8000/admin/` (not by opening the HTML file and not by mixing `localhost` with `127.0.0.1`). The technical dashboard now uses same-origin relative API requests when served by FastAPI, so an old API Base URL saved in browser local storage cannot redirect it to a different origin. The backend also accepts localhost/127.0.0.1 development origins and the browser-extension origins used by the opt-in extension.
+Open the admin dashboard through the backend, preferably at `http://localhost:8000/admin/` (not by opening the HTML file and not by mixing `localhost` with `127.0.0.1`). The technical dashboard now uses same-origin relative API requests when served by FastAPI, so an old API Base URL saved in browser local storage cannot redirect it to a different origin. CORS is limited to `CORS_ORIGINS`; the extension calls the API from its background worker under `host_permissions` and needs no CORS entry. Requests with a Host header not in `ALLOWED_HOSTS` are rejected (DNS-rebinding protection).
 
-After updating, rebuild/recreate the backend with `sudo docker compose up --build -d --force-recreate backend`. Do not run `docker compose down -v`; that would delete the PostgreSQL volume. If API CONNECTION then shows `401 Unauthorized`, the CORS connection is fixed and the remaining issue is the Admin API Token configured in the dashboard.
+After updating, rebuild/recreate the backend with `sudo docker compose up --build -d --force-recreate backend`. Do not run `docker compose down -v`; that would delete the PostgreSQL volume. If API CONNECTION then shows `401 Unauthorized`, the CORS connection is fixed and the remaining issue is authentication: sign in at `/login/`.
 
 
 ## Firefox Prompt Guard — local-only mode
 
 For the single-user Docker setup, the Prompt Guard sends the prompt only to the local backend at `http://localhost:8000/api/shadow/scan-prompt`. It does not call the OpenAI API and does not need an OpenAI API key. The user continues using their normal ChatGPT.com login/session. Follow `browser-extension/README.md` for the Firefox install and policy behavior.
 
-The Docker host port is bound to `127.0.0.1:8000` so this local demo is not exposed to the LAN. The extension's `SHADOW_INGEST_TOKEN` is a shared secret for authenticating to the local scanner; it is not a provider API key. Keep it private.
-
-The scanner now includes deterministic phrase heuristics for a small set of prompt-injection patterns. These heuristics are not a complete prompt-injection detector. In the selected WARN failure mode, if the local scanner is unavailable, the extension displays an explicit confirmation dialog before sending an unscanned prompt; cancelling keeps the prompt unsent. Secrets matching configured patterns remain BLOCKed and detected PII is redacted.
+The Docker host port is bound to `127.0.0.1:8000` so this local demo is not exposed to the LAN. Each extension install authenticates with its own enrolled credential; it is not a provider API key. If the scanner is unavailable, nothing is sent (there is no "send unscanned" option).
 
 This extension is a best-effort browser UI control, not a network-level enforcement boundary. A user can disable it, providers can change their page DOM, and other send paths/devices/API clients are outside its coverage. Do not describe it as guaranteed DLP enforcement.
