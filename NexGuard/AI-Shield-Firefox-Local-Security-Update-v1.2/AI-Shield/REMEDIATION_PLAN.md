@@ -72,7 +72,7 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 ## Low / Informational
 
 - [x] 🟡 **NG-16: login throttling.** Failed and successful logins and throttling are now logged in structured form. Remaining ⏳: the limiter state is still in memory per process; move it to the database or Redis for multi-worker deployments.
-- [ ] ⏳ **NG-17: dead Google-OAuth helper code.** No routes call it; the README now says so. Remaining: delete it, or finish it with JWKS signature verification.
+- [x] ✅ **NG-17: dead Google-OAuth helper code.** Removed in v2.1.1, which also removed bandit B310 (`urlopen`).
 - [x] ✅ **NG-18:** CORS no longer allows any extension origin.
 - [x] ✅ **NG-19:** `DEBUG` cannot be enabled on an HTTPS deployment, and `/docs` is off by default.
 - [x] ✅ **NG-20:** extension ZIPs are cached per version.
@@ -94,6 +94,7 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 - [x] ✅ **Replayed-click flag could outlive the replay.** It is now always cleared, so a later real click can never pass unchecked.
 - [x] ✅ **Other AI sites neither guarded nor catalogued.** Copilot, Perplexity, DeepSeek and Mistral Le Chat are now covered by the generic guard (best effort, 👤 verify on the live sites) and catalogued as UNAPPROVED in Shadow Radar.
 - [x] ✅ **File upload memory.** The size is checked on the encoded length; decoding happens only inside a file slot.
+- [x] ✅ **CI findings fixed (no checks relaxed):** Pillow raised to >=13.0.0 (pip-audit: 42 CVEs in 12.x). SQL queries are now literal strings (bandit B608; no SQL is assembled at run time).
 - [x] ✅ **Session cookie behind a TLS proxy.** The cookie is also Secure when `PUBLIC_BASE_URL` is https.
 - [ ] 👤 **CI (gitleaks):** fails on the synthetic secrets in the scanner's test fixtures, so the rest of the pipeline never runs. Needs the owner's decision (allow-list the test folders, or build the fixtures at run time).
 - [ ] 👤 **PR #1 still references the pre-purge commits** (including the leaked key). Only GitHub Support can remove them.
@@ -117,7 +118,6 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 ## Remaining fixes (engineering)
 
 1. Throttling state shared across workers (DB / Redis) — NG-16.
-2. Remove or finish the OAuth code — NG-17.
 3. Decide on a checksum for the unlabelled ΑΦΜ detector; tune the password heuristic with real false-positive data — NG-21.
 4. Optional semantic / NER layer for unlabelled names, health and contract text.
 5. Incident retention and deletion policy (GDPR Art. 5(1)(e)).

@@ -239,15 +239,9 @@ docker compose exec backend python manage_users.py disable maria@company.gr
 The Admin Console now works with the admin's session: no admin token in the browser, and every investigation action is recorded under the signed-in admin's name. `ADMIN_API_TOKEN` still works for scripts/API (`X-Admin-Token` header).
 
 
-**Sign in with Google:**
-1. Google Cloud Console → APIs & Services → Credentials → *Create credentials* → *OAuth client ID* → *Web application*.
-2. Authorized redirect URI: `http://localhost:8000/api/auth/google/callback` (or `PUBLIC_BASE_URL` + `/api/auth/google/callback`).
-3. Put the values in `.env`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally `GOOGLE_ALLOWED_DOMAINS=company.gr`.
-4. `docker compose up -d --build`.
+**Google sign-in:** the unfinished Google OAuth helper code (no routes) was removed in v2.1.1 (audit NG-17).
 
-A Google account can sign in if an account with the same (verified) email exists, or if its domain is in `GOOGLE_ALLOWED_DOMAINS` (a *user* account is then created; admins are only made with `manage_users.py`).
-
-**Security:** scrypt password hashes; sessions in an HttpOnly, SameSite=Lax cookie (8 hours, or 14 days with "remember me"), stored only as SHA-256; sessions revoked on logout, password reset, role change and disable; 5 wrong passwords lock the account for 15 minutes; failed logins are logged; CSRF origin check; no open redirects. Behind HTTPS set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…` and `ALLOWED_HOSTS`. (The Google sign-in helper code has no routes and is not active.)
+**Security:** scrypt password hashes; sessions in an HttpOnly, SameSite=Lax cookie (8 hours, or 14 days with "remember me"), stored only as SHA-256; sessions revoked on logout, password reset, role change and disable; 5 wrong passwords lock the account for 15 minutes; failed logins are logged; CSRF origin check; no open redirects. Behind HTTPS set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…` and `ALLOWED_HOSTS`.
 
 ## 6c. File attachments — all types (v2.0)
 

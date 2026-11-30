@@ -35,9 +35,10 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
             if row is None:
                 return None
             install = conn.execute(
-                f"""INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
+                """INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
                         expires_at, extension_version)
-                    VALUES (%s, %s, %s, %s, %s, %s) RETURNING {INSTALL_COLS}""",
+                    VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
+    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""",
                 (uid, cred.sha256(secret), row["team_label"], row["created_by"], cred.credential_expiry(),
                  (extension_version or "")[:20] or None)).fetchone()
             conn.execute("UPDATE enrollment_codes SET install_id = %s WHERE code_hash = %s",
@@ -47,7 +48,8 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
 
 def get_install_by_uid(uid: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute(f"SELECT {INSTALL_COLS} FROM extension_installs WHERE install_uid = %s",
+        return conn.execute("""SELECT id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
+    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version FROM extension_installs WHERE install_uid = %s""",
                             (uid,)).fetchone()
 
 
@@ -75,9 +77,10 @@ def rotate(install_id: int, current_hash: str) -> tuple[str, datetime] | None:
 
 def revoke(install_id: int, reason: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute(f"""UPDATE extension_installs SET revoked_at = COALESCE(revoked_at, NOW()),
+        return conn.execute("""UPDATE extension_installs SET revoked_at = COALESCE(revoked_at, NOW()),
                                     revoked_reason = COALESCE(revoked_reason, %s)
-                                WHERE id = %s RETURNING {INSTALL_COLS}""", (reason[:120], install_id)).fetchone()
+                                WHERE id = %s RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
+    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""", (reason[:120], install_id)).fetchone()
 
 
 def list_installs() -> list[dict]:

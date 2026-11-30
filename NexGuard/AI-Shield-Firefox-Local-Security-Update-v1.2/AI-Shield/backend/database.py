@@ -57,10 +57,11 @@ def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings
     # ALLOW (clean, or only low-risk basic data such as names) is logged for statistics
     # but needs no investigation.
     status = "AUTO_CLOSED" if action == "ALLOW" else "OPEN"
-    query = f"""
+    query = """
         INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type)
         VALUES (%s, %s, %s, %s, %s, %s, %s)
-        RETURNING {INCIDENT_COLUMNS};
+        RETURNING id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type;
     """
     with get_connection() as conn:
         return conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
@@ -71,20 +72,25 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
     """Mark a recent WARN incident as confirmed by the user (same source/provider, last 15 min)."""
     with get_connection() as conn:
         return conn.execute(
-            f"""UPDATE incidents SET user_confirmed_at = NOW()
+            """UPDATE incidents SET user_confirmed_at = NOW()
                 WHERE id = %s AND user_id = %s AND tool_name = %s AND action = 'WARN'
                   AND user_confirmed_at IS NULL AND created_at > NOW() - INTERVAL '15 minutes'
-                RETURNING {INCIDENT_COLUMNS}""",
+                RETURNING id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type""",
             (incident_id, user_id, tool_name),
         ).fetchone()
 
 
 def get_recent_incidents(limit: int = 100, include_auto_closed: bool = True) -> list[dict]:
-    where = "" if include_auto_closed else "WHERE status <> 'AUTO_CLOSED'"
-    query = f"""
-        SELECT {INCIDENT_COLUMNS}
-        FROM incidents {where} ORDER BY created_at DESC LIMIT %s;
-    """
+    # Two fixed queries (no SQL built from strings at run time).
+    if include_auto_closed:
+        query = """SELECT id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type
+        FROM incidents ORDER BY created_at DESC LIMIT %s"""
+    else:
+        query = """SELECT id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type
+        FROM incidents WHERE status <> 'AUTO_CLOSED' ORDER BY created_at DESC LIMIT %s"""
     with get_connection() as conn:
         return conn.execute(query, (limit,)).fetchall()
 
@@ -97,7 +103,8 @@ class TransitionError(Exception):
 
 def get_incident(incident_id: int) -> dict | None:
     with get_connection() as conn:
-        return conn.execute(f"SELECT {INCIDENT_COLUMNS} FROM incidents WHERE id = %s", (incident_id,)).fetchone()
+        return conn.execute("""SELECT id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type FROM incidents WHERE id = %s""", (incident_id,)).fetchone()
 
 
 def get_incident_activity(incident_id: int) -> list[dict]:
@@ -142,11 +149,12 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
             if row["status"] not in allowed_from:
                 raise TransitionError(f"Δεν επιτρέπεται {action} από κατάσταση {row['status']}.")
             updated = conn.execute(
-                f"""UPDATE incidents SET status = %s, status_updated_at = NOW(),
+                """UPDATE incidents SET status = %s, status_updated_at = NOW(),
                         assigned_to = COALESCE(assigned_to, %s),
                         resolution_category = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_category END,
                         resolution_note = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_note END
-                    WHERE id = %s RETURNING {INCIDENT_COLUMNS}""",
+                    WHERE id = %s RETURNING id, user_id, tool_name, action, risk, findings, created_at,
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type""",
                 (to_status, analyst, to_status, resolution_category, to_status, note, incident_id),
             ).fetchone()
             conn.execute(
@@ -160,30 +168,29 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
 def get_intelligence_rows(hours: int, bucket_seconds: int) -> tuple[list[dict], list[dict], list[dict], dict]:
     """Counts per finding type (overall, per time bucket, per provider). Types and counts only.
     Buckets are aligned to the Unix epoch (UTC): bucket = start of the interval in epoch seconds."""
-    window = "i.created_at >= NOW() - make_interval(hours => %(hours)s)"
     params = {"hours": hours, "bucket": bucket_seconds}
     with get_connection() as conn:
-        type_rows = conn.execute(f"""
+        type_rows = conn.execute("""
             SELECT f->>'type' AS type,
                    SUM(COALESCE((f->>'count')::int, 1))::int AS findings,
                    COUNT(DISTINCT i.id)::int AS incidents
             FROM incidents i, jsonb_array_elements(i.findings) f
-            WHERE {window} GROUP BY 1""", params).fetchall()
-        bucket_rows = conn.execute(f"""
+            WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s) GROUP BY 1""", params).fetchall()
+        bucket_rows = conn.execute("""
             SELECT (floor(extract(epoch FROM i.created_at) / %(bucket)s) * %(bucket)s)::bigint AS bucket,
                    f->>'type' AS type,
                    SUM(COALESCE((f->>'count')::int, 1))::int AS findings
             FROM incidents i, jsonb_array_elements(i.findings) f
-            WHERE {window} GROUP BY 1, 2""", params).fetchall()
-        provider_rows = conn.execute(f"""
+            WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s) GROUP BY 1, 2""", params).fetchall()
+        provider_rows = conn.execute("""
             SELECT i.tool_name AS provider, f->>'type' AS type,
                    SUM(COALESCE((f->>'count')::int, 1))::int AS findings
             FROM incidents i, jsonb_array_elements(i.findings) f
-            WHERE {window} GROUP BY 1, 2""", params).fetchall()
-        totals = conn.execute(f"""
+            WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s) GROUP BY 1, 2""", params).fetchall()
+        totals = conn.execute("""
             SELECT COUNT(*)::int AS total,
                    COUNT(*) FILTER (WHERE jsonb_array_length(i.findings) > 0)::int AS with_findings
-            FROM incidents i WHERE {window}""", params).fetchone()
+            FROM incidents i WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s)""", params).fetchone()
     return type_rows, bucket_rows, provider_rows, totals
 
 

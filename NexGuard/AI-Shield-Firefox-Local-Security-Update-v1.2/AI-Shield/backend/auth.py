@@ -13,7 +13,6 @@ Security notes
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import os
 import re
@@ -22,8 +21,6 @@ import smtplib
 import ssl
 import threading
 import time
-import urllib.parse
-import urllib.request
 from email.message import EmailMessage
 
 from database import get_connection
@@ -117,13 +114,10 @@ def public_user(u: dict) -> dict:
 
 def get_user_by_email(email: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute(f"SELECT {USER_COLS}, password_hash FROM app_users WHERE email = %s",
+        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, password_hash FROM app_users WHERE email = %s",
                             (normalize_email(email),)).fetchone()
 
 
-def get_user_by_google(sub: str) -> dict | None:
-    with get_connection() as conn:
-        return conn.execute(f"SELECT {USER_COLS} FROM app_users WHERE google_sub = %s", (sub,)).fetchone()
 
 
 def create_user(email: str, name: str, role: str = "user", password: str | None = None,
@@ -137,8 +131,8 @@ def create_user(email: str, name: str, role: str = "user", password: str | None 
         raise ValueError(msg)
     with get_connection() as conn:
         return conn.execute(
-            f"""INSERT INTO app_users (email, display_name, role, password_hash, google_sub)
-                VALUES (%s, %s, %s, %s, %s) RETURNING {USER_COLS}""",
+            """INSERT INTO app_users (email, display_name, role, password_hash, google_sub)
+                VALUES (%s, %s, %s, %s, %s) RETURNING id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google""",
             (email, (name or email.split("@")[0])[:80], role,
              hash_password(password) if password else None, google_sub)).fetchone()
 
@@ -148,9 +142,6 @@ def set_password(user_id: int, password: str) -> None:
         conn.execute("UPDATE app_users SET password_hash = %s WHERE id = %s", (hash_password(password), user_id))
 
 
-def link_google(user_id: int, sub: str) -> None:
-    with get_connection() as conn:
-        conn.execute("UPDATE app_users SET google_sub = %s WHERE id = %s AND google_sub IS NULL", (sub, user_id))
 
 
 def touch_login(user_id: int) -> None:
@@ -228,7 +219,7 @@ def session_user(token: str | None) -> dict | None:
         return None
     with get_connection() as conn:
         return conn.execute(
-            f"""UPDATE user_sessions s SET last_seen_at = NOW()
+            """UPDATE user_sessions s SET last_seen_at = NOW()
                 FROM app_users u
                 WHERE s.token_hash = %s AND s.user_id = u.id AND s.expires_at > NOW() AND NOT u.disabled
                 RETURNING u.id, u.email, u.display_name, u.role""", (token_hash(token),)).fetchone()
@@ -294,7 +285,7 @@ def recent_activity(limit: int = 30) -> list[dict]:
 
 def get_user(user_id: int) -> dict | None:
     with get_connection() as conn:
-        return conn.execute(f"SELECT {USER_COLS} FROM app_users WHERE id = %s", (user_id,)).fetchone()
+        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google FROM app_users WHERE id = %s", (user_id,)).fetchone()
 
 
 def active_admins_except(user_id: int) -> int:
@@ -376,95 +367,3 @@ def send_mail(to: str, subject: str, body: str) -> bool:
     except Exception as exc:
         logger.warning("Password reset email could not be sent: %s", type(exc).__name__)
         return False
-
-
-# ------------------------------------------------------------------ Google sign-in
-GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
-
-
-def google_config() -> dict | None:
-    cid, secret = os.getenv("GOOGLE_CLIENT_ID", "").strip(), os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
-    if not cid or not secret:
-        return None
-    return {
-        "client_id": cid, "client_secret": secret,
-        "auth_url": os.getenv("GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth"),
-        "token_url": os.getenv("GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token"),
-        "redirect_uri": os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
-        "allowed_domains": [d.strip().lower().lstrip("@") for d in os.getenv("GOOGLE_ALLOWED_DOMAINS", "").split(",") if d.strip()],
-    }
-
-
-def create_oauth_state(next_path: str) -> tuple[str, str, str]:
-    state, verifier, nonce = new_token(), secrets.token_urlsafe(48), secrets.token_urlsafe(16)
-    with get_connection() as conn:
-        conn.execute("DELETE FROM oauth_states WHERE expires_at < NOW()")
-        conn.execute("""INSERT INTO oauth_states (state_hash, code_verifier, nonce, next_path, expires_at)
-                        VALUES (%s, %s, %s, %s, NOW() + make_interval(mins => %s))""",
-                     (token_hash(state), verifier, nonce, next_path, OAUTH_STATE_MINUTES))
-    return state, verifier, nonce
-
-
-def consume_oauth_state(state: str) -> dict | None:
-    if not state or len(state) > 100:
-        return None
-    with get_connection() as conn:
-        return conn.execute("""DELETE FROM oauth_states WHERE state_hash = %s AND expires_at > NOW()
-                               RETURNING code_verifier, nonce, next_path""", (token_hash(state),)).fetchone()
-
-
-def google_auth_url(cfg: dict, redirect_uri: str, state: str, verifier: str, nonce: str) -> str:
-    challenge = _b64(hashlib.sha256(verifier.encode()).digest())
-    params = {"client_id": cfg["client_id"], "redirect_uri": redirect_uri, "response_type": "code",
-              "scope": "openid email profile", "state": state, "nonce": nonce,
-              "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account"}
-    if len(cfg["allowed_domains"]) == 1:
-        params["hd"] = cfg["allowed_domains"][0]
-    return cfg["auth_url"] + "?" + urllib.parse.urlencode(params)
-
-
-class GoogleError(Exception):
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
-
-
-def google_exchange(cfg: dict, code: str, verifier: str, redirect_uri: str, nonce: str) -> dict:
-    body = urllib.parse.urlencode({"code": code, "client_id": cfg["client_id"], "client_secret": cfg["client_secret"],
-                                   "redirect_uri": redirect_uri, "grant_type": "authorization_code",
-                                   "code_verifier": verifier}).encode()
-    req = urllib.request.Request(cfg["token_url"], data=body, method="POST",
-                                 headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read())
-        _, payload, _ = data["id_token"].split(".")
-        claims = json.loads(_unb64(payload))
-    except Exception as exc:
-        logger.warning("Google token exchange failed: %s", type(exc).__name__)
-        raise GoogleError("google_failed") from exc
-    if (claims.get("iss") not in GOOGLE_ISSUERS or claims.get("aud") != cfg["client_id"]
-            or int(claims.get("exp", 0)) < time.time() or not hmac.compare_digest(str(claims.get("nonce", "")), nonce)
-            or not claims.get("sub")):
-        raise GoogleError("google_failed")
-    if claims.get("email_verified") is not True or not claims.get("email"):
-        raise GoogleError("google_unverified")
-    return claims
-
-
-def google_user(cfg: dict, claims: dict) -> dict:
-    """Existing account (by Google id, then by verified email) or, for an allowed domain, a new user."""
-    sub, email = str(claims["sub"]), normalize_email(claims["email"])
-    user = get_user_by_google(sub)
-    if user is None:
-        user = get_user_by_email(email)
-        if user is not None:
-            link_google(user["id"], sub)
-    if user is None:
-        domain = email.rsplit("@", 1)[-1]
-        if domain not in cfg["allowed_domains"]:
-            raise GoogleError("account_not_allowed")
-        user = create_user(email, str(claims.get("name") or "")[:80], "user", None, sub)
-    if user["disabled"]:
-        raise GoogleError("account_disabled")
-    return user
