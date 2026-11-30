@@ -1,5 +1,8 @@
-/* NexGuard · login page: sign in and account invitation activation. */
-(() => {
+/* NexGuard · login page: sign in, password reset and account invitation activation. */
+import { t, initI18n } from "/assets/i18n.js";
+
+await initI18n();
+{
   const $ = id => document.getElementById(id);
   const views = { signed: $("vSigned"), signin: $("vSignin"), reset: $("vReset") };
   const params = new URLSearchParams(location.search);
@@ -7,9 +10,7 @@
   let minLen = 10;
   let resetToken = "";
 
-  const ERRORS = {
-    account_disabled: "Ο λογαριασμός είναι απενεργοποιημένος. Επικοινώνησε με τον διαχειριστή."
-  };
+  const ERRORS = { account_disabled: "login.error.account_disabled" };
 
   function show(name) {
     for (const [k, el] of Object.entries(views)) el.hidden = k !== name;
@@ -30,8 +31,8 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const detail = Array.isArray(data.detail) ? "Έλεγξε τα στοιχεία που έγραψες." : data.detail;
-      throw new Error(detail || `Σφάλμα ${res.status}`);
+      const detail = Array.isArray(data.detail) ? t("login.error.check_fields") : data.detail;
+      throw new Error(detail || t("login.error.http", { status: res.status }));
     }
     return data;
   }
@@ -48,7 +49,7 @@
     const input = $(btn.dataset.toggle);
     const hidden = input.type === "password";
     input.type = hidden ? "text" : "password";
-    btn.setAttribute("aria-label", hidden ? "Απόκρυψη κωδικού" : "Εμφάνιση κωδικού");
+    btn.setAttribute("aria-label", t(hidden ? "login.hide_password" : "login.show_password"));
   }));
 
   // ------------------------------------------------------------ sign in
@@ -57,9 +58,9 @@
     const email = $("email").value.trim(), password = $("password").value;
     $("email").setAttribute("aria-invalid", String(!validEmail(email)));
     $("password").setAttribute("aria-invalid", String(!password));
-    if (!validEmail(email) || !password) { alertBox("Συμπλήρωσε έγκυρο email και κωδικό."); return; }
+    if (!validEmail(email) || !password) { alertBox(t("login.error.email_password")); return; }
     const btn = $("signinBtn");
-    busy(btn, true, "Σύνδεση…");
+    busy(btn, true, t("login.signing_in"));
     try {
       const data = await post("/api/auth/login", { email, password, remember: $("remember").checked, next });
       location.assign(data.redirect || "/app/");
@@ -80,10 +81,10 @@
   $("resetForm").addEventListener("submit", async e => {
     e.preventDefault();
     const pw = $("newPassword").value, pw2 = $("newPassword2").value, r = rules(pw);
-    if (!r.len || !r.case || !r.num) { alertBox("Ο νέος κωδικός δεν πληροί τους κανόνες."); return; }
-    if (pw !== pw2) { $("newPassword2").setAttribute("aria-invalid", "true"); alertBox("Οι δύο κωδικοί δεν ταιριάζουν."); return; }
+    if (!r.len || !r.case || !r.num) { alertBox(t("login.error.rules")); return; }
+    if (pw !== pw2) { $("newPassword2").setAttribute("aria-invalid", "true"); alertBox(t("login.error.mismatch")); return; }
     const btn = $("resetBtn");
-    busy(btn, true, "Αποθήκευση…");
+    busy(btn, true, t("login.saving"));
     try {
       const data = await post("/api/auth/reset", { token: resetToken, password: pw });
       resetToken = "";
@@ -102,7 +103,7 @@
   $("logoutBtn").addEventListener("click", async () => {
     try { await post("/api/auth/logout", {}); } catch { /* ignore */ }
     show("signin");
-    alertBox("Αποσυνδέθηκες.", "info");
+    alertBox(t("login.signed_out"), "info");
   });
 
   // ------------------------------------------------------------ start
@@ -115,11 +116,11 @@
       history.replaceState(null, "", location.pathname);   // remove the token from the address bar
     }
     if (invite) {                                           // invitation from the Admin Console
-      $("resetEyebrow").textContent = "Πρόσκληση";
-      $("resetTitle").textContent = "Ενεργοποίηση λογαριασμού";
+      $("resetEyebrow").textContent = t("login.invite.eyebrow");
+      $("resetTitle").textContent = t("login.invite.title");
       $("resetIntro").hidden = false;
-      $("resetBtn").textContent = "Ενεργοποίηση";
-      document.title = "Ενεργοποίηση λογαριασμού — NexGuard";
+      $("resetBtn").textContent = t("login.invite.button");
+      document.title = t("login.invite.page_title");
     }
     try {
       const cfg = await (await fetch("/api/auth/config", { credentials: "same-origin" })).json();
@@ -129,13 +130,13 @@
 
     if (resetToken) { show("reset"); return; }
     const err = params.get("error");
-    if (err) alertBox(ERRORS[err] || "Η σύνδεση απέτυχε. Δοκίμασε ξανά.");
+    if (err) alertBox(t(ERRORS[err] || "login.error.failed"));
     try {
       const res = await fetch("/api/auth/me", { credentials: "same-origin" });
       const user = res.ok ? (await res.json()).user : null;
       if (user) {
         $("signedName").textContent = user.name;
-        $("signedEmail").textContent = `${user.email} · ${user.role === "admin" ? "Διαχειριστής" : "Χρήστης"}`;
+        $("signedEmail").textContent = `${user.email} · ${t(user.role === "admin" ? "common.role_admin" : "common.role_user")}`;
         $("continueBtn").href = user.role === "admin" ? (next.startsWith("/app") ? next : "/admin/") : "/app/";
         show("signed");
         return;
@@ -143,4 +144,4 @@
     } catch { /* not signed in */ }
     show("signin");
   })();
-})();
+}

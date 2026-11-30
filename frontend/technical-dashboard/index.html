@@ -1,215 +1,197 @@
-<!doctype html>
-<html lang="el">
+<!DOCTYPE html>
+
+<html class="i18n-pending" lang="el">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1220">
-<title>NexGuard — Security Console</title>
-<link rel="icon" type="image/png" href="/assets/img/favicon.png?v=2.2.0">
-<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2.2.0">
-<link rel="stylesheet" href="/assets/fonts.css?v=2.2.0">
-<link rel="stylesheet" href="style.css?v=2.2.0">
-<link rel="stylesheet" href="/assets/ui.css?v=2.2.0">
+<meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><meta content="#0b1220" name="theme-color"/>
+<title data-i18n="admin.page.1">NexGuard — Security Console</title>
+<link href="/assets/img/favicon.png?v=2.2.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.2.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/theme.css?v=2.2.0" rel="stylesheet"/>
+<link href="style.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.2.0" rel="stylesheet"/>
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
+<div aria-hidden="true" class="backdrop"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 <div class="app">
 <header class="topbar">
-  <a class="brand" href="/admin/" aria-label="NexGuard Admin Console"><img class="brand-mark" src="/assets/img/nexguard-mark.webp?v=2.2.0" alt="" width="68" height="40"><span class="brand-txt"><span class="wordmark">NEXGUARD</span><small>SECURITY CONSOLE</small></span></a>
-  <nav class="tabs" aria-label="Ενότητες">
-    <a class="tab active" href="#intelligence">Data Intelligence</a>
-    <a class="tab" href="#investigations">Investigation Center</a>
-    <a class="tab" href="#dlp-policy">DLP Policy</a>
-    <a class="tab" href="#shadow-radar">Shadow AI Radar</a>
-    <a class="tab" href="#users">Χρήστες</a>
-  </nav>
-  <div class="top-right">
-    <span class="conn"><i id="connDot"></i><span id="connectionText">Δεν έχει ελεγχθεί</span></span>
-    <span class="user-chip" id="userChip" hidden><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" id="logoutBtn" title="Αποσύνδεση" aria-label="Αποσύνδεση" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
-  </div>
+<a class="brand" data-i18n-attr="aria-label:admin.page.2.aria_label" href="/admin/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.2.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="admin.page.3"></span><small data-i18n="admin.page.4"></small></span></a>
+<nav class="tabs" data-i18n-attr="aria-label:admin.page.5.aria_label">
+<a class="tab active" data-i18n="admin.page.6" href="#intelligence"></a>
+<a class="tab" data-i18n="admin.page.7" href="#investigations"></a>
+<a class="tab" data-i18n="admin.page.8" href="#dlp-policy"></a>
+<a class="tab" data-i18n="admin.page.9" href="#shadow-radar"></a>
+<a class="tab" data-i18n="admin.page.10" href="#users"></a>
+</nav>
+<div class="top-right">
+<span class="conn"><i id="connDot"></i><span data-i18n="admin.connectionText.1" id="connectionText"></span></span>
+<span class="user-chip" hidden="" id="userChip"><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" data-i18n-attr="aria-label:admin.logoutBtn.1.aria_label;title:admin.logoutBtn.2.title" hidden="" id="logoutBtn"><svg aria-hidden="true" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="17"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path></svg></button>
+</div>
 </header>
 <main class="main">
 <section class="hero-row">
-  <div class="glass profile">
-    <div class="avatar" id="analystAvatar">?</div>
-    <div class="who"><b id="analystName2">Analyst</b><small id="analystText"></small></div>
-  </div>
-  <div class="glass stats">
-    <div class="stat"><span class="ico i1"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg></span><div><small>Ευρήματα · <span id="statWindow">24 ώρες</span></small><b id="statFindings">—</b></div><em id="statFindingsSub"></em></div>
-    <div class="stat"><span class="ico i2"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg></span><div><small>Ενεργά περιστατικά</small><b id="statActive">—</b></div><em id="statCritical"></em></div>
-    <div class="stat"><span class="ico i3"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg></span><div><small>Unapproved AI tools</small><b id="statUnapproved">—</b></div><em id="statTools"></em></div>
-    <button class="btn-pill" id="refreshAllBtn">↻ ΑΝΑΝΕΩΣΗ</button>
-  </div>
+<div class="glass profile">
+<div class="avatar" id="analystAvatar">?</div>
+<div class="who"><b data-i18n="admin.analystName2.1" id="analystName2"></b><small id="analystText"></small></div>
+</div>
+<div class="glass stats">
+<div class="stat"><span class="ico i1"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="20"><path d="M21 12A9 9 0 1 1 12 3v9z"></path><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"></path></svg></span><div><small data-i18n="admin.page.11"><span data-i18n="admin.statWindow.1" id="statWindow"></span></small><b id="statFindings">—</b></div><em id="statFindingsSub"></em></div>
+<div class="stat"><span class="ico i2"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="20"><path d="M5 21V4"></path><path d="M5 4h11l-2 4 2 4H5"></path></svg></span><div><small data-i18n="admin.page.12"></small><b id="statActive">—</b></div><em id="statCritical"></em></div>
+<div class="stat"><span class="ico i3"><svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="20"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><path d="M12 12l6-6"></path></svg></span><div><small data-i18n="admin.page.13"></small><b id="statUnapproved">—</b></div><em id="statTools"></em></div>
+<button class="btn-pill" data-i18n="admin.refreshAllBtn.1" id="refreshAllBtn"></button>
+</div>
 </section>
-
 <!-- ================= 5. Sensitive Data Intelligence ================= -->
 <section class="panel intel-panel" id="intelligence">
-  <div class="panel-head">
-    <div><div class="eyebrow">SENSITIVE DATA INTELLIGENCE</div><h3>Κατηγορίες ευαίσθητων δεδομένων</h3>
-    <p>Μόνο κατηγορίες και πλήθη ευρημάτων. Ποτέ πραγματικές τιμές ή raw prompts.<span id="intelThreatNote"></span></p></div>
-    <div class="radar-actions">
-      <div class="seg" role="group" aria-label="Χρονικό διάστημα" id="intelWindow">
-        <button data-hours="1">1 ώρ.</button><button data-hours="24" class="on">24 ώρ.</button><button data-hours="168">7 ημ.</button>
-      </div>
-      <button class="btn btn-outline" id="intelTableBtn" aria-pressed="false">▤ Πίνακας</button>
-    </div>
-  </div>
-  <div class="cat-grid" id="catCards"></div>
-  <div class="intel-charts" id="intelCharts">
-    <figure class="chart-card">
-      <figcaption><b id="trendTitle">Ευρήματα ανά ώρα</b><small>ανά κατηγορία</small></figcaption>
-      <div class="legend" id="trendLegend"></div>
-      <div class="chart" id="trendChart"></div>
-    </figure>
-    <figure class="chart-card">
-      <figcaption><b>Προς ποιο AI πηγαίνουν</b><small>ευρήματα ανά AI provider</small></figcaption>
-      <div class="chart" id="providerChart"></div>
-    </figure>
-  </div>
-  <div class="table-wrap" id="intelTable" hidden></div>
-  <div class="viz-tip" id="vizTip" role="status" hidden></div>
+<div class="panel-head">
+<div><div class="eyebrow" data-i18n="admin.intelligence.1"></div><h3 data-i18n="admin.intelligence.2"></h3>
+<p data-i18n="admin.intelligence.3"><span id="intelThreatNote"></span></p></div>
+<div class="radar-actions">
+<div class="seg" data-i18n-attr="aria-label:admin.intelWindow.1.aria_label" id="intelWindow" role="group">
+<button data-hours="1" data-i18n="admin.intelWindow.2"></button><button class="on" data-hours="24" data-i18n="admin.intelWindow.3"></button><button data-hours="168" data-i18n="admin.intelWindow.4"></button>
+</div>
+<button aria-pressed="false" class="btn btn-outline" data-i18n="admin.intelTableBtn.1" id="intelTableBtn"></button>
+</div>
+</div>
+<div class="cat-grid" id="catCards"></div>
+<div class="intel-charts" id="intelCharts">
+<figure class="chart-card">
+<figcaption><b data-i18n="admin.trendTitle.1" id="trendTitle"></b><small data-i18n="admin.intelCharts.1"></small></figcaption>
+<div class="legend" id="trendLegend"></div>
+<div class="chart" id="trendChart"></div>
+</figure>
+<figure class="chart-card">
+<figcaption><b data-i18n="admin.intelCharts.2"></b><small data-i18n="admin.intelCharts.3"></small></figcaption>
+<div class="chart" id="providerChart"></div>
+</figure>
+</div>
+<div class="table-wrap" hidden="" id="intelTable"></div>
+<div class="viz-tip" hidden="" id="vizTip" role="status"></div>
 </section>
-
 <!-- ================= 6. Incident Investigation Center ================= -->
 <section class="panel inv-panel" id="investigations">
-  <div class="panel-head">
-    <div><div class="eyebrow">INCIDENT INVESTIGATION CENTER</div><h3>Διερεύνηση περιστατικών</h3>
-    <p>Acknowledge → Investigate → Resolve με αιτιολογία. Κάθε ενέργεια καταγράφεται.</p></div>
-    <button class="btn btn-primary" id="refreshBtn">↻ Ανανέωση</button>
-  </div>
-  <div class="metrics inv-metrics">
-    <button class="metric kpi" data-status="OPEN"><div class="metric-top"><span>OPEN</span><b class="red">●</b></div><strong id="kpiOpen">—</strong><small>Χωρίς ανάθεση</small></button>
-    <button class="metric kpi" data-status="ACKNOWLEDGED"><div class="metric-top"><span>ACKNOWLEDGED</span><b class="amber">●</b></div><strong id="kpiAck">—</strong><small>Ανατέθηκαν σε analyst</small></button>
-    <button class="metric kpi" data-status="INVESTIGATING"><div class="metric-top"><span>INVESTIGATING</span><b class="blue">●</b></div><strong id="kpiInv">—</strong><small>Υπό διερεύνηση</small></button>
-    <button class="metric kpi" data-status="RESOLVED"><div class="metric-top"><span>RESOLVED</span><b class="cyan">✓</b></div><strong id="kpiRes">—</strong><small id="kpiMttr">Μέσος χρόνος επίλυσης —</small></button>
-  </div>
-  <div class="filters">
-    <input id="searchInput" placeholder="Αναζήτηση ID, provider, ομάδας, analyst…">
-    <select id="statusFilter"><option value="ACTIVE">Ενεργά (Open / Ack / Investigating)</option><option value="">Όλες οι καταστάσεις</option><option>OPEN</option><option>ACKNOWLEDGED</option><option>INVESTIGATING</option><option>RESOLVED</option></select>
-    <select id="riskFilter"><option value="">Όλα τα severity</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
-    <select id="categoryFilter"><option value="">Όλες οι κατηγορίες</option></select>
-    <select id="providerFilter"><option value="">Όλοι οι providers</option></select>
-  </div>
-  <div class="table-wrap">
-    <table class="inv-table">
-      <thead><tr><th>INCIDENT</th><th>SEVERITY</th><th>AI PROVIDER</th><th>DETECTION CATEGORY</th><th>POLICY ACTION</th><th>ΗΜ/ΝΙΑ</th><th>STATUS</th><th class="right">ΕΝΕΡΓΕΙΕΣ</th></tr></thead>
-      <tbody id="incidentRows"><tr><td colspan="8" class="empty">Σύνδεσε το API για να φορτώσουν τα περιστατικά.</td></tr></tbody>
-    </table>
-  </div>
-  <div class="more-row" id="moreRow" hidden><button class="btn btn-outline" id="moreBtn">Εμφάνιση περισσότερων</button></div>
-  <div class="table-foot"><span id="rowCount">0 περιστατικά</span><span>Οι καθαροί έλεγχοι (ALLOW χωρίς ευρήματα) κλείνουν αυτόματα και δεν εμφανίζονται εδώ.</span></div>
+<div class="panel-head">
+<div><div class="eyebrow" data-i18n="admin.investigations.1"></div><h3 data-i18n="admin.investigations.2"></h3>
+<p data-i18n="admin.investigations.3"></p></div>
+<button class="btn btn-primary" data-i18n="admin.refreshBtn.1" id="refreshBtn"></button>
+</div>
+<div class="metrics inv-metrics">
+<button class="metric kpi" data-status="OPEN"><div class="metric-top"><span data-i18n="admin.investigations.4"></span><b class="red">●</b></div><strong id="kpiOpen">—</strong><small data-i18n="admin.investigations.5"></small></button>
+<button class="metric kpi" data-status="ACKNOWLEDGED"><div class="metric-top"><span data-i18n="admin.investigations.6"></span><b class="amber">●</b></div><strong id="kpiAck">—</strong><small data-i18n="admin.investigations.7"></small></button>
+<button class="metric kpi" data-status="INVESTIGATING"><div class="metric-top"><span data-i18n="admin.investigations.8"></span><b class="blue">●</b></div><strong id="kpiInv">—</strong><small data-i18n="admin.investigations.9"></small></button>
+<button class="metric kpi" data-status="RESOLVED"><div class="metric-top"><span data-i18n="admin.investigations.10"></span><b class="cyan">✓</b></div><strong id="kpiRes">—</strong><small data-i18n="admin.kpiMttr.1" id="kpiMttr"></small></button>
+</div>
+<div class="filters">
+<input data-i18n-attr="placeholder:admin.searchInput.1.placeholder" id="searchInput"/>
+<select id="statusFilter"><option data-i18n="admin.statusFilter.1" value="ACTIVE"></option><option data-i18n="admin.statusFilter.2" value=""></option><option data-i18n="admin.statusFilter.3"></option><option data-i18n="admin.statusFilter.4"></option><option data-i18n="admin.statusFilter.5"></option><option data-i18n="admin.statusFilter.6"></option></select>
+<select id="riskFilter"><option data-i18n="admin.riskFilter.1" value=""></option><option data-i18n="admin.riskFilter.2"></option><option data-i18n="admin.riskFilter.3"></option><option data-i18n="admin.riskFilter.4"></option><option data-i18n="admin.riskFilter.5"></option></select>
+<select id="categoryFilter"><option data-i18n="admin.categoryFilter.1" value=""></option></select>
+<select id="providerFilter"><option data-i18n="admin.providerFilter.1" value=""></option></select>
+</div>
+<div class="table-wrap">
+<table class="inv-table">
+<thead><tr><th data-i18n="admin.investigations.11"></th><th data-i18n="admin.investigations.12"></th><th data-i18n="admin.investigations.13"></th><th data-i18n="admin.investigations.14"></th><th data-i18n="admin.investigations.15"></th><th data-i18n="admin.investigations.16"></th><th data-i18n="admin.investigations.17"></th><th class="right" data-i18n="admin.investigations.18"></th></tr></thead>
+<tbody id="incidentRows"><tr><td class="empty" colspan="8" data-i18n="admin.incidentRows.1"></td></tr></tbody>
+</table>
+</div>
+<div class="more-row" hidden="" id="moreRow"><button class="btn btn-outline" data-i18n="admin.moreBtn.1" id="moreBtn"></button></div>
+<div class="table-foot"><span data-i18n="admin.rowCount.1" id="rowCount"></span><span data-i18n="admin.investigations.19"></span></div>
 </section>
-
 <!-- ================= DLP policy matrix ================= -->
 <section class="panel" id="dlp-policy">
-  <div class="panel-head">
-    <div><div class="eyebrow">DLP & CONTENT FILTERING</div><h3>Πολιτική ενεργειών ανά κατηγορία δεδομένων</h3>
-    <p>Η αυστηρότερη ενέργεια κερδίζει: BLOCK › WARN › REDACT › ALLOW. Το REDACT γίνεται με αναστρέψιμα ψευδώνυμα που επανέρχονται μόνο τοπικά.</p></div>
-  </div>
-  <div class="table-wrap"><table class="policy-table">
-    <thead><tr><th>ΚΑΤΗΓΟΡΙΑ ΔΕΔΟΜΕΝΩΝ</th><th>ΣΥΓΚΕΚΡΙΜΕΝΟΣ ΤΥΠΟΣ</th><th>ΕΝΕΡΓΕΙΑ</th><th>ΑΙΤΙΟΛΟΓΗΣΗ</th></tr></thead>
-    <tbody id="policyRows"><tr class="static"><td colspan="4" class="empty">Φόρτωση πολιτικής…</td></tr></tbody>
-  </table></div>
-</section>
-
-<section class="panel shadow-panel" id="shadow-radar">
-<div class="panel-head"><div><div class="eyebrow">AI ASSET DISCOVERY</div><h3>AI Shadow Radar</h3><p>Ανακάλυψη AI εργαλείων από opt-in browser telemetry. Καταγράφονται μόνο domain και team label.</p></div><div class="radar-actions"><button class="btn btn-outline" id="seedShadowBtn">＋ Demo data</button><button class="btn btn-primary" id="refreshShadowBtn">↻ Ανανέωση</button></div></div>
-<div class="shadow-metrics">
- <article class="metric"><div class="metric-top"><span>AI TOOLS IN INVENTORY</span><b>◉</b></div><strong id="shadowToolsMetric">—</strong><small>Καταχωρισμένα AI domains</small></article>
- <article class="metric"><div class="metric-top"><span>UNAPPROVED TOOLS</span><b class="red">⚑</b></div><strong id="shadowUnapprovedMetric">—</strong><small>Χρειάζονται policy review</small></article>
- <article class="metric"><div class="metric-top"><span>VISITS · 7 DAYS</span><b class="cyan">↗</b></div><strong id="shadowEventsMetric">—</strong><small>Παρατηρημένες επισκέψεις</small></article>
- <article class="metric"><div class="metric-top"><span>TEAMS OBSERVED</span><b>▦</b></div><strong id="shadowTeamsMetric">—</strong><small>Ομαδικές ετικέτες, όχι ονόματα</small></article>
+<div class="panel-head">
+<div><div class="eyebrow" data-i18n="admin.dlp-policy.1"></div><h3 data-i18n="admin.dlp-policy.2"></h3>
+<p data-i18n="admin.dlp-policy.3"></p></div>
 </div>
-<div class="radar-note"><b>Privacy by design:</b> το Shadow Radar καταγράφει μόνο domain/team metadata. Οι έλεγχοι prompts του Prompt Guard εμφανίζονται στο Investigation Center με πηγή «Extension».</div>
-<div class="panel-subhead"><div><b>AI Tool Inventory</b><small>Η κατάσταση εγκρίνεται από τον administrator και δεν αποτελεί αυτόματη αξιολόγηση του vendor.</small></div></div>
-<div class="table-wrap"><table class="radar-table"><thead><tr><th>PROVIDER</th><th>DOMAIN</th><th>STATUS / POLICY</th><th>VISITS · 7D</th><th>TEAMS</th><th>LAST SEEN</th></tr></thead><tbody id="shadowToolRows"><tr><td colspan="6" class="empty">Σύνδεσε το API για να φορτώσει το inventory.</td></tr></tbody></table></div>
-<div class="panel-subhead"><div><b>Recent discovery events</b><small>Κάθε εγγραφή αντιστοιχεί σε επίσκεψη σε αναγνωρισμένο AI domain.</small></div></div>
-<div class="table-wrap"><table class="radar-table"><thead><tr><th>PROVIDER</th><th>DOMAIN</th><th>TEAM</th><th>STATUS AT EVENT</th><th>SOURCE</th><th>OBSERVED</th></tr></thead><tbody id="shadowEventRows"><tr><td colspan="6" class="empty">Δεν υπάρχουν ακόμη discovery events.</td></tr></tbody></table></div>
-<div class="table-foot"><span id="shadowRowCount">0 AI tools</span><span>Τα demo events επισημαίνονται ως synthetic-demo</span></div>
+<div class="table-wrap"><table class="policy-table">
+<thead><tr><th data-i18n="admin.dlp-policy.4"></th><th data-i18n="admin.dlp-policy.5"></th><th data-i18n="admin.dlp-policy.6"></th><th data-i18n="admin.dlp-policy.7"></th></tr></thead>
+<tbody id="policyRows"><tr class="static"><td class="empty" colspan="4" data-i18n="admin.policyRows.1"></td></tr></tbody>
+</table></div>
 </section>
-
+<section class="panel shadow-panel" id="shadow-radar">
+<div class="panel-head"><div><div class="eyebrow" data-i18n="admin.shadow-radar.1"></div><h3 data-i18n="admin.shadow-radar.2"></h3><p data-i18n="admin.shadow-radar.3"></p></div><div class="radar-actions"><button class="btn btn-outline" data-i18n="admin.seedShadowBtn.1" id="seedShadowBtn"></button><button class="btn btn-primary" data-i18n="admin.refreshShadowBtn.1" id="refreshShadowBtn"></button></div></div>
+<div class="shadow-metrics">
+<article class="metric"><div class="metric-top"><span data-i18n="admin.shadow-radar.4"></span><b>◉</b></div><strong id="shadowToolsMetric">—</strong><small data-i18n="admin.shadow-radar.5"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.shadow-radar.6"></span><b class="red">⚑</b></div><strong id="shadowUnapprovedMetric">—</strong><small data-i18n="admin.shadow-radar.7"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.shadow-radar.8"></span><b class="cyan">↗</b></div><strong id="shadowEventsMetric">—</strong><small data-i18n="admin.shadow-radar.9"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.shadow-radar.10"></span><b>▦</b></div><strong id="shadowTeamsMetric">—</strong><small data-i18n="admin.shadow-radar.11"></small></article>
+</div>
+<div class="radar-note" data-i18n="admin.shadow-radar.12"><b data-i18n="admin.shadow-radar.13"></b></div>
+<div class="panel-subhead"><div><b data-i18n="admin.shadow-radar.14"></b><small data-i18n="admin.shadow-radar.15"></small></div></div>
+<div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.shadow-radar.16"></th><th data-i18n="admin.shadow-radar.17"></th><th data-i18n="admin.shadow-radar.18"></th><th data-i18n="admin.shadow-radar.19"></th><th data-i18n="admin.shadow-radar.20"></th><th data-i18n="admin.shadow-radar.21"></th></tr></thead><tbody id="shadowToolRows"><tr><td class="empty" colspan="6" data-i18n="admin.shadowToolRows.1"></td></tr></tbody></table></div>
+<div class="panel-subhead"><div><b data-i18n="admin.shadow-radar.22"></b><small data-i18n="admin.shadow-radar.23"></small></div></div>
+<div class="table-wrap"><table class="radar-table"><thead><tr><th data-i18n="admin.shadow-radar.24"></th><th data-i18n="admin.shadow-radar.25"></th><th data-i18n="admin.shadow-radar.26"></th><th data-i18n="admin.shadow-radar.27"></th><th data-i18n="admin.shadow-radar.28"></th><th data-i18n="admin.shadow-radar.29"></th></tr></thead><tbody id="shadowEventRows"><tr><td class="empty" colspan="6" data-i18n="admin.shadowEventRows.1"></td></tr></tbody></table></div>
+<div class="table-foot"><span data-i18n="admin.shadowRowCount.1" id="shadowRowCount"></span><span data-i18n="admin.shadow-radar.30"></span></div>
+</section>
 <section class="panel users-panel" id="users">
-  <div class="panel-head">
-    <div><div class="eyebrow">ACCESS MANAGEMENT</div><h3>Χρήστες και πρόσβαση</h3>
-    <p>Εγγραφή με email: ο χρήστης λαμβάνει πρόσκληση και ορίζει μόνος του τον κωδικό του. Κανείς άλλος δεν τον βλέπει.</p></div>
-    <button class="btn btn-outline" type="button" id="refreshUsersBtn">↻ Ανανέωση</button>
-  </div>
-  <div class="shadow-metrics">
-    <article class="metric"><div class="metric-top"><span>ΛΟΓΑΡΙΑΣΜΟΙ</span><b>◉</b></div><strong id="usersTotal">—</strong><small>Όλοι οι χρήστες</small></article>
-    <article class="metric"><div class="metric-top"><span>ΔΙΑΧΕΙΡΙΣΤΕΣ</span><b class="blue">★</b></div><strong id="usersAdmins">—</strong><small>Πρόσβαση στο Admin Console</small></article>
-    <article class="metric"><div class="metric-top"><span>ΕΚΚΡΕΜΕΙΣ ΠΡΟΣΚΛΗΣΕΙΣ</span><b class="amber">✉</b></div><strong id="usersInvited">—</strong><small>Δεν έχουν ενεργοποιηθεί ακόμα</small></article>
-    <article class="metric"><div class="metric-top"><span>ΑΠΕΝΕΡΓΟΠΟΙΗΜΕΝΟΙ</span><b class="red">⦸</b></div><strong id="usersDisabled">—</strong><small>Χωρίς πρόσβαση</small></article>
-  </div>
-
-  <form class="invite-card" id="inviteForm" novalidate>
-    <div class="panel-subhead"><div><b>Εγγραφή νέου χρήστη</b><small id="inviteHint">Θα σταλεί email πρόσκλησης που ισχύει 72 ώρες.</small></div></div>
-    <div class="invite-fields">
-      <label><span>Email</span><input id="inviteEmail" type="email" required maxlength="254" placeholder="name@company.gr" autocomplete="off"></label>
-      <label><span>Ονοματεπώνυμο</span><input id="inviteName" maxlength="80" placeholder="π.χ. Μαρία Παπαδάκη" autocomplete="off"></label>
-      <label><span>Ρόλος</span><select id="inviteRole"><option value="user">Χρήστης · User Dashboard</option><option value="admin">Διαχειριστής · Admin Console</option></select></label>
-      <button class="btn btn-primary" type="submit" id="inviteBtn">＋ Εγγραφή &amp; πρόσκληση</button>
-    </div>
-    <div class="invite-result" id="inviteResult" role="status" hidden></div>
-  </form>
-
-  <div class="filters users-filters">
-    <input id="userSearch" placeholder="Αναζήτηση ονόματος ή email…" aria-label="Αναζήτηση χρηστών">
-    <select id="userStatusFilter" aria-label="Κατάσταση"><option value="">Όλες οι καταστάσεις</option><option value="active">Ενεργοί</option><option value="invited">Εκκρεμεί πρόσκληση</option><option value="disabled">Απενεργοποιημένοι</option></select>
-    <select id="userRoleFilter" aria-label="Ρόλος"><option value="">Όλοι οι ρόλοι</option><option value="admin">Διαχειριστές</option><option value="user">Χρήστες</option></select>
-  </div>
-  <div class="table-wrap"><table class="users-table">
-    <thead><tr><th>ΧΡΗΣΤΗΣ</th><th>ΡΟΛΟΣ</th><th>ΚΑΤΑΣΤΑΣΗ</th><th>ΣΥΝΔΕΣΗ ΜΕ</th><th>ΤΕΛΕΥΤΑΙΑ ΣΥΝΔΕΣΗ</th><th class="right">ΕΝΕΡΓΕΙΕΣ</th></tr></thead>
-    <tbody id="userRows"><tr class="static"><td colspan="6" class="empty">Φόρτωση χρηστών…</td></tr></tbody>
-  </table></div>
-  <div class="table-foot"><span id="userCount">0 χρήστες</span><span>Η απενεργοποίηση αποσυνδέει αμέσως τον χρήστη από κάθε συσκευή.</span></div>
-
-  <div class="panel-subhead"><div><b>Ιστορικό λογαριασμών</b><small>Ποιος δημιούργησε, προσκάλεσε, άλλαξε ή αφαίρεσε λογαριασμούς.</small></div></div>
-  <ol class="acct-log" id="acctLog"><li class="muted">—</li></ol>
+<div class="panel-head">
+<div><div class="eyebrow" data-i18n="admin.users.1"></div><h3 data-i18n="admin.users.2"></h3>
+<p data-i18n="admin.users.3"></p></div>
+<button class="btn btn-outline" data-i18n="admin.refreshUsersBtn.1" id="refreshUsersBtn" type="button"></button>
+</div>
+<div class="shadow-metrics">
+<article class="metric"><div class="metric-top"><span data-i18n="admin.users.4"></span><b>◉</b></div><strong id="usersTotal">—</strong><small data-i18n="admin.users.5"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.users.6"></span><b class="blue">★</b></div><strong id="usersAdmins">—</strong><small data-i18n="admin.users.7"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.users.8"></span><b class="amber">✉</b></div><strong id="usersInvited">—</strong><small data-i18n="admin.users.9"></small></article>
+<article class="metric"><div class="metric-top"><span data-i18n="admin.users.10"></span><b class="red">⦸</b></div><strong id="usersDisabled">—</strong><small data-i18n="admin.users.11"></small></article>
+</div>
+<form class="invite-card" id="inviteForm" novalidate="">
+<div class="panel-subhead"><div><b data-i18n="admin.inviteForm.1"></b><small data-i18n="admin.inviteHint.1" id="inviteHint"></small></div></div>
+<div class="invite-fields">
+<label><span data-i18n="admin.inviteForm.2"></span><input autocomplete="off" data-i18n-attr="placeholder:admin.inviteEmail.1.placeholder" id="inviteEmail" maxlength="254" required="" type="email"/></label>
+<label><span data-i18n="admin.inviteForm.3"></span><input autocomplete="off" data-i18n-attr="placeholder:admin.inviteName.1.placeholder" id="inviteName" maxlength="80"/></label>
+<label><span data-i18n="admin.inviteForm.4"></span><select id="inviteRole"><option data-i18n="admin.inviteRole.1" value="user"></option><option data-i18n="admin.inviteRole.2" value="admin"></option></select></label>
+<button class="btn btn-primary" data-i18n="admin.inviteBtn.1" id="inviteBtn" type="submit"></button>
+</div>
+<div class="invite-result" hidden="" id="inviteResult" role="status"></div>
+</form>
+<div class="filters users-filters">
+<input data-i18n-attr="placeholder:admin.userSearch.1.placeholder;aria-label:admin.userSearch.2.aria_label" id="userSearch"/>
+<select data-i18n-attr="aria-label:admin.userStatusFilter.1.aria_label" id="userStatusFilter"><option data-i18n="admin.userStatusFilter.2" value=""></option><option data-i18n="admin.userStatusFilter.3" value="active"></option><option data-i18n="admin.userStatusFilter.4" value="invited"></option><option data-i18n="admin.userStatusFilter.5" value="disabled"></option></select>
+<select data-i18n-attr="aria-label:admin.userRoleFilter.1.aria_label" id="userRoleFilter"><option data-i18n="admin.userRoleFilter.2" value=""></option><option data-i18n="admin.userRoleFilter.3" value="admin"></option><option data-i18n="admin.userRoleFilter.4" value="user"></option></select>
+</div>
+<div class="table-wrap"><table class="users-table">
+<thead><tr><th data-i18n="admin.users.12"></th><th data-i18n="admin.users.13"></th><th data-i18n="admin.users.14"></th><th data-i18n="admin.users.15"></th><th data-i18n="admin.users.16"></th><th class="right" data-i18n="admin.users.17"></th></tr></thead>
+<tbody id="userRows"><tr class="static"><td class="empty" colspan="6" data-i18n="admin.userRows.1"></td></tr></tbody>
+</table></div>
+<div class="table-foot"><span data-i18n="admin.userCount.1" id="userCount"></span><span data-i18n="admin.users.18"></span></div>
+<div class="panel-subhead"><div><b data-i18n="admin.users.19"></b><small data-i18n="admin.users.20"></small></div></div>
+<ol class="acct-log" id="acctLog"><li class="muted">—</li></ol>
 </section>
-
 <section class="panel" id="extensions">
-  <div class="panel-head">
-    <div><div class="eyebrow">EXTENSION IDENTITIES</div><h3>Browser extensions</h3>
-    <p>Κάθε extension εγγράφεται με κωδικό μίας χρήσης (24 ώρες) και παίρνει δικά του credentials, που ανανεώνονται αυτόματα και ανακαλούνται από εδώ.</p></div>
-    <button class="btn btn-outline" type="button" id="refreshInstallsBtn">↻ Ανανέωση</button>
-  </div>
-  <form id="enrollForm" class="invite-form" autocomplete="off">
-    <label for="enrollTeam">Ομάδα</label>
-    <input id="enrollTeam" maxlength="40" placeholder="π.χ. Finance" required>
-    <button class="btn btn-primary" type="submit">Νέος κωδικός εγγραφής</button>
-  </form>
-  <div class="invite-result" id="enrollResult" hidden></div>
-  <div class="table-wrap"><table><thead><tr><th>INSTALL</th><th>ΟΜΑΔΑ</th><th>ΤΕΛΕΥΤΑΙΑ ΕΠΑΦΗ</th><th>ΛΗΞΗ</th><th>ΚΑΤΑΣΤΑΣΗ</th><th></th></tr></thead>
-  <tbody id="installRows"><tr class="static"><td colspan="6" class="empty">—</td></tr></tbody></table></div>
-  <h4>Αλλαγές πολιτικής ασφαλείας</h4>
-  <ul class="acct-log" id="policyAudit"><li class="muted">—</li></ul>
+<div class="panel-head">
+<div><div class="eyebrow" data-i18n="admin.extensions.1"></div><h3 data-i18n="admin.extensions.2"></h3>
+<p data-i18n="admin.extensions.3"></p></div>
+<button class="btn btn-outline" data-i18n="admin.refreshInstallsBtn.1" id="refreshInstallsBtn" type="button"></button>
+</div>
+<form autocomplete="off" class="invite-form" id="enrollForm">
+<label data-i18n="admin.enrollForm.1" for="enrollTeam"></label>
+<input data-i18n-attr="placeholder:admin.enrollTeam.1.placeholder" id="enrollTeam" maxlength="40" required=""/>
+<button class="btn btn-primary" data-i18n="admin.enrollForm.2" type="submit"></button>
+</form>
+<div class="invite-result" hidden="" id="enrollResult"></div>
+<div class="table-wrap"><table><thead><tr><th data-i18n="admin.extensions.4"></th><th data-i18n="admin.extensions.5"></th><th data-i18n="admin.extensions.6"></th><th data-i18n="admin.extensions.7"></th><th data-i18n="admin.extensions.8"></th><th></th></tr></thead>
+<tbody id="installRows"><tr class="static"><td class="empty" colspan="6">—</td></tr></tbody></table></div>
+<h4 data-i18n="admin.extensions.9"></h4>
+<ul class="acct-log" id="policyAudit"><li class="muted">—</li></ul>
 </section>
-
-
-<footer>NexGuard Security Console <span>•</span> Security today. Trust tomorrow.</footer>
+<footer data-i18n="admin.page.14"><span>•</span></footer>
 </main>
 </div>
-
-<dialog id="caseDialog" class="case">
-  <div class="case-head">
-    <div><div class="eyebrow" id="caseEyebrow">INCIDENT</div><h3 id="caseTitle">—</h3><div id="caseTags"></div></div>
-    <button class="close" id="closeCase">✕</button>
-  </div>
-  <div id="caseBody" class="case-body"><p class="muted">Φόρτωση…</p></div>
-  <form id="resolveForm" class="resolve-form" hidden>
-    <b>Resolve με αιτιολογία</b>
-    <label>Κατηγορία επίλυσης<select id="resolveCategory" required></select></label>
-    <label>Αιτιολογία<textarea id="resolveNote" minlength="10" maxlength="1000" required placeholder="Τι διαπιστώθηκε και τι έγινε. Μην γράφεις ευαίσθητα δεδομένα."></textarea></label>
-    <div class="case-actions"><button type="button" class="btn btn-outline" id="cancelResolve">Ακύρωση</button><button class="btn btn-primary" type="submit">✓ Κλείσιμο περιστατικού</button></div>
-  </form>
-  <div class="case-actions" id="caseActions"></div>
+<dialog class="case" id="caseDialog">
+<div class="case-head">
+<div><div class="eyebrow" data-i18n="admin.caseEyebrow.1" id="caseEyebrow"></div><h3 id="caseTitle">—</h3><div id="caseTags"></div></div>
+<button class="close" id="closeCase">✕</button>
+</div>
+<div class="case-body" id="caseBody"><p class="muted" data-i18n="admin.caseBody.1"></p></div>
+<form class="resolve-form" hidden="" id="resolveForm">
+<b data-i18n="admin.resolveForm.1"></b>
+<label data-i18n="admin.resolveForm.2"><select id="resolveCategory" required=""></select></label>
+<label data-i18n="admin.resolveForm.3"><textarea data-i18n-attr="placeholder:admin.resolveNote.1.placeholder" id="resolveNote" maxlength="1000" minlength="10" required=""></textarea></label>
+<div class="case-actions"><button class="btn btn-outline" data-i18n="admin.cancelResolve.1" id="cancelResolve" type="button"></button><button class="btn btn-primary" data-i18n="admin.resolveForm.4" type="submit"></button></div>
+</form>
+<div class="case-actions" id="caseActions"></div>
 </dialog>
-<script src="/assets/app.js?v=2.2.0"></script>
-<script src="js/core.js?v=2.2.0"></script>
-<script src="js/policy.js?v=2.2.0"></script>
-<script src="js/intelligence.js?v=2.2.0"></script>
-<script src="js/incidents.js?v=2.2.0"></script>
-<script src="js/shadow.js?v=2.2.0"></script>
-<script src="js/users.js?v=2.2.0"></script>
-<script src="js/installs.js?v=2.2.0"></script>
-<script src="js/main.js?v=2.2.0"></script>
+<script src="js/main.js?v=2.2.0" type="module"></script>
 </body>
 </html>

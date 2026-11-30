@@ -1,41 +1,45 @@
-/* Admin Console: Sensitive Data Intelligence (cards, trend and provider charts).
- * Loaded after /assets/app.js ($, esc, formatDate, shortDate, NG) and js/core.js. */
-"use strict";
+/* Admin Console section: Sensitive Data Intelligence (category cards, trend and provider charts). */
+import { $, esc, t, num } from "/assets/app.js";
+import { api, state, CATS, CAT_ORDER, catLabel, catChip, windowLabel, bucketLabelText, updateHeroStats } from "./core.js";
 
-// =================== 5. Sensitive Data Intelligence ===================
-document.querySelectorAll("#intelWindow button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("#intelWindow button").forEach(x => x.classList.toggle("on", x === b));
-  intelHours = Number(b.dataset.hours);
-  loadIntelligence();
-});
-$("intelTableBtn").onclick = () => {
-  const show = $("intelTable").hidden;
-  $("intelTable").hidden = !show; $("intelCharts").hidden = show;
-  $("intelTableBtn").setAttribute("aria-pressed", String(show));
-  $("intelTableBtn").textContent = show ? "◔ Γραφήματα" : "▤ Πίνακας";
-};
-async function loadIntelligence() {
+export function init() {
+  document.querySelectorAll("#intelWindow button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#intelWindow button").forEach(x => x.classList.toggle("on", x === b));
+    state.intelHours = Number(b.dataset.hours);
+    load();
+  });
+  $("intelTableBtn").onclick = () => {
+    const show = $("intelTable").hidden;
+    $("intelTable").hidden = !show; $("intelCharts").hidden = show;
+    $("intelTableBtn").setAttribute("aria-pressed", String(show));
+    $("intelTableBtn").textContent = t(show ? "admin.intel.show_charts" : "admin.intel.show_table");
+  };
+  let resizeTimer;
+  addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.intel) { drawTrend(); drawProviders(); } }, 150); });
+}
+
+export async function load() {
   try {
-    intel = await api(`/api/admin/intelligence?hours=${intelHours}`);
+    state.intel = await api(`/api/admin/intelligence?hours=${state.intelHours}`);
     renderIntelligence();
   } catch (err) {
     $("catCards").innerHTML = `<p class="empty">${esc(err.message)}</p>`;
   }
 }
 function renderIntelligence() {
-  const d = intel;
-  $("intelThreatNote").textContent = d.threat_signals ? ` · Επιπλέον ${d.threat_signals} σήματα prompt injection.` : "";
+  const d = state.intel;
+  $("intelThreatNote").textContent = d.threat_signals ? t("admin.intel.threat_note", { n: d.threat_signals }) : "";
   $("catCards").innerHTML = d.categories.map(c => `
     <article class="cat-card c-${c.key}">
-      <div class="cat-top"><span class="cat-name"><i></i>${esc(c.label)}</span><span class="cat-share">${c.share.toLocaleString("el-GR")}%</span></div>
-      <strong>${c.findings.toLocaleString("el-GR")}</strong><small>ευρήματα · ${c.incidents} συμβάντα</small>
-      <div class="share-bar" role="img" aria-label="${esc(c.label)}: ${c.share}% των ευρημάτων"><span data-share="${Number(c.share) || 0}"></span></div>
+      <div class="cat-top"><span class="cat-name"><i></i>${esc(c.label)}</span><span class="cat-share">${num(c.share)}%</span></div>
+      <strong>${num(c.findings)}</strong><small>${esc(t("admin.intel.card_sub", { n: c.incidents }))}</small>
+      <div class="share-bar" role="img" aria-label="${esc(t("admin.intel.share_label", { label: c.label, pct: c.share }))}"><span data-share="${Number(c.share) || 0}"></span></div>
       <p class="cat-ex">${esc(c.examples)}</p>
-      <div class="type-list">${c.types.length ? c.types.slice(0, 4).map(t => `<span>${esc(t.type)} <b>${t.findings}</b></span>`).join("") : '<span class="muted">Κανένα εύρημα</span>'}</div>
+      <div class="type-list">${c.types.length ? c.types.slice(0, 4).map(x => `<span>${esc(x.type)} <b>${x.findings}</b></span>`).join("") : `<span class="muted">${esc(t("admin.intel.no_findings"))}</span>`}</div>
     </article>`).join("");
   // Widths through the CSSOM (allowed by the CSP), not inline style attributes.
   $("catCards").querySelectorAll(".share-bar span[data-share]").forEach(s => { s.style.width = `${s.dataset.share}%`; });
-  $("trendLegend").innerHTML = CAT_ORDER.map(k => `<span class="c-${k}"><i class="dot"></i>${CATS[k].label}</span>`).join("");
+  $("trendLegend").innerHTML = CAT_ORDER.map(k => `<span class="c-${k}"><i class="dot"></i>${esc(catLabel(k))}</span>`).join("");
   drawTrend(); drawProviders(); renderIntelTable(); updateHeroStats();
 }
 // Time buckets aligned to the Unix epoch, exactly like the backend query.
@@ -65,8 +69,9 @@ function niceMax(v) {
   const p = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(st => st >= raw) * 4;
 }
-const tip = $("vizTip");
+const tip = () => $("vizTip");
 function showTip(evt, html) {
+  const tip = $("vizTip");
   tip.innerHTML = html; tip.hidden = false;
   const r = tip.getBoundingClientRect();
   let x = evt.clientX + 14, y = evt.clientY + 14;
@@ -74,7 +79,7 @@ function showTip(evt, html) {
   if (y + r.height > innerHeight - 8) y = evt.clientY - r.height - 14;
   tip.style.left = `${x}px`; tip.style.top = `${y}px`;
 }
-function hideTip() { tip.hidden = true; }
+function hideTip() { tip().hidden = true; }
 function roundedTop(x, y, w, h, r) {
   r = Math.min(r, w / 2, h);
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
@@ -99,10 +104,10 @@ function monotonePath(pts, move = true) {
   return d;
 }
 function drawTrend() {
-  const el = $("trendChart");
+  const el = $("trendChart"), intel = state.intel;
   const size = intel.bucket_seconds;
-  $("trendTitle").textContent = `Ευρήματα ${BUCKET_LABEL[size] || ""}`;
-  const byDay = Object.fromEntries((intel.trend || []).map(t => [t.bucket, t]));
+  $("trendTitle").textContent = t("admin.intel.trend_title", { bucket: bucketLabelText(size) });
+  const byDay = Object.fromEntries((intel.trend || []).map(x => [x.bucket, x]));
   const days = bucketRange(intel.hours, size);
   const val = (d, k) => byDay[d]?.[k] || 0;
   const totals = days.map(d => CAT_ORDER.reduce((n, k) => n + val(d, k), 0));
@@ -113,7 +118,7 @@ function drawTrend() {
   // cumulative tops per category, bottom -> top in fixed category order
   const cum = []; let lower = days.map(() => 0);
   CAT_ORDER.forEach(k => { const upper = lower.map((v, i) => v + val(days[i], k)); cum.push({ k, lower, upper }); lower = upper; });
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Ευρήματα ανά χρονικό διάστημα και κατηγορία"><defs>` +
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="TREND_LABEL"><defs>` +
     CAT_ORDER.map(k => `<linearGradient id="g-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${CATS[k].color}" stop-opacity=".55"/><stop offset="1" stop-color="${CATS[k].color}" stop-opacity=".12"/></linearGradient>`).join("") + `</defs>`;
   for (let i = 0; i <= 4; i++) {
     const v = max * i / 4, yy = y(v);
@@ -134,9 +139,9 @@ function drawTrend() {
   svg += `<g class="cross" visibility="hidden"><line class="cross-line" y1="${T}" y2="${H - B}"/>` +
     CAT_ORDER.map(k => `<circle r="4.5" fill="${CATS[k].color}" stroke="#1e2453" stroke-width="2" data-k="${k}"/>`).join("") + `</g>`;
   svg += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/>`;
-  const sum = CAT_ORDER.map(k => `${CATS[k].label}: ${days.reduce((n, d) => n + val(d, k), 0)}`).join(", ");
-  svg = svg.replace('aria-label="Ευρήματα ανά χρονικό διάστημα και κατηγορία"',
-    `aria-label="Ευρήματα ${esc(BUCKET_LABEL[size] || "")}, ${esc(WINDOW_LABEL[intel.hours] || "")}. Σύνολα: ${esc(sum)}. Αναλυτικά στην προβολή Πίνακας."`);
+  const sum = CAT_ORDER.map(k => `${catLabel(k)}: ${days.reduce((n, d) => n + val(d, k), 0)}`).join(", ");
+  svg = svg.replace('aria-label="TREND_LABEL"',
+    `aria-label="${esc(t("admin.intel.trend_aria", { bucket: bucketLabelText(size), window: windowLabel(intel.hours), totals: sum }))}"`);
   el.innerHTML = svg + "</svg>";
   const cross = el.querySelector(".cross"), line = el.querySelector(".cross-line"), hit = el.querySelector(".hit");
   hit.onmousemove = e => {
@@ -151,19 +156,19 @@ function drawTrend() {
       c.setAttribute("visibility", upper[i] > lower[i] ? "visible" : "hidden");
     });
     showTip(e, `<b>${bucketTitle(d, size)}</b>` +
-      CAT_ORDER.map(k => `<span class="tip-row c-${k}"><i class="dot"></i>${CATS[k].label}<b>${val(d, k)}</b></span>`).join("") +
-      `<span class="tip-row total">Σύνολο<b>${totals[i]}</b></span>`);
+      CAT_ORDER.map(k => `<span class="tip-row c-${k}"><i class="dot"></i>${esc(catLabel(k))}<b>${val(d, k)}</b></span>`).join("") +
+      `<span class="tip-row total">${esc(t("admin.intel.total"))}<b>${totals[i]}</b></span>`);
   };
   hit.onmouseleave = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
 }
 function drawProviders() {
   const el = $("providerChart");
-  const rows = (intel.providers || []).slice(0, 8);
-  if (!rows.length) { el.innerHTML = '<p class="empty">Δεν υπάρχουν ευρήματα σε αυτό το διάστημα.</p>'; return; }
+  const rows = (state.intel.providers || []).slice(0, 8);
+  if (!rows.length) { el.innerHTML = `<p class="empty">${esc(t("admin.intel.no_findings_window"))}</p>`; return; }
   const W = Math.max(300, el.clientWidth || 400), rowH = 30, L = 92, R = 40, H = rows.length * rowH + 6;
   const max = Math.max(...rows.map(r => r.findings));
   const sx = v => (W - L - R) * v / max;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Ευρήματα ανά AI provider">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="PROVIDER_LABEL">`;
   rows.forEach((p, i) => {
     const yy = i * rowH + 7, bh = 12;
     let x = L;
@@ -177,22 +182,23 @@ function drawProviders() {
     });
     svg += `<text x="${L + sx(p.findings) + 6}" y="${yy + 11}" class="axis">${p.findings}</text>`;
   });
-  svg = svg.replace('aria-label="Ευρήματα ανά AI provider"',
-    `aria-label="Ευρήματα ανά AI provider: ${esc(rows.map(r => `${r.provider} ${r.findings}`).join(", "))}"`);
+  svg = svg.replace('aria-label="PROVIDER_LABEL"',
+    `aria-label="${esc(t("admin.intel.provider_aria", { list: rows.map(r => `${r.provider} ${r.findings}`).join(", ") }))}"`);
   el.innerHTML = svg + "</svg>";
   el.querySelectorAll(".seg-mark").forEach(m => {
     const p = rows[Number(m.dataset.p)], k = m.dataset.k;
-    m.onmousemove = e => showTip(e, `<b>${esc(p.provider)}</b><br><span class="tip-row c-${k}"><i class="dot"></i>${CATS[k].label}<b>${p[k]}</b></span><span class="tip-row total">Σύνολο provider<b>${p.findings}</b></span>`);
+    m.onmousemove = e => showTip(e, `<b>${esc(p.provider)}</b><br><span class="tip-row c-${k}"><i class="dot"></i>${esc(catLabel(k))}<b>${p[k]}</b></span><span class="tip-row total">${esc(t("admin.intel.provider_total"))}<b>${p.findings}</b></span>`);
     m.onmouseleave = hideTip;
   });
 }
 function renderIntelTable() {
-  const d = intel;
-  $("intelTable").innerHTML = `<table><thead><tr><th>ΚΑΤΗΓΟΡΙΑ</th><th>ΕΥΡΗΜΑΤΑ</th><th>ΠΟΣΟΣΤΟ</th><th>ΣΥΜΒΑΝΤΑ</th><th>ΤΥΠΟΙ</th></tr></thead><tbody>` +
-    d.categories.map(c => `<tr class="static"><td>${catChip(c.key)}</td><td>${c.findings}</td><td>${c.share}%</td><td>${c.incidents}</td><td>${esc(c.types.map(t => `${t.type} (${t.findings})`).join(", ") || "—")}</td></tr>`).join("") +
-    `</tbody></table><table><thead><tr><th>AI PROVIDER</th>${CAT_ORDER.map(k => `<th>${CATS[k].label.toUpperCase()}</th>`).join("")}<th>ΣΥΝΟΛΟ</th></tr></thead><tbody>` +
+  const d = state.intel;
+  const th = key => `<th>${esc(t(key))}</th>`;
+  $("intelTable").innerHTML = `<table><thead><tr>${["admin.intel.th_category", "admin.intel.th_findings", "admin.intel.th_share", "admin.intel.th_incidents", "admin.intel.th_types"].map(th).join("")}</tr></thead><tbody>` +
+    d.categories.map(c => `<tr class="static"><td>${catChip(c.key)}</td><td>${c.findings}</td><td>${c.share}%</td><td>${c.incidents}</td><td>${esc(c.types.map(x => `${x.type} (${x.findings})`).join(", ") || "—")}</td></tr>`).join("") +
+    `</tbody></table><table><thead><tr>${th("admin.intel.th_provider")}${CAT_ORDER.map(k => `<th>${esc(catLabel(k).toUpperCase())}</th>`).join("")}${th("admin.intel.th_total")}</tr></thead><tbody>` +
     (d.providers.length ? d.providers.map(p => `<tr class="static"><td>${esc(p.provider)}</td>${CAT_ORDER.map(k => `<td>${p[k]}</td>`).join("")}<td><b>${p.findings}</b></td></tr>`).join("") : '<tr class="static"><td colspan="7" class="empty">—</td></tr>') +
     `</tbody></table>`;
 }
-let resizeTimer;
-addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (intel) { drawTrend(); drawProviders(); } }, 150); });
+
+export default { id: "intelligence", init, load };

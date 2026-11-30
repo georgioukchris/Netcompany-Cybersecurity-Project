@@ -71,17 +71,24 @@ def test_page_links_are_real_and_fonts_shared(path):
     assert "/assets/fonts.css" in text
 
 
+@pytest.mark.parametrize("path", PAGES, ids=rel)
+def test_each_page_has_one_module_entry_point(path):
+    scripts = re.findall(r"<script[^>]*>", path.read_text(encoding="utf-8"))
+    assert len(scripts) == 1 and 'type="module"' in scripts[0], "one <script type=module>; it imports the rest"
+
+
 @pytest.mark.parametrize("page", ["user-dashboard", "technical-dashboard"])
 def test_dashboards_use_the_shared_client_and_keep_no_credentials(page):
-    html = (FRONTEND / page / "index.html").read_text(encoding="utf-8")
-    assert html.index("/assets/app.js") < html.index('src="', html.index("/assets/app.js") + 1), \
-        "/assets/app.js must load before the page scripts"
-    code = "\n".join(p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js"))
-    assert "localStorage" not in code and "sessionStorage" not in code
-    assert "X-Admin-Token" not in code
-    assert "fetch(" not in code, "use NG.api (session cookie, 401 -> login, error details)"
+    code = {p: p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js")}
+    assert any('from "/assets/app.js"' in c for c in code.values())
+    joined = "\n".join(code.values())
+    assert "localStorage" not in joined and "sessionStorage" not in joined
+    assert "X-Admin-Token" not in joined
+    assert "fetch(" not in joined, "use NG.api (session cookie, 401 -> login, error details)"
+    assert not re.search(r"\bwindow\.\w+\s*=", joined), "modules export what they share; no globals"
 
 
 def test_status_messages_are_announced():
     html = (FRONTEND / "user-dashboard" / "index.html").read_text(encoding="utf-8")
-    assert re.search(r'id="securityStatus"[^>]*aria-live="polite"', html)
+    tag = re.search(r'<[^>]*id="securityStatus"[^>]*>', html).group(0)
+    assert 'aria-live="polite"' in tag

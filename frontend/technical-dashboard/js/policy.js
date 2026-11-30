@@ -1,8 +1,8 @@
-/* Admin Console: DLP policy matrix (read-only).
- * Loaded after /assets/app.js ($, esc, formatDate, shortDate, NG) and js/core.js. */
-"use strict";
+/* Admin Console section: DLP policy matrix (read-only). */
+import { $, esc } from "/assets/app.js";
+import { api, policyTags } from "./core.js";
 
-async function loadPolicy() {
+export async function load() {
   try {
     const data = await api("/api/admin/policy");
     $("policyRows").innerHTML = data.rows.map(r => `<tr class="static">
@@ -12,3 +12,5 @@ async function loadPolicy() {
       <td>${esc(r.why)}</td></tr>`).join("");
   } catch (err) { $("policyRows").innerHTML = `<tr class="static"><td colspan="4" class="empty">${esc(err.message)}</td></tr>`; }
 }
+
+export default { id: "dlp-policy", load };

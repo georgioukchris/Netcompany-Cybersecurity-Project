@@ -30,13 +30,17 @@
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
 ├── scripts/                  repo tooling (set_version.py)
 ├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
-├── frontend/                 static pages (no build step)
-│   ├── shared/               served at /assets/: app.js (API client, session, toasts, confirm dialog),
-│   │                         ui.css, fonts.css, nexguard.css, fonts/, img/  (the only copy of each asset)
-│   ├── technical-dashboard/  /admin/: index.html, style.css, js/ (core, policy, intelligence, incidents,
-│   │                         shadow, users, installs, main: one file per section, main.js last)
-│   ├── user-dashboard/       /app/  (Secure AI Chat, extension download)
-│   ├── login/, website/      /login/, /
+├── frontend/                 static pages, ES modules, no build step
+│   ├── shared/               served at /assets/ (the only copy of each asset)
+│   │   ├── app.js            module: $, esc, dates, NG.api / session / toast / confirmDialog / every, re-exports i18n
+│   │   ├── i18n.js           module: initI18n, t, tn, translate (texts from i18n/<lang>.json)
+│   │   ├── i18n/el.json      every visible text of every page
+│   │   ├── theme.css         dashboards: design tokens, top bar, buttons, tags, panel headings
+│   │   ├── ui.css            toasts, confirm dialog, category colours, i18n loading state
+│   │   ├── fonts.css, nexguard.css (website + login), fonts/, img/
+│   ├── technical-dashboard/  /admin/: index.html, style.css, js/main.js (entry) + one module per section
+│   ├── user-dashboard/       /app/: index.html, style.css, app.js (entry)
+│   ├── login/, website/      /login/, /  (login.js, site.js entries)
 ├── docs/                     architecture, extension guide, security reports
 ├── Dockerfile, docker-compose.yml, Makefile
 └── .github/workflows/security.yml   CI: gitleaks, pip-audit, bandit, pytest, node tests, docker build + trivy
@@ -86,18 +90,34 @@ the `LAST_SEEN_RESOLUTION_S` pattern (write only when stale) instead of an UPDAT
 
 ## Front-end
 
-- Every page loads `/assets/fonts.css`; dashboards load `/assets/app.js` before their own scripts and use
-  `NG.api(path, { json })` (session cookie, 401 → login, error details), `NG.toast(...)`,
-  `NG.confirmDialog(...)` and `NG.every(seconds, fn)` (polling only while the tab is visible).
-- The CSP has no `'unsafe-inline'`: no `<script>`/`<style>` blocks, no `style=` or `on*=` attributes, not even
-  in JS template strings. Colours are classes (`.c-PERSONAL` … in `ui.css`); computed sizes go through the
-  CSSOM (`el.style.width = …`).
-- New Admin Console section: add `js/<section>.js` (after `core.js`, before `main.js`) and its loader to
-  `loadDashboard()` in `core.js`.
-- Images and fonts live only in `shared/`; `test_frontend_static.py` rejects copies, images over 100 KB,
-  `?v=` keys that differ from `VERSION`, inline styles/scripts and `alert`/`confirm`.
-  `tests/e2e/test_frontend_browser.py` opens the four pages in headless Chromium with the production CSP and
-  synthetic API answers: any JavaScript error or CSP violation fails it.
+**Modules.** Each page has exactly one `<script type="module">`; it imports what it needs
+(`import { $, NG, t } from "/assets/app.js"`). Nothing is shared through globals.
+`NG.api(path, { json })` (session cookie, 401 → login, error details), `NG.toast`, `NG.confirmDialog`,
+`NG.every(seconds, fn)` (polling only while the tab is visible).
+
+**Admin Console sections.** `technical-dashboard/js/main.js` has a list `SECTIONS`. A section is a module that
+exports `{ id, init(), load() }`: `id` is its `<section id>` (tab highlighting), `init` wires its buttons once,
+`load` (re)loads its data (the hero "Ανανέωση" reloads every section). Shared data is in `state` (`core.js`).
+New section = new `js/<name>.js` + one line in `SECTIONS` + its `<section>` in `index.html`.
+
+**Texts (i18n).** Every visible text is in `shared/i18n/el.json`.
+- HTML: `<h3 data-i18n="admin.users.2"></h3>`; a text that wraps child elements uses `{0}`, `{1}`… and the same
+  child nodes are put back (ids and JS references survive); attributes: `data-i18n-attr="placeholder:key;…"`.
+- JS: `t("admin.case.resolved", { id })`, plurals `tn("admin.incidents.new", n)` (`_one` / `_other` keys).
+- Texts are always inserted as text, never HTML. Server texts (API error details, policy rows, recommendations)
+  come from the backend as they are.
+- New language: copy `el.json` to `<lang>.json` and translate the values; it is chosen by `<html lang>` or
+  `localStorage["ng.lang"]`. `test_i18n.py` checks keys, placeholders and that no text is left in HTML or JS.
+
+**Styles.** Dashboards load `/assets/theme.css` (tokens, top bar, buttons, tags, panel headings) before their own
+`style.css`, which keeps only page layout and the few values that differ. The CSP has no `'unsafe-inline'`: no
+`<script>`/`<style>` blocks, no `style=` or `on*=` attributes, not even in JS template strings; colours are classes
+(`.c-PERSONAL` … in `ui.css`), computed sizes go through the CSSOM.
+
+**Tests.** `test_frontend_static.py` (one module entry per page, no duplicated assets, image sizes, `?v=` = `VERSION`,
+no inline styles/scripts, no `alert`/`confirm`), `test_i18n.py` (catalog rules above), and
+`tests/e2e/test_frontend_browser.py`: the four pages in headless Chromium with the production CSP and synthetic API
+answers, including a made-up second language; any JavaScript error, CSP violation or missing key fails it.
 
 ## Release a new version
 

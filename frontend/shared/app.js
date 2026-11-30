@@ -1,29 +1,34 @@
-/* NexGuard shared front-end helpers (served at /assets/app.js).
+/* NexGuard shared front-end helpers (ES module, served at /assets/app.js).
  *
- * Every page served by the backend loads this file first. It holds what each page used to copy:
- * DOM / escaping / date helpers, the API client (session cookie, 401 -> login), the signed-in
- * session, logout, toasts and the confirm dialog. A new page includes it and calls
- * NG.initSession(...); nothing here is page-specific.
+ *   import { $, esc, NG } from "/assets/app.js";
+ *
+ * What every page used to copy: DOM / escaping / date helpers, the API client (session cookie,
+ * 401 -> login), the signed-in session, logout, toasts, the confirm dialog and polling.
+ * Texts come from the i18n catalog (/assets/i18n.js). Nothing here is page-specific.
  */
-"use strict";
+import { t, locale } from "/assets/i18n.js";
 
-const $ = id => document.getElementById(id);
+export { t, tn, has, locale, initI18n, translate } from "/assets/i18n.js";
+
+export const $ = id => document.getElementById(id);
 
 /** HTML-escape any value for use inside a template string that becomes innerHTML. */
-function esc(value) {
+export function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function formatDate(value) {
+export function formatDate(value) {
   if (!value) return "—";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString("el-GR");
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString(locale());
 }
-function shortDate(value) {
+export function shortDate(value) {
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("el-GR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(locale(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+/** Number in the page locale (1.234,5 in Greek). */
+export const num = n => Number(n || 0).toLocaleString(locale());
 
-const NG = (() => {
+export const NG = (() => {
   const JSON_HEADERS = { "Content-Type": "application/json" };
   let session = null;
 
@@ -38,8 +43,8 @@ const NG = (() => {
       options.body = JSON.stringify(json);
     }
     const response = await fetch(path, { credentials: "same-origin", ...options });
-    if (response.status === 401) { location.assign(loginUrl()); throw new Error("Η σύνδεση έληξε."); }
-    const data = await response.json().catch(() => ({ detail: "Μη έγκυρη απάντηση από τον server." }));
+    if (response.status === 401) { location.assign(loginUrl()); throw new Error(t("common.session_expired")); }
+    const data = await response.json().catch(() => ({ detail: t("common.bad_response") }));
     if (!response.ok) {
       const detail = Array.isArray(data.detail) ? data.detail.map(d => d.msg).join("; ") : data.detail;
       const error = new Error(detail || `HTTP ${response.status}`);
@@ -58,7 +63,7 @@ const NG = (() => {
     } catch { session = null; }
     if (!session) return null;
     if ($("userName")) $("userName").textContent = session.name;
-    if ($("userRole")) $("userRole").textContent = roleLabel ? roleLabel(session) : (session.role === "admin" ? "Διαχειριστής" : "Χρήστης");
+    if ($("userRole")) $("userRole").textContent = roleLabel ? roleLabel(session) : t(session.role === "admin" ? "common.role_admin" : "common.role_user");
     if ($("userChip")) $("userChip").hidden = false;
     if ($("logoutBtn")) { $("logoutBtn").hidden = false; $("logoutBtn").onclick = logout; }
     return session;
@@ -88,7 +93,7 @@ const NG = (() => {
     if (kind === "error") el.setAttribute("role", "alert");
     const text = document.createElement("span"); text.textContent = message;
     const close = document.createElement("button");
-    close.type = "button"; close.className = "toast-close"; close.textContent = "✕"; close.setAttribute("aria-label", "Κλείσιμο");
+    close.type = "button"; close.className = "toast-close"; close.textContent = "✕"; close.setAttribute("aria-label", t("common.close"));
     close.onclick = () => el.remove();
     el.append(text, close);
     toastHost().append(el);
@@ -99,7 +104,7 @@ const NG = (() => {
 
   // ---------------------------------------------------------------- confirm dialog
   /** In-page replacement for window.confirm(). Resolves true (OK) or false (cancel / Esc). */
-  function confirmDialog(message, { title = "Επιβεβαίωση", ok = "Συνέχεια", cancel = "Ακύρωση", danger = false } = {}) {
+  function confirmDialog(message, { title = t("common.confirm_title"), ok = t("common.continue"), cancel = t("common.cancel"), danger = false } = {}) {
     return new Promise(resolve => {
       const dlg = document.createElement("dialog");
       dlg.className = "confirm-dialog";

@@ -1,89 +1,85 @@
-<!doctype html>
-<html lang="el">
+<!DOCTYPE html>
+
+<html class="i18n-pending" lang="el">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b1024">
-<meta name="robots" content="noindex">
-<title>Σύνδεση — NexGuard</title>
-<link rel="icon" type="image/png" href="/assets/img/favicon.png?v=2.2.0">
-<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2.2.0">
-<link rel="stylesheet" href="/assets/fonts.css?v=2.2.0">
-<link rel="stylesheet" href="/assets/nexguard.css?v=2.2.0">
-<link rel="stylesheet" href="login.css?v=2.2.0">
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="#0b1024" name="theme-color"/>
+<meta content="noindex" name="robots"/>
+<title data-i18n="login.page.1">Σύνδεση — NexGuard</title>
+<link href="/assets/img/favicon.png?v=2.2.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.2.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/nexguard.css?v=2.2.0" rel="stylesheet"/>
+<link href="login.css?v=2.2.0" rel="stylesheet"/>
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"><span class="glow g1"></span><span class="glow g2"></span><span class="horizon"></span></div>
-
+<div aria-hidden="true" class="backdrop"><span class="glow g1"></span><span class="glow g2"></span><span class="horizon"></span></div>
 <main class="shell">
-  <!-- brand side -->
-  <section class="brand-side" aria-label="NexGuard">
-    <a class="logo" href="/"><img src="/assets/img/nexguard-mark.webp?v=2.2.0" alt="" width="68" height="40"><span><span class="wordmark">NEXGUARD</span><span class="tagline">Intelligent AI security platform</span></span></a>
-    <div class="hero-mark" aria-hidden="true"><img src="/assets/img/nexguard-emblem.webp?v=2.2.0" alt=""></div>
-    <h2>Χρησιμοποίησε AI χωρίς να εκθέτεις τα δεδομένα σου.</h2>
-    <ul class="points">
-      <li><span class="ico">🛡</span><div><b>Protect your data</b><small>ΑΦΜ, IBAN και email φεύγουν μόνο ως ψευδώνυμα.</small></div></li>
-      <li><span class="ico">◎</span><div><b>Detect threats</b><small>Κωδικοί και κλειδιά μπλοκάρονται πριν φύγουν.</small></div></li>
-      <li><span class="ico">⚙</span><div><b>Control AI risks</b><small>Ένα σημείο ελέγχου για ChatGPT, Gemini και Claude.</small></div></li>
-      <li><span class="ico">🔒</span><div><b>Ensure compliance</b><small>Καταγραφή μόνο μεταδεδομένων, για GDPR.</small></div></li>
-    </ul>
-  </section>
-
-  <!-- form side -->
-  <section class="card glass" aria-live="polite">
-    <div id="alert" class="alert" role="alert" hidden></div>
-
-    <!-- already signed in -->
-    <div id="vSigned" class="view" hidden>
-      <p class="eyebrow">Είσαι ήδη συνδεδεμένος</p>
-      <h1 id="signedName">—</h1>
-      <p class="muted" id="signedEmail"></p>
-      <a class="btn btn-primary wide" id="continueBtn" href="/app/">Συνέχεια →</a>
-      <button class="btn btn-ghost wide" type="button" id="logoutBtn">Αποσύνδεση</button>
-    </div>
-
-    <!-- sign in -->
-    <div id="vSignin" class="view">
-      <p class="eyebrow">Καλώς ήρθες</p>
-      <h1>Σύνδεση</h1>
-      <p class="muted lead">Συνδέσου για να συνεχίσεις στο NexGuard.</p>
-      <form id="signinForm" novalidate>
-        <label class="field"><span>Email</span>
-          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="name@company.gr"></label>
-        <label class="field"><span>Κωδικός</span>
-          <span class="pw"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200">
-          <button type="button" class="eye" data-toggle="password" aria-label="Εμφάνιση κωδικού">👁</button></span></label>
-        <div class="row">
-          <label class="check"><input type="checkbox" id="remember"> <span>Να με θυμάσαι (30 ημέρες)</span></label>
-        </div>
-        <button class="btn btn-primary wide" type="submit" id="signinBtn">Σύνδεση</button>
-      </form>
-    </div>
-
-    <!-- reset password (link from email) -->
-    <div id="vReset" class="view" hidden>
-      <p class="eyebrow" id="resetEyebrow">Νέος κωδικός</p>
-      <h1 id="resetTitle">Όρισε νέο κωδικό</h1>
-      <p class="muted lead" id="resetIntro" hidden>Καλώς ήρθες στο NexGuard! Όρισε τον κωδικό σου για να ενεργοποιήσεις τον λογαριασμό.</p>
-      <form id="resetForm" novalidate>
-        <label class="field"><span>Νέος κωδικός</span>
-          <span class="pw"><input id="newPassword" type="password" autocomplete="new-password" required maxlength="200">
-          <button type="button" class="eye" data-toggle="newPassword" aria-label="Εμφάνιση κωδικού">👁</button></span></label>
-        <ul class="rules" id="rules">
-          <li data-rule="len">Τουλάχιστον <span id="minLen">10</span> χαρακτήρες</li>
-          <li data-rule="case">Κεφαλαία και πεζά γράμματα</li>
-          <li data-rule="num">Τουλάχιστον έναν αριθμό</li>
-        </ul>
-        <label class="field"><span>Επιβεβαίωση κωδικού</span>
-          <input id="newPassword2" type="password" autocomplete="new-password" required maxlength="200"></label>
-        <button class="btn btn-primary wide" type="submit" id="resetBtn">Αλλαγή κωδικού</button>
-      </form>
-      <a class="back" href="#signin" data-view="signin">← Πίσω στη σύνδεση</a>
-    </div>
-
-    <p class="legal">Προστατευμένη περιοχή. Η πρόσβαση καταγράφεται. <a href="/">Αρχική σελίδα</a></p>
-  </section>
+<!-- brand side -->
+<section class="brand-side" data-i18n-attr="aria-label:login.page.2.aria_label">
+<a class="logo" href="/"><img alt="" height="40" src="/assets/img/nexguard-mark.webp?v=2.2.0" width="68"/><span><span class="wordmark" data-i18n="login.page.3"></span><span class="tagline" data-i18n="login.page.4"></span></span></a>
+<div aria-hidden="true" class="hero-mark"><img alt="" src="/assets/img/nexguard-emblem.webp?v=2.2.0"/></div>
+<h2 data-i18n="login.page.5"></h2>
+<ul class="points">
+<li><span class="ico">🛡</span><div><b data-i18n="login.page.6"></b><small data-i18n="login.page.7"></small></div></li>
+<li><span class="ico">◎</span><div><b data-i18n="login.page.8"></b><small data-i18n="login.page.9"></small></div></li>
+<li><span class="ico">⚙</span><div><b data-i18n="login.page.10"></b><small data-i18n="login.page.11"></small></div></li>
+<li><span class="ico">🔒</span><div><b data-i18n="login.page.12"></b><small data-i18n="login.page.13"></small></div></li>
+</ul>
+</section>
+<!-- form side -->
+<section aria-live="polite" class="card glass">
+<div class="alert" hidden="" id="alert" role="alert"></div>
+<!-- already signed in -->
+<div class="view" hidden="" id="vSigned">
+<p class="eyebrow" data-i18n="login.vSigned.1"></p>
+<h1 id="signedName">—</h1>
+<p class="muted" id="signedEmail"></p>
+<a class="btn btn-primary wide" data-i18n="login.continueBtn.1" href="/app/" id="continueBtn"></a>
+<button class="btn btn-ghost wide" data-i18n="login.logoutBtn.1" id="logoutBtn" type="button"></button>
+</div>
+<!-- sign in -->
+<div class="view" id="vSignin">
+<p class="eyebrow" data-i18n="login.vSignin.1"></p>
+<h1 data-i18n="login.vSignin.2"></h1>
+<p class="muted lead" data-i18n="login.vSignin.3"></p>
+<form id="signinForm" novalidate="">
+<label class="field"><span data-i18n="login.signinForm.1"></span>
+<input autocomplete="username" data-i18n-attr="placeholder:login.email.1.placeholder" id="email" maxlength="254" name="email" required="" type="email"/></label>
+<label class="field"><span data-i18n="login.signinForm.2"></span>
+<span class="pw"><input autocomplete="current-password" id="password" maxlength="200" name="password" required="" type="password"/>
+<button class="eye" data-i18n-attr="aria-label:login.signinForm.3.aria_label" data-toggle="password" type="button">👁</button></span></label>
+<div class="row">
+<label class="check"><input id="remember" type="checkbox"/> <span data-i18n="login.signinForm.4"></span></label>
+</div>
+<button class="btn btn-primary wide" data-i18n="login.signinBtn.1" id="signinBtn" type="submit"></button>
+</form>
+</div>
+<!-- reset password (link from email) -->
+<div class="view" hidden="" id="vReset">
+<p class="eyebrow" data-i18n="login.resetEyebrow.1" id="resetEyebrow"></p>
+<h1 data-i18n="login.resetTitle.1" id="resetTitle"></h1>
+<p class="muted lead" data-i18n="login.resetIntro.1" hidden="" id="resetIntro"></p>
+<form id="resetForm" novalidate="">
+<label class="field"><span data-i18n="login.resetForm.1"></span>
+<span class="pw"><input autocomplete="new-password" id="newPassword" maxlength="200" required="" type="password"/>
+<button class="eye" data-i18n-attr="aria-label:login.resetForm.2.aria_label" data-toggle="newPassword" type="button">👁</button></span></label>
+<ul class="rules" id="rules">
+<li data-i18n="login.rules.1" data-rule="len"><span id="minLen">10</span></li>
+<li data-i18n="login.rules.2" data-rule="case"></li>
+<li data-i18n="login.rules.3" data-rule="num"></li>
+</ul>
+<label class="field"><span data-i18n="login.resetForm.3"></span>
+<input autocomplete="new-password" id="newPassword2" maxlength="200" required="" type="password"/></label>
+<button class="btn btn-primary wide" data-i18n="login.resetBtn.1" id="resetBtn" type="submit"></button>
+</form>
+<a class="back" data-i18n="login.vReset.1" data-view="signin" href="#signin"></a>
+</div>
+<p class="legal" data-i18n="login.page.14"><a data-i18n="login.page.15" href="/"></a></p>
+</section>
 </main>
-<script src="login.js?v=2.2.0"></script>
+<script src="login.js?v=2.2.0" type="module"></script>
 </body>
 </html>

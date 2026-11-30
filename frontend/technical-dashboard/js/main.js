@@ -1,11 +1,50 @@
-/* Admin Console: start-up (loaded last).
- * Loaded after /assets/app.js ($, esc, formatDate, shortDate, NG) and js/core.js. */
-"use strict";
+/* Admin Console entry point (the only <script type="module"> of the page).
+ *
+ * Every section is a module that exports { id, init(), load() }:
+ *   id    the id of its <section> in index.html (highlights the tab while in view),
+ *   init  wires its buttons/forms once, after the page is translated,
+ *   load  (re)loads its data; "Ανανέωση" in the hero card reloads every section.
+ * Add a section: write js/<name>.js with that shape and add it to SECTIONS.
+ */
+import { $, NG, t, initI18n } from "/assets/app.js";
+import { showAnalyst, updateHeroStats } from "./core.js";
+import intelligence from "./intelligence.js";
+import incidents, { poll as pollIncidents } from "./incidents.js";
+import policy from "./policy.js";
+import shadow from "./shadow.js";
+import users from "./users.js";
+import installs from "./installs.js";
 
-(async () => {
-  // The backend only serves /admin/ to signed-in admins; without a session we go to the login page.
-  const user = await NG.initSession({ roleLabel: () => "Διαχειριστής" });
-  if (!user) { location.assign("/login/?next=/admin/"); return; }
-  await loadDashboard();
-  NG.every(30, pollIncidents);
-})();
+const SECTIONS = [intelligence, incidents, policy, shadow, users, installs];
+const POLL_SECONDS = 30;
+
+async function loadAll() {
+  showAnalyst();
+  await Promise.allSettled(SECTIONS.map(s => s.load()));
+  updateHeroStats();
+}
+
+function highlightTabs() {
+  const tabs = [...document.querySelectorAll(".tab")];
+  const spy = new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) tabs.forEach(tab => tab.classList.toggle("active", tab.getAttribute("href") === `#${e.target.id}`));
+  }), { rootMargin: "-40% 0px -55% 0px" });
+  SECTIONS.forEach(s => $(s.id) && spy.observe($(s.id)));
+}
+
+await initI18n();
+// The backend only serves /admin/ to signed-in admins; without a session we go to the login page.
+const user = await NG.initSession({ roleLabel: () => t("common.role_admin") });
+if (!user) {
+  location.assign("/login/?next=/admin/");
+} else {
+  SECTIONS.forEach(s => s.init?.());
+  highlightTabs();
+  $("refreshAllBtn").onclick = async () => {
+    $("refreshAllBtn").disabled = true;
+    await loadAll();
+    $("refreshAllBtn").disabled = false;
+  };
+  await loadAll();
+  NG.every(POLL_SECONDS, pollIncidents);
+}

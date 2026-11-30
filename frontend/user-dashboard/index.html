@@ -1,147 +1,135 @@
-<!doctype html>
-<html lang="el">
+<!DOCTYPE html>
+
+<html class="i18n-pending" lang="el">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12152e">
-<title>NexGuard — Secure AI Chat</title>
-<link rel="icon" type="image/png" href="/assets/img/favicon.png?v=2.2.0">
-<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2.2.0">
-<link rel="stylesheet" href="/assets/fonts.css?v=2.2.0">
-<link rel="stylesheet" href="style.css?v=2.2.0">
-<link rel="stylesheet" href="/assets/ui.css?v=2.2.0">
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="#12152e" name="theme-color"/>
+<title data-i18n="app.page.1">NexGuard — Secure AI Chat</title>
+<link href="/assets/img/favicon.png?v=2.2.0" rel="icon" type="image/png"/>
+<link href="/assets/img/apple-touch-icon.png?v=2.2.0" rel="apple-touch-icon"/>
+<link href="/assets/fonts.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/theme.css?v=2.2.0" rel="stylesheet"/>
+<link href="style.css?v=2.2.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.2.0" rel="stylesheet"/>
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
-
+<div aria-hidden="true" class="backdrop"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 <div class="app" id="top">
-  <header class="topbar glass">
-    <a class="brand" href="/app/" aria-label="NexGuard"><img class="brand-mark" src="/assets/img/nexguard-mark.webp?v=2.2.0" alt="" width="68" height="40"><span class="brand-txt"><span class="wordmark">NEXGUARD</span><small>SECURE AI GATEWAY</small></span></a>
-    <nav class="tabs"><a class="tab active" href="#top">Secure AI Chat</a><a class="tab" href="#extension">Browser Extension</a></nav>
-    <div class="top-right">
-      <span class="live"><i></i>Προστασία ενεργή</span>
-      <span class="user-chip" id="userChip" hidden><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" id="logoutBtn" title="Αποσύνδεση" aria-label="Αποσύνδεση" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
-    </div>
-  </header>
-
-  <section class="hero-row">
-    <div class="glass welcome">
-      <div class="avatar">✧</div>
-      <div><b>Μίλησε με AI, με ένα επίπεδο προστασίας</b><small>Κάθε μήνυμα ελέγχεται πριν φύγει προς το AI, και κάθε απάντηση πριν εμφανιστεί.</small></div>
-    </div>
-    <div class="glass stats">
-      <div class="stat"><span class="ico i1">✉</span><div><small>Μηνύματα</small><b id="statMessages">0</b></div></div>
-      <div class="stat"><span class="ico i2">✂</span><div><small title="Στοιχεία που στάλθηκαν ως ψευδώνυμα">Ψευδώνυμα</small><b id="statHidden">0</b></div></div>
-      <div class="stat"><span class="ico i3">⛔</span><div><small>Αποκλεισμοί</small><b id="statBlocked">0</b></div></div>
-      <button class="btn-pill" id="newChatBtn">＋ ΝΕΑ ΣΥΝΟΜΙΛΙΑ</button>
-    </div>
-  </section>
-
-  <section class="layout">
-    <div class="glass chat-panel">
-      <div class="chat-head">
-        <div><div class="eyebrow">AI ASSISTANT</div><h3>Συνομιλία</h3></div>
-        <div class="selects">
-          <label class="sr" for="provider">AI Provider</label>
-          <select id="provider" class="chip-select"><option value="gemini">Google Gemini</option></select>
-          <label class="sr" for="model">Μοντέλο</label>
-          <select id="model" class="chip-select"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option></select>
-        </div>
-      </div>
-
-      <div id="securityStatus" class="security-status" role="status" aria-live="polite">🔒 Τα μηνύματά σου ελέγχονται πριν σταλούν.</div>
-
-      <div id="chatMessages" class="chat-messages" aria-live="polite">
-        <div class="chat-empty">
-          <div class="empty-orb"></div>
-          <h4>Πώς μπορώ να βοηθήσω;</h4>
-          <p>Ξεκίνα μια συνομιλία. Το AI Shield θα ελέγξει το περιεχόμενο πριν φύγει προς το AI.</p>
-        </div>
-      </div>
-
-      <div class="chat-compose">
-        <textarea id="messageInput" maxlength="12000" rows="3" placeholder="Γράψε το μήνυμά σου… (Enter για αποστολή, Shift+Enter για νέα γραμμή)"></textarea>
-        <div class="compose-bottom">
-          <span id="charCount">0 / 12.000</span>
-          <button class="btn btn-primary" id="sendBtn">Αποστολή ↗</button>
-        </div>
-      </div>
-    </div>
-
-    <aside class="side">
-      <div class="glass card">
-        <div class="eyebrow">ΤΕΛΕΥΤΑΙΑ ΑΠΟΦΑΣΗ</div>
-        <h3>AI Shield</h3>
-        <div id="decisionPanel" class="decision-panel" hidden></div>
-        <p class="muted" id="decisionEmpty">Μόλις στείλεις μήνυμα, θα δεις εδώ τι αποφάσισε το AI Shield και γιατί.</p>
-      </div>
-
-      <div class="glass card">
-        <div class="eyebrow">ΠΩΣ ΣΕ ΠΡΟΣΤΑΤΕΥΕΙ</div>
-        <h3>Πολιτική DLP</h3>
-        <ul class="legend">
-          <li><span class="tag BLOCK">🛑 BLOCK</span><p>Κωδικοί, API keys, private keys, στοιχεία κάρτας: <b>δεν στέλνονται</b>.</p></li>
-          <li><span class="tag WARN">⚠️ WARN</span><p>Υγεία, NDA, συμβάσεις, εσωτερικά emails: <b>ζητείται επιβεβαίωση</b>.</p></li>
-          <li><span class="tag REDACT">✂️ REDACT</span><p>ΑΦΜ, ΑΜΚΑ, ταυτότητες, IBAN, email, κινητά: στέλνονται ως <b>ψευδώνυμα</b> και επανέρχονται μόνο σε σένα.</p></li>
-          <li><span class="tag ALLOW">✅ ALLOW</span><p>Ονόματα και διευθύνσεις: στέλνονται κανονικά.</p></li>
-        </ul>
-      </div>
-
-      <div class="notice">
-        <span>ⓘ</span>
-        <p>Demo: μην εισάγεις πραγματικά προσωπικά δεδομένα, credentials ή εταιρικά μυστικά. Το Gemini API free tier έχει δικούς του όρους χρήσης δεδομένων.</p>
-      </div>
-    </aside>
-  </section>
-
-  <!-- ================= Browser extension: download & install ================= -->
-  <section class="glass ext" id="extension">
-    <div class="ext-intro">
-      <div class="eyebrow">BROWSER EXTENSION</div>
-      <h3>Η ίδια προστασία μέσα στα ChatGPT, Gemini και Claude</h3>
-      <p class="muted">Το extension ελέγχει κάθε μήνυμα πριν πατήσεις Send στις σελίδες των AI και εφαρμόζει την ίδια πολιτική DLP: μπλοκάρει κωδικούς και κάρτες, ζητά επιβεβαίωση για ευαίσθητα έγγραφα και στέλνει ΑΦΜ, IBAN κ.λπ. ως ψευδώνυμα.</p>
-      <div class="dl-grid" id="downloads">
-        <a class="dl" data-browser="firefox" href="/downloads/ai-shield-firefox.zip" download><span class="b-logo ff">🦊</span><div><b>Firefox</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
-        <a class="dl" data-browser="chrome" href="/downloads/ai-shield-chrome.zip" download><span class="b-logo cr">◉</span><div><b>Chrome / Edge / Brave</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
-      </div>
-      <div class="ext-sites"><span>ChatGPT</span><span>Gemini</span><span>Claude</span></div>
-      <ul class="ext-feats">
-        <li><span class="fi f1">🛑</span><div><b>Σταματά τις διαρροές πριν γίνουν</b><small>Κωδικοί, API keys και στοιχεία καρτών δεν φεύγουν ποτέ προς το AI.</small></div></li>
-        <li><span class="fi f2">⚠️</span><div><b>Ρωτά πριν στείλεις κάτι ευαίσθητο</b><small>Ιατρικά, NDA, συμβάσεις, εσωτερικά emails: εσύ αποφασίζεις, με πλήρη ενημέρωση.</small></div></li>
-        <li><span class="fi f3">✂️</span><div><b>Ψευδώνυμα που επανέρχονται μόνο σε σένα</b><small>Το AI βλέπει [AFM_001]· εσύ βλέπεις τον πραγματικό ΑΦΜ στην απάντηση.</small></div></li>
-      </ul>
-    </div>
-
-    <div class="ext-steps">
-      <div class="seg" role="tablist" aria-label="Browser">
-        <button role="tab" aria-selected="true" data-tab="firefox" class="on">Firefox</button>
-        <button role="tab" aria-selected="false" data-tab="chrome">Chrome / Edge</button>
-      </div>
-      <ol class="steps" data-steps="firefox">
-        <li><b>Κατέβασε το αρχείο</b><span>Πάτα «Firefox» αριστερά. Κράτα το zip όπως είναι, χωρίς αποσυμπίεση.</span></li>
-        <li><b>Άνοιξε το about:debugging</b><span>Γράψε στη γραμμή διευθύνσεων <code>about:debugging#/runtime/this-firefox</code></span></li>
-        <li><b>Load Temporary Add-on…</b><span>Διάλεξε το <code>ai-shield-firefox-….zip</code> που κατέβασες.</span></li>
-        <li><b>Ρύθμισε τη σύνδεση</b><span><code>about:addons</code> → AI Shield → ⋯ → <b>Options</b>. Βάλε το API URL και τον <b>κωδικό εγγραφής</b> που σου έδωσε ο διαχειριστής και πάτα «Εγγραφή». Το Prompt Guard είναι υποχρεωτικό.</span></li>
-        <li><b>Ανανέωσε τις σελίδες AI</b><span>F5 στα ChatGPT / Gemini / Claude. Δοκίμασε από τις ρυθμίσεις → «Δοκιμή πολιτικής».</span></li>
-      </ol>
-      <ol class="steps" data-steps="chrome" hidden>
-        <li><b>Κατέβασε και αποσυμπίεσε</b><span>Πάτα «Chrome / Edge / Brave» αριστερά και κάνε <b>αποσυμπίεση</b> (Extract All) σε έναν φάκελο.</span></li>
-        <li><b>Άνοιξε τα extensions</b><span><code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) και ενεργοποίησε το <b>Developer mode</b>.</span></li>
-        <li><b>Load unpacked</b><span>Διάλεξε τον φάκελο που περιέχει το <code>manifest.json</code>.</span></li>
-        <li><b>Ρύθμισε τη σύνδεση</b><span>Details → <b>Extension options</b>. Βάλε το API URL και τον <b>κωδικό εγγραφής</b> που σου έδωσε ο διαχειριστής και πάτα «Εγγραφή». Το Prompt Guard είναι υποχρεωτικό.</span></li>
-        <li><b>Ανανέωσε τις σελίδες AI</b><span>F5 στα ChatGPT / Gemini / Claude. Δοκίμασε από τις ρυθμίσεις → «Δοκιμή πολιτικής».</span></li>
-      </ol>
-      <div class="ext-note">
-        <div><small>API URL</small><code id="extApiUrl">http://localhost:8000</code><button type="button" class="copy" data-copy="extApiUrl" title="Αντιγραφή">⧉</button></div>
-        <p>🔑 Τον <b>κωδικό εγγραφής</b> (μίας χρήσης, 24 ώρες) σου τον δίνει ο διαχειριστής από το Admin Console → Browser extensions. Στον Firefox το extension μένει μέχρι να κλείσει ο browser· στο επόμενο άνοιγμα επανάλαβε το βήμα 3.</p>
-      </div>
-    </div>
-  </section>
-
-  <footer>NexGuard <span>•</span> Security today. Trust tomorrow.</footer>
+<header class="topbar glass">
+<a class="brand" data-i18n-attr="aria-label:app.top.1.aria_label" href="/app/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.2.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="app.top.2"></span><small data-i18n="app.top.3"></small></span></a>
+<nav class="tabs"><a class="tab active" data-i18n="app.top.4" href="#top"></a><a class="tab" data-i18n="app.top.5" href="#extension"></a></nav>
+<div class="top-right">
+<span class="live" data-i18n="app.top.6"><i></i></span>
+<span class="user-chip" hidden="" id="userChip"><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" data-i18n-attr="aria-label:app.logoutBtn.1.aria_label;title:app.logoutBtn.2.title" hidden="" id="logoutBtn"><svg aria-hidden="true" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="17"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path></svg></button>
 </div>
-
-<script src="/assets/app.js?v=2.2.0"></script>
-<script src="script.js?v=2.2.0"></script>
+</header>
+<section class="hero-row">
+<div class="glass welcome">
+<div class="avatar">✧</div>
+<div><b data-i18n="app.top.7"></b><small data-i18n="app.top.8"></small></div>
+</div>
+<div class="glass stats">
+<div class="stat"><span class="ico i1">✉</span><div><small data-i18n="app.top.9"></small><b id="statMessages">0</b></div></div>
+<div class="stat"><span class="ico i2">✂</span><div><small data-i18n="app.top.11" data-i18n-attr="title:app.top.10.title"></small><b id="statHidden">0</b></div></div>
+<div class="stat"><span class="ico i3">⛔</span><div><small data-i18n="app.top.12"></small><b id="statBlocked">0</b></div></div>
+<button class="btn-pill" data-i18n="app.newChatBtn.1" id="newChatBtn"></button>
+</div>
+</section>
+<section class="layout">
+<div class="glass chat-panel">
+<div class="chat-head">
+<div><div class="eyebrow" data-i18n="app.top.13"></div><h3 data-i18n="app.top.14"></h3></div>
+<div class="selects">
+<label class="sr" data-i18n="app.top.15" for="provider"></label>
+<select class="chip-select" id="provider"><option data-i18n="app.provider.1" value="gemini"></option></select>
+<label class="sr" data-i18n="app.top.16" for="model"></label>
+<select class="chip-select" id="model"><option data-i18n="app.model.1" value="gemini-2.5-flash"></option></select>
+</div>
+</div>
+<div aria-live="polite" class="security-status" data-i18n="app.securityStatus.1" id="securityStatus" role="status"></div>
+<div aria-live="polite" class="chat-messages" id="chatMessages">
+<div class="chat-empty">
+<div class="empty-orb"></div>
+<h4 data-i18n="app.chatMessages.1"></h4>
+<p data-i18n="app.chatMessages.2"></p>
+</div>
+</div>
+<div class="chat-compose">
+<textarea data-i18n-attr="placeholder:app.messageInput.1.placeholder" id="messageInput" maxlength="12000" rows="3"></textarea>
+<div class="compose-bottom">
+<span id="charCount">0 / 12.000</span>
+<button class="btn btn-primary" data-i18n="app.sendBtn.1" id="sendBtn"></button>
+</div>
+</div>
+</div>
+<aside class="side">
+<div class="glass card">
+<div class="eyebrow" data-i18n="app.top.17"></div>
+<h3 data-i18n="app.top.18"></h3>
+<div class="decision-panel" hidden="" id="decisionPanel"></div>
+<p class="muted" data-i18n="app.decisionEmpty.1" id="decisionEmpty"></p>
+</div>
+<div class="glass card">
+<div class="eyebrow" data-i18n="app.top.19"></div>
+<h3 data-i18n="app.top.20"></h3>
+<ul class="legend">
+<li><span class="tag BLOCK" data-i18n="app.top.21"></span><p data-i18n="app.top.22"><b data-i18n="app.top.23"></b></p></li>
+<li><span class="tag WARN" data-i18n="app.top.24"></span><p data-i18n="app.top.25"><b data-i18n="app.top.26"></b></p></li>
+<li><span class="tag REDACT" data-i18n="app.top.27"></span><p data-i18n="app.top.28"><b data-i18n="app.top.29"></b></p></li>
+<li><span class="tag ALLOW" data-i18n="app.top.30"></span><p data-i18n="app.top.31"></p></li>
+</ul>
+</div>
+<div class="notice">
+<span>ⓘ</span>
+<p data-i18n="app.top.32"></p>
+</div>
+</aside>
+</section>
+<!-- ================= Browser extension: download & install ================= -->
+<section class="glass ext" id="extension">
+<div class="ext-intro">
+<div class="eyebrow" data-i18n="app.extension.1"></div>
+<h3 data-i18n="app.extension.2"></h3>
+<p class="muted" data-i18n="app.extension.3"></p>
+<div class="dl-grid" id="downloads">
+<a class="dl" data-browser="firefox" download="" href="/downloads/ai-shield-firefox.zip"><span class="b-logo ff">🦊</span><div><b data-i18n="app.downloads.1"></b><small data-i18n="app.downloads.2" data-meta=""></small></div><span class="dl-arrow">⤓</span></a>
+<a class="dl" data-browser="chrome" download="" href="/downloads/ai-shield-chrome.zip"><span class="b-logo cr">◉</span><div><b data-i18n="app.downloads.3"></b><small data-i18n="app.downloads.4" data-meta=""></small></div><span class="dl-arrow">⤓</span></a>
+</div>
+<div class="ext-sites"><span data-i18n="app.extension.4"></span><span data-i18n="app.extension.5"></span><span data-i18n="app.extension.6"></span></div>
+<ul class="ext-feats">
+<li><span class="fi f1">🛑</span><div><b data-i18n="app.extension.7"></b><small data-i18n="app.extension.8"></small></div></li>
+<li><span class="fi f2">⚠️</span><div><b data-i18n="app.extension.9"></b><small data-i18n="app.extension.10"></small></div></li>
+<li><span class="fi f3">✂️</span><div><b data-i18n="app.extension.11"></b><small data-i18n="app.extension.12"></small></div></li>
+</ul>
+</div>
+<div class="ext-steps">
+<div class="seg" data-i18n-attr="aria-label:app.extension.13.aria_label" role="tablist">
+<button aria-selected="true" class="on" data-i18n="app.extension.14" data-tab="firefox" role="tab"></button>
+<button aria-selected="false" data-i18n="app.extension.15" data-tab="chrome" role="tab"></button>
+</div>
+<ol class="steps" data-steps="firefox">
+<li><b data-i18n="app.extension.16"></b><span data-i18n="app.extension.17"></span></li>
+<li><b data-i18n="app.extension.18"></b><span data-i18n="app.extension.19"><code data-i18n="app.extension.20"></code></span></li>
+<li><b data-i18n="app.extension.21"></b><span data-i18n="app.extension.22"><code data-i18n="app.extension.23"></code></span></li>
+<li><b data-i18n="app.extension.24"></b><span data-i18n="app.extension.25"><code data-i18n="app.extension.26"></code><b data-i18n="app.extension.27"></b><b data-i18n="app.extension.28"></b></span></li>
+<li><b data-i18n="app.extension.29"></b><span data-i18n="app.extension.30"></span></li>
+</ol>
+<ol class="steps" data-steps="chrome" hidden="">
+<li><b data-i18n="app.extension.31"></b><span data-i18n="app.extension.32"><b data-i18n="app.extension.33"></b></span></li>
+<li><b data-i18n="app.extension.34"></b><span data-i18n="app.extension.35"><code data-i18n="app.extension.36"></code><code data-i18n="app.extension.37"></code><b data-i18n="app.extension.38"></b></span></li>
+<li><b data-i18n="app.extension.39"></b><span data-i18n="app.extension.40"><code data-i18n="app.extension.41"></code></span></li>
+<li><b data-i18n="app.extension.42"></b><span data-i18n="app.extension.43"><b data-i18n="app.extension.44"></b><b data-i18n="app.extension.45"></b></span></li>
+<li><b data-i18n="app.extension.46"></b><span data-i18n="app.extension.47"></span></li>
+</ol>
+<div class="ext-note">
+<div><small data-i18n="app.extension.48"></small><code data-i18n="app.extApiUrl.1" id="extApiUrl"></code><button class="copy" data-copy="extApiUrl" data-i18n-attr="title:app.extension.49.title" type="button">⧉</button></div>
+<p data-i18n="app.extension.50"><b data-i18n="app.extension.51"></b></p>
+</div>
+</div>
+</section>
+<footer data-i18n="app.top.33"><span>•</span></footer>
+</div>
+<script src="app.js?v=2.2.0" type="module"></script>
 </body>
 </html>

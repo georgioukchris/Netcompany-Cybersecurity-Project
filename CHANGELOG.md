@@ -2,7 +2,15 @@
 
 ## Unreleased — robustness and front-end cleanup
 
-Front-end:
+Front-end structure (no visual change, verified by pixel comparison of every page):
+- ES modules: one `<script type="module">` per page, explicit imports, no globals. Admin Console sections
+  are modules `{ id, init, load }` listed in `js/main.js`; shared data in `state`.
+- i18n: every visible text (≈640 entries) in `shared/i18n/el.json`; HTML marked with `data-i18n`, JS uses
+  `t()` / `tn()`. A second language is one more JSON file (tested with a made-up catalog).
+- `shared/theme.css`: design tokens, top bar, buttons, tags and panel headings shared by both dashboards.
+- Fixed: the AI Shadow Radar "Ανανέωση" button had no handler.
+
+Front-end cleanup:
 - One copy of every asset in `frontend/shared` (/assets/): removed the duplicated fonts and images of the
   dashboards (~0.5 MB). Logo as WebP: 9 KB mark and 66 KB emblem instead of a 180 KB PNG.
 - `?v=` cache keys all equal `VERSION` and are updated by `make version`.

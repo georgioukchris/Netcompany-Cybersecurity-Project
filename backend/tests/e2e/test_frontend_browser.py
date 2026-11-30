@@ -167,8 +167,10 @@ class FakeApi:
         return 404, {"detail": f"no fixture for {method} {p}"}
 
 
-def open_page(browser, site, path, api):
+def open_page(browser, site, path, api, clock=False):
     page = browser.new_page()
+    if clock:
+        page.clock.install()          # timers (polling) advance only when the test says so
     problems = []
     page.on("console", lambda m: m.type == "error" and problems.append(m.text))
     page.on("pageerror", lambda e: problems.append(str(e)))
@@ -204,10 +206,10 @@ def test_admin_console_renders_without_errors_or_csp_violations(browser, site):
 
 def test_new_incidents_appear_without_refresh(browser, site):
     api = FakeApi()
-    page, problems = open_page(browser, site, "/admin/", api)
+    page, problems = open_page(browser, site, "/admin/", api, clock=True)
     page.wait_for_selector("#incidentRows tr[data-id]")
     api.incidents.insert(0, incident(3))
-    page.evaluate("pollIncidents()")
+    page.clock.run_for(31_000)                       # one polling interval
     page.wait_for_selector(".toast >> text=1 νέο περιστατικό")
     assert page.locator("#incidentRows tr[data-id]").count() == 3
     assert problems == []
@@ -258,4 +260,36 @@ def test_public_pages_load_with_images_and_fonts(browser, site, path):
     images = page.locator("img").evaluate_all("els => els.map(e => [e.src, e.naturalWidth])")
     assert images and all(w > 0 for _, w in images), images
     assert page.evaluate("document.fonts.check('600 16px Poppins')")
+    assert problems == []
+
+
+def test_login_messages_come_from_the_catalog(browser, site):
+    api = FakeApi(); api.user = None
+    page, problems = open_page(browser, site, "/login/", api)
+    problems[:] = [p for p in problems if "401" not in p]
+    catalog = json.loads((FRONTEND / "shared" / "i18n" / "el.json").read_text(encoding="utf-8"))
+    page.click("#signinBtn")
+    assert page.locator("#alert").inner_text() == catalog["login.error.email_password"]
+    assert page.title() == catalog["login.page.1"]
+    assert problems == []
+
+
+def test_a_second_language_is_just_another_catalog(browser, site):
+    """Serve a made-up 'xx' catalog (every text prefixed) and choose it: the page switches language
+    without any code change, and no key is missing."""
+    catalog = json.loads((FRONTEND / "shared" / "i18n" / "el.json").read_text(encoding="utf-8"))
+    xx = {k: f"XX {v}" for k, v in catalog.items()}
+    api = FakeApi()
+    page = browser.new_page()
+    problems = []
+    page.on("console", lambda m: m.type == "error" and problems.append(m.text))
+    page.add_init_script("localStorage.setItem('ng.lang', 'xx')")
+    page.route(f"{site}/assets/i18n/xx.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(xx)))
+    page.route(f"{site}/api/**", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                    body=json.dumps(api.answer(r.request.method, r.request.url.split(site, 1)[1], None)[1])))
+    page.goto(site + "/admin/")
+    page.wait_for_selector("#incidentRows tr[data-id]")
+    assert page.evaluate("document.documentElement.lang") == "xx"
+    assert page.locator(".tab").first.text_content().startswith("XX ")
+    assert page.locator('#incidentRows button[data-act="ACKNOWLEDGE"]').first.inner_text().startswith("XX ")
     assert problems == []
