@@ -252,7 +252,7 @@ docker compose exec backend python manage_users.py disable maria@company.gr
 The Admin Console now works with the admin's session: no admin token in the browser, and every investigation action is recorded under the signed-in admin's name. `ADMIN_API_TOKEN` still works for scripts/API (`X-Admin-Token` header).
 
 
-**Google sign-in:** the unfinished Google OAuth helper code (no routes) was removed in v2.1.1 (audit NG-17).
+**Google sign-in:** the unfinished Google OAuth helper code (no routes) was removed in v2.1.1 (audit NG-17); its leftovers (users-list "Google" method, `manage_users.py --google-only`) were removed in v2.2.0. Sign-in is by password only.
 
 **Security:** scrypt password hashes; sessions in an HttpOnly, SameSite=Lax cookie (8 hours, or 14 days with "remember me"), stored only as SHA-256; sessions revoked on logout, password reset, role change and disable; 5 wrong passwords lock the account for 15 minutes; failed logins are logged; CSRF origin check; no open redirects. Behind HTTPS set `COOKIE_SECURE=true`, `PUBLIC_BASE_URL=https://…` and `ALLOWED_HOSTS`.
 

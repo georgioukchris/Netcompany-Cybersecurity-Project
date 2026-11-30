@@ -32,6 +32,7 @@ from api import (
 from api.deps import session_user_from
 from api.settings import DEBUG
 from database import init_db
+from version import __version__
 
 logger = logging.getLogger("ai_shield")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
@@ -63,7 +64,7 @@ async def lifespan(_: FastAPI):
     yield
 
 _DEBUG = DEBUG
-app = FastAPI(title="AI Shield API", version="2.1.0",
+app = FastAPI(title="AI Shield API", version=__version__,
               description="Secure AI gateway with prompt scanning and policy enforcement",
               lifespan=lifespan,
               # The OpenAPI schema / Swagger UI are only exposed in development.

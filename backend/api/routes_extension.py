@@ -1,8 +1,7 @@
 """Extension identity (enrol / rotate / central policy) and admin install management."""
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 import access
 import file_scan
@@ -10,6 +9,7 @@ import installs
 import limits
 import security_log
 from api.deps import admin_actor, client_ip, require_admin, require_extension
+from api.schemas import EnrollCodeRequest
 
 router = APIRouter()
 
@@ -68,18 +68,6 @@ def extension_rotate(request: Request, client: access.Client = Depends(require_e
 @router.get("/api/extension/policy")
 def extension_policy(client: access.Client = Depends(require_extension)):
     return {**EXTENSION_POLICY, "team_label": client.team, "credential_rotate": client.rotate}
-
-
-class EnrollCodeRequest(BaseModel):
-    team_label: str = Field(default="Unassigned", max_length=40)
-
-    @field_validator("team_label")
-    @classmethod
-    def valid_team(cls, value):
-        value = value.strip() or "Unassigned"
-        if not re.fullmatch(r"[\w .-]{1,40}", value):
-            raise ValueError("Use a team code/name only; do not enter an employee name")
-        return value
 
 
 @router.post("/api/admin/installs/enroll-code", dependencies=[Depends(require_admin)])

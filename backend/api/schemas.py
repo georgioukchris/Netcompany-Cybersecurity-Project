@@ -1,14 +1,46 @@
-"""Request bodies (pydantic) and the constants their validators use."""
+"""Request bodies (pydantic) and the constants their validators use.
+
+Reusable field types (ProviderKey, TeamLabel) keep one rule in one place: a new model just
+declares `provider_key: ProviderKey` instead of copying a validator.
+
+Unknown body fields are ignored (pydantic default), so an old extension that still sends a
+removed field (e.g. team_label) keeps working; the server never reads it.
+"""
 import re
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
+import file_scan
 from intelligence import (
     RESOLUTION_CATEGORIES,
     TRANSITIONS,
 )
 from policy import CATEGORY_LABELS, REDACT_RULES, rule_for
 from scanner import TOKEN_PREFIX
+
+# The only AI services AI Shield supports (catalog, extension and Prompt Guard).
+# Single list: config/providers.json (test_provider_registry.py keeps this in sync).
+SUPPORTED_AI_PROVIDERS = {"chatgpt", "gemini", "claude", "copilot", "perplexity", "deepseek", "mistral"}
+TEAM_LABEL_RE = re.compile(r"[\w .-]{1,40}")
+
+
+def _provider_key(value: str) -> str:
+    value = value.lower().strip()
+    if value not in SUPPORTED_AI_PROVIDERS:
+        raise ValueError("Μη υποστηριζόμενος AI provider. Υποστηρίζονται: " + ", ".join(sorted(SUPPORTED_AI_PROVIDERS)) + ".")
+    return value
+
+
+def _team_label(value: str) -> str:
+    value = value.strip() or "Unassigned"
+    if not TEAM_LABEL_RE.fullmatch(value):
+        raise ValueError("Use a team code/name only; do not enter an employee name")
+    return value
+
+
+ProviderKey = Annotated[str, Field(min_length=2, max_length=80), AfterValidator(_provider_key)]
+TeamLabel = Annotated[str, Field(max_length=40), AfterValidator(_team_label)]
 
 
 class ScanRequest(BaseModel):
@@ -29,10 +61,9 @@ class ChatMessage(BaseModel):
         return value
 
 class ShadowEventRequest(BaseModel):
+    # The install and its team come from the extension credential, never from the body
+    # (install_id / team_label were removed in 2.2.0; old extensions that still send them are fine).
     domain: str = Field(min_length=3, max_length=255)
-    # Legacy fields, ignored: the install and its team come from the extension credential.
-    install_id: str | None = Field(default=None, max_length=80)
-    team_label: str = Field(default="Unassigned", max_length=40)
 
     @field_validator("domain")
     @classmethod
@@ -40,21 +71,6 @@ class ShadowEventRequest(BaseModel):
         value = value.strip().lower().rstrip(".")
         if not re.fullmatch(r"[a-z0-9.-]+", value) or ".." in value or value.startswith("."):
             raise ValueError("domain must be a hostname only; URL paths and schemes are not accepted")
-        return value
-
-    @field_validator("install_id")
-    @classmethod
-    def valid_install_id(cls, value):
-        if value is not None and not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", value):
-            raise ValueError("invalid extension installation identifier")
-        return value
-
-    @field_validator("team_label")
-    @classmethod
-    def valid_team_label(cls, value):
-        value = value.strip() or "Unassigned"
-        if not re.fullmatch(r"[\w .-]{1,40}", value):
-            raise ValueError("Use a team code/name only; do not enter an employee name")
         return value
 
 
@@ -79,37 +95,30 @@ POLICY_RULES_REDACTABLE = {t for t in CATEGORY_LABELS if rule_for(t) in REDACT_R
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
-# The only AI services AI Shield supports (catalog, extension and Prompt Guard).
-# Guarded AI sites. The last four are protected by the extension's generic composer/send
-# detection (best effort) and are catalogued as UNAPPROVED so Shadow Radar reports their use.
-SUPPORTED_AI_PROVIDERS = {"chatgpt", "gemini", "claude", "copilot", "perplexity", "deepseek", "mistral"}
-
 
 class ShadowPromptScanRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
-    provider_key: str = Field(min_length=2, max_length=80)
-    team_label: str = Field(default="Unassigned", max_length=40)
+    provider_key: ProviderKey
     confirm_warning: bool = False
     # When confirming a WARN, the id returned by the first scan: that incident is marked
     # "confirmed by the user" instead of logging a second incident.
     warn_incident_id: int | None = None
     vault_matches: list[VaultMatch] = Field(default_factory=list, max_length=50)
 
-    @field_validator("provider_key")
-    @classmethod
-    def valid_prompt_provider(cls, value):
-        value = value.lower().strip()
-        if value not in SUPPORTED_AI_PROVIDERS:
-            raise ValueError("provider_key must be chatgpt, gemini or claude")
-        return value
 
-    @field_validator("team_label")
-    @classmethod
-    def valid_prompt_team_label(cls, value):
-        value = value.strip() or "Unassigned"
-        if not re.fullmatch(r"[\w .-]{1,40}", value):
-            raise ValueError("Use a team code/name only; do not enter an employee name")
-        return value
+class ShadowFileScanRequest(BaseModel):
+    """A file the user is attaching on an AI website. Sent base64-encoded by the extension
+    to this backend; processed in memory (isolated worker), never stored or logged."""
+    content_base64: str = Field(min_length=4, max_length=(file_scan.MAX_FILE_BYTES * 4) // 3 + 4096)
+    # Used only to detect a disguised file (extension vs real content). Never stored or logged.
+    filename: str | None = Field(default=None, max_length=255)
+    provider_key: ProviderKey
+    confirm_warning: bool = False
+    warn_incident_id: int | None = None
+
+
+class EnrollCodeRequest(BaseModel):
+    team_label: TeamLabel = "Unassigned"
 
 
 class ShadowToolStatusRequest(BaseModel):

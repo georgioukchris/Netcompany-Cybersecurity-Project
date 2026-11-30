@@ -106,8 +106,9 @@ INSERT INTO shadow_ai_tools (provider_key, provider_name, domain, category, stat
 ON CONFLICT (domain) DO NOTHING;
 
 -- ============================ NexGuard accounts ============================
--- Users sign in at /login (password or Google). Passwords are stored only as scrypt hashes;
--- session, reset and OAuth tokens only as SHA-256 hashes (a database leak reveals no usable token).
+-- Users sign in at /login with a password. Passwords are stored only as scrypt hashes;
+-- session and reset tokens only as SHA-256 hashes (a database leak reveals no usable token).
+-- google_sub: legacy (Google sign-in removed in 2.2.0), unused; kept so old volumes upgrade without data loss.
 CREATE TABLE IF NOT EXISTS app_users (
     id             BIGSERIAL PRIMARY KEY,
     email          VARCHAR(254) NOT NULL UNIQUE,

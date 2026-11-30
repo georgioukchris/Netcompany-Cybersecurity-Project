@@ -4,7 +4,7 @@ import binascii
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 import access
 import file_scan
@@ -14,8 +14,8 @@ import security_log
 from api.deps import enforce_rate, require_extension
 from api.schemas import (
     POLICY_RULES_REDACTABLE,
-    SUPPORTED_AI_PROVIDERS,
     ShadowEventRequest,
+    ShadowFileScanRequest,
     ShadowPromptScanRequest,
 )
 from api.services import guarded_scan, policy_check, record_event, redact_entities
@@ -102,26 +102,6 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         "safe_rewrite": scan_result["safe_rewrite"],
         "credential_rotate": client.rotate,
     }
-
-
-class ShadowFileScanRequest(BaseModel):
-    """A file the user is attaching on an AI website. Sent base64-encoded by the extension
-    to this backend; processed in memory (isolated worker), never stored or logged."""
-    content_base64: str = Field(min_length=4, max_length=(file_scan.MAX_FILE_BYTES * 4) // 3 + 4096)
-    # Used only to detect a disguised file (extension vs real content). Never stored or logged.
-    filename: str | None = Field(default=None, max_length=255)
-    provider_key: str = Field(min_length=2, max_length=80)
-    team_label: str = Field(default="Unassigned", max_length=40)     # legacy, ignored
-    confirm_warning: bool = False
-    warn_incident_id: int | None = None
-
-    @field_validator("provider_key")
-    @classmethod
-    def valid_file_provider(cls, value):
-        value = value.lower().strip()
-        if value not in SUPPORTED_AI_PROVIDERS:
-            raise ValueError("Μη υποστηριζόμενος AI provider.")
-        return value
 
 
 def incident_content_type(kind: str) -> str:

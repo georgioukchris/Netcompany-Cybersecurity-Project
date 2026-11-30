@@ -1,7 +1,7 @@
 # Developer shortcuts. Run from the repository root.
 PY ?= python3
 
-.PHONY: help setup env up down logs test test-backend test-extension lint audit
+.PHONY: help setup env up down logs test test-backend test-extension lint audit version
 
 help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -35,3 +35,7 @@ lint:            ## Static checks (same as CI: bandit; ruff if installed)
 
 audit:           ## Dependency vulnerabilities (same as CI)
 	$(PY) -m pip_audit -r backend/requirements.txt --strict
+
+version:         ## Set the release version everywhere: make version VERSION=2.3.0
+	@test -n "$(VERSION)" || (echo "usage: make version VERSION=x.y.z" && exit 1)
+	$(PY) scripts/set_version.py $(VERSION)

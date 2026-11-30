@@ -13,6 +13,7 @@ from api.deps import enforce_rate, require_scan_client, require_user, session_us
 from api.schemas import ChatRequest, ScanRequest
 from api.services import guarded_scan, mask_text, policy_check, redact_entities
 from api.settings import DEBUG as _DEBUG
+from version import __version__
 from policy import evaluate_policy
 from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
 
@@ -22,7 +23,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health():
-    return {"status":"ok","service":"AI Shield","version":"2.1.0"}
+    return {"status": "ok", "service": "AI Shield", "version": __version__}
 
 @router.get("/api/providers")
 def providers():

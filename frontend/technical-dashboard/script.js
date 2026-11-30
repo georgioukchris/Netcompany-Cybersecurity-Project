@@ -649,7 +649,7 @@ function renderUsers() {
   $("userCount").textContent = `${rows.length} από ${users.length} χρήστες`;
   $("userRows").innerHTML = rows.length ? rows.map(u => {
     const me = u.id === meId;
-    const methods = [u.password ? "Κωδικός" : "", u.google ? "Google" : ""].filter(Boolean);
+    const methods = u.password ? ["Κωδικός"] : [];
     const invite = u.status === "invited" && u.invite_expires_at
       ? `<small class="sub">${new Date(u.invite_expires_at) < new Date() ? "η πρόσκληση έληξε" : `λήγει ${esc(shortDate(u.invite_expires_at))}`}</small>` : "";
     const actions = me ? '<span class="muted">—</span>' : [

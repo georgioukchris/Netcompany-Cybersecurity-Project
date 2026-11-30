@@ -224,7 +224,7 @@ def test_block_never_returns_forwardable_text(db):
 
 # ------------------------------------------------------------------ files
 def file_req(data, name):
-    return routes_shadow.ShadowFileScanRequest(content_base64=base64.b64encode(data).decode(), filename=name, provider_key="chatgpt")
+    return schemas.ShadowFileScanRequest(content_base64=base64.b64encode(data).decode(), filename=name, provider_key="chatgpt")
 
 
 def test_file_with_pii_returns_text_for_pseudonymization(db):
@@ -266,7 +266,7 @@ def test_invalid_base64_rejected(db):
     """Malformed file payloads are rejected.
     Expected: 400"""
     client = deps.require_extension(req(headers={"Authorization": db.credential()}))
-    bad = routes_shadow.ShadowFileScanRequest(content_base64="!!!!not-base64!!!!", provider_key="chatgpt")
+    bad = schemas.ShadowFileScanRequest(content_base64="!!!!not-base64!!!!", provider_key="chatgpt")
     expect_status(lambda: routes_shadow.shadow_scan_file(bad, req(), client), 400)
 
 
@@ -370,7 +370,7 @@ def test_oversized_file_rejected_before_decoding(db, monkeypatch):
     calls = []
     monkeypatch.setattr(routes_shadow.base64, "b64decode", lambda *a, **k: calls.append(1) or b64mod.b64decode(*a, **k))
     client = deps.require_extension(req(headers={"Authorization": db.credential()}))
-    big = routes_shadow.ShadowFileScanRequest.model_construct(content_base64="A" * ((file_scan.MAX_FILE_BYTES * 4) // 3 + 8),
+    big = schemas.ShadowFileScanRequest.model_construct(content_base64="A" * ((file_scan.MAX_FILE_BYTES * 4) // 3 + 8),
                                                      filename="a.txt", provider_key="chatgpt",
                                                      confirm_warning=False, warn_incident_id=None)
     expect_status(lambda: routes_shadow.shadow_scan_file(big, req(), client), 413)

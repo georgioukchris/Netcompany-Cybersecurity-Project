@@ -36,7 +36,6 @@ def main() -> int:
     c.add_argument("email")
     c.add_argument("--name", default="")
     c.add_argument("--role", choices=["user", "admin"], default="user")
-    c.add_argument("--google-only", action="store_true", help="χωρίς κωδικό· σύνδεση μόνο με Google")
     for name in ("set-password", "disable", "enable"):
         sub.add_parser(name).add_argument("email")
     args = parser.parse_args()
@@ -45,16 +44,16 @@ def main() -> int:
     if args.cmd == "list":
         with get_connection() as conn:
             rows = conn.execute("""SELECT email, display_name, role, disabled, password_hash IS NOT NULL AS pw,
-                                          google_sub IS NOT NULL AS google, last_login_at FROM app_users ORDER BY email""").fetchall()
+                                          last_login_at FROM app_users ORDER BY email""").fetchall()
         for r in rows:
-            methods = "+".join(m for m, on in (("κωδικός", r["pw"]), ("Google", r["google"])) if on) or "—"
+            methods = "κωδικός" if r["pw"] else "χωρίς κωδικό (πρόσκληση)"
             print(f"{r['email']:<36} {r['role']:<6} {'ΑΠΕΝΕΡΓΟΣ' if r['disabled'] else 'ενεργός':<10} {methods:<16} {r['display_name']}")
         return 0
     if args.cmd == "create":
         if auth.get_user_by_email(args.email):
             print("Υπάρχει ήδη λογαριασμός με αυτό το email.")
             return 1
-        user = auth.create_user(args.email, args.name, args.role, None if args.google_only else ask_password())
+        user = auth.create_user(args.email, args.name, args.role, ask_password())
         print(f"Δημιουργήθηκε: {user['email']} ({user['role']})")
         return 0
     user = auth.get_user_by_email(args.email)

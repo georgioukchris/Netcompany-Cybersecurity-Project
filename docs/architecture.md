@@ -27,6 +27,8 @@
 │   ├── chrome/, firefox/     MV3 builds (same code; only manifest.json differs)
 │   └── tests/                node --test
 ├── config/providers.json     single list of guarded AI services
+├── VERSION                   release version (scripts/set_version.py copies it everywhere)
+├── scripts/                  repo tooling (set_version.py)
 ├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
 ├── frontend/                 static pages: website, login, user-dashboard, technical-dashboard, shared assets
 ├── docs/                     architecture, extension guide, security reports
@@ -45,11 +47,14 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 | `tests/security/test_api_surface.py` + `api_surface.json` | a route is added, removed or loses its auth dependency; middleware order or static mounts change |
 | `tests/security/test_http_smoke.py` (CI, real FastAPI) | unauthenticated calls stop returning 401, host check / security headers / login redirect break |
 | `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests or `prompt-guard.js` disagree with `config/providers.json` |
+| `tests/security/test_version.py` | backend or a manifest carries a different version than `VERSION` |
+| `tests/security/test_schemas.py` | provider / team validation drifts, or a removed field starts breaking old extensions |
 | `tests/security/test_extension_static.py` | the Chrome and Firefox builds drift apart, or unsafe extension patterns appear |
 
 ## Add an API endpoint
 
-1. Put the request model in `api/schemas.py` (or next to the router if only it uses it).
+1. Put the request model in `api/schemas.py`. Reuse the shared field types instead of copying
+   validators: `provider_key: ProviderKey`, `team_label: TeamLabel`.
 2. Add the handler to the router of its area, with the right dependency:
    `dependencies=[Depends(require_admin)]`, `Depends(require_extension)`, `Depends(require_scan_client)` or `Depends(require_user)`.
 3. Any text that may reach an AI provider goes through `services.policy_check` (or `guarded_scan` for dry runs).
@@ -63,6 +68,19 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
    (`api/schemas.py` `SUPPORTED_AI_PROVIDERS`, the three lists and the catalog rows in `database/init.sql`,
    `manifest.json` and `prompt-guard.js` in **both** extension builds).
 3. Check the site's composer with the extension (selectors in `prompt-guard.js`).
+
+## Release a new version
+
+`VERSION` (repo root) is the only place the version is decided. `make version VERSION=2.3.0` writes it
+to `backend/version.py` (shown by `/health` and the API docs) and to both extension manifests, and turns
+the `## Unreleased` heading of `CHANGELOG.md` into the release heading. `test_version.py` fails if any
+copy disagrees. Always bump before shipping an extension change: browsers only update to a higher version,
+and the backend caches the download zip per version.
+
+## Remove a request field
+
+Delete it from the model. Pydantic ignores unknown fields, so old clients that still send it keep
+working; add a case to `test_schemas.py::test_removed_fields_from_old_extensions_are_ignored`.
 
 ## Add a detector
 

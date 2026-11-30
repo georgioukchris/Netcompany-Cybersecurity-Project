@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased — repository structure (no functional change)
+## 2.2.0 — 2026-11-30 — consistency fixes
+
+- One release version: `VERSION` file; `make version VERSION=x.y.z` updates the backend and both
+  extension manifests (test fails if they disagree). `/health` reports it.
+- Provider validation in one place (`ProviderKey` type): the error lists every supported provider,
+  in Greek, for prompt and file scans alike. Team labels use one `TeamLabel` type.
+- Removed request fields that were already ignored: `team_label` (prompt / file scan) and
+  `install_id`, `team_label` (Shadow AI events). Old extensions that still send them keep working.
+- Removed leftovers of Google sign-in: the users list no longer reports a Google method, an account
+  without a password shows as *invited*, `manage_users.py` has no `--google-only`.
+  The `google_sub` column stays (unused) so existing databases upgrade without data loss.
+
+Repository structure (no functional change):
 
 - Project moved from `NexGuard/AI-Shield-Firefox-Local-Security-Update-v1.2/AI-Shield/` to the repository root.
 - `backend/main.py` split into `backend/api/` (schemas, dependencies, scan service, one router per area);

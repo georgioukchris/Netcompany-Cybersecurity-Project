@@ -1,14 +1,13 @@
-"""NexGuard accounts: password login, sessions, password reset by email, Google sign-in.
+"""NexGuard accounts: password login, sessions, password reset / invitation by email.
 
 Security notes
 - Passwords: scrypt (N=2^14, r=8, p=1) with a per-user salt; compared in constant time.
-- Session / reset / OAuth-state tokens: 256-bit random; only their SHA-256 is stored.
+- Session / reset tokens: 256-bit random; only their SHA-256 is stored.
 - Session cookie: HttpOnly, SameSite=Lax, Secure on HTTPS. Sessions are revoked on logout
   and on password reset.
 - Login and reset requests are rate-limited; responses never reveal whether an email exists.
-- Google: OAuth 2.0 authorization-code flow with PKCE (S256), state and nonce. The ID token
-  is received directly from Google's token endpoint over TLS (OIDC Core 3.1.3.7), and its
-  issuer, audience, expiry, nonce and email_verified claims are validated.
+- Sign-in is by password only. Google sign-in was removed in 2.2.0; the app_users.google_sub
+  column is kept (unused) so existing databases upgrade without data loss.
 """
 import base64
 import hashlib
@@ -105,7 +104,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(8))  # same work when the user doe
 
 
 # ------------------------------------------------------------------ users
-USER_COLS = "id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google"
+USER_COLS = "id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password"
 
 
 def public_user(u: dict) -> dict:
@@ -114,14 +113,14 @@ def public_user(u: dict) -> dict:
 
 def get_user_by_email(email: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, password_hash FROM app_users WHERE email = %s",
+        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, password_hash FROM app_users WHERE email = %s",
                             (normalize_email(email),)).fetchone()
 
 
 
 
 def create_user(email: str, name: str, role: str = "user", password: str | None = None,
-                google_sub: str | None = None, enforce_policy: bool = True) -> dict:
+                enforce_policy: bool = True) -> dict:
     email = normalize_email(email)
     if not valid_email(email):
         raise ValueError("Μη έγκυρο email.")
@@ -131,10 +130,10 @@ def create_user(email: str, name: str, role: str = "user", password: str | None 
         raise ValueError(msg)
     with get_connection() as conn:
         return conn.execute(
-            """INSERT INTO app_users (email, display_name, role, password_hash, google_sub)
-                VALUES (%s, %s, %s, %s, %s) RETURNING id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google""",
+            """INSERT INTO app_users (email, display_name, role, password_hash)
+                VALUES (%s, %s, %s, %s) RETURNING id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password""",
             (email, (name or email.split("@")[0])[:80], role,
-             hash_password(password) if password else None, google_sub)).fetchone()
+             hash_password(password) if password else None)).fetchone()
 
 
 def set_password(user_id: int, password: str) -> None:
@@ -270,7 +269,7 @@ def list_users() -> list[dict]:
     with get_connection() as conn:
         return conn.execute("""
             SELECT u.id, u.email, u.display_name AS name, u.role, u.disabled, u.created_at, u.last_login_at,
-                   u.password_hash IS NOT NULL AS has_password, u.google_sub IS NOT NULL AS has_google,
+                   u.password_hash IS NOT NULL AS has_password,
                    (SELECT MAX(r.expires_at) FROM password_resets r
                      WHERE r.user_id = u.id AND r.purpose = 'invite' AND r.used_at IS NULL) AS invite_expires_at,
                    (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions
@@ -285,7 +284,7 @@ def recent_activity(limit: int = 30) -> list[dict]:
 
 def get_user(user_id: int) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google FROM app_users WHERE id = %s", (user_id,)).fetchone()
+        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password FROM app_users WHERE id = %s", (user_id,)).fetchone()
 
 
 def active_admins_except(user_id: int) -> int:

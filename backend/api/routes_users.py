@@ -82,9 +82,9 @@ def send_invitation(request: Request, user: dict, actor: str) -> dict:
 
 
 def user_view(u: dict) -> dict:
-    status = "disabled" if u["disabled"] else ("invited" if not u["has_password"] and not u["has_google"] else "active")
+    status = "disabled" if u["disabled"] else ("active" if u["has_password"] else "invited")
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"], "status": status,
-            "password": u["has_password"], "google": u["has_google"], "created_at": u["created_at"],
+            "password": u["has_password"], "created_at": u["created_at"],
             "last_login_at": u["last_login_at"], "invite_expires_at": u["invite_expires_at"],
             "active_sessions": int(u["active_sessions"] or 0)}
 
