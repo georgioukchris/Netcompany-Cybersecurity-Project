@@ -26,15 +26,14 @@ def surface():
     if not hasattr(app, "user_middleware"):          # offline shim records plain tuples
         routes = [[m, p, _dep_names(d)] for m, p, _f, d in app.routes]
         return routes, [list(m) for m in app.middlewares], [list(m) for m in app.mounts]
-    from fastapi.routing import APIRoute
     from starlette.middleware.base import BaseHTTPMiddleware
     from starlette.routing import Mount
     routes, mounts = [], []
     for r in app.routes:
-        if isinstance(r, APIRoute):
-            routes += [[m, r.path, _dep_names(r.dependencies)] for m in r.methods]
-        elif isinstance(r, Mount):
+        if isinstance(r, Mount):
             mounts.append([r.path or "/", r.name])
+        elif getattr(r, "methods", None) and hasattr(r, "dependant"):     # FastAPI APIRoute (duck-typed)
+            routes += [[m, r.path, _dep_names(getattr(r, "dependencies", []))] for m in r.methods]
     middlewares = []
     for m in reversed(app.user_middleware):          # user_middleware is stored outermost-first
         if m.cls is BaseHTTPMiddleware:
@@ -46,7 +45,8 @@ def surface():
 
 def test_routes_and_their_auth_dependencies_are_unchanged():
     routes, _, _ = surface()
-    assert sorted(routes) == EXPECTED["routes"]
+    kinds = sorted({type(r).__module__ + "." + type(r).__name__ for r in main.app.routes})
+    assert sorted(routes) == EXPECTED["routes"], kinds
 
 
 def test_every_admin_route_requires_admin():
