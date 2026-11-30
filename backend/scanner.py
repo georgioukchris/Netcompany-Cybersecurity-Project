@@ -1,5 +1,5 @@
 """
-AI Shield - local, deterministic sensitive-data scanner.
+NexGuard - local, deterministic sensitive-data scanner.
 
 Design
 ------

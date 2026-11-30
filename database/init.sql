@@ -137,13 +137,9 @@ CREATE TABLE IF NOT EXISTS password_resets (
     expires_at  TIMESTAMPTZ  NOT NULL,
     used_at     TIMESTAMPTZ
 );
-CREATE TABLE IF NOT EXISTS oauth_states (
-    state_hash     CHAR(64)     PRIMARY KEY,
-    code_verifier  VARCHAR(128) NOT NULL,
-    nonce          VARCHAR(64)  NOT NULL,
-    next_path      VARCHAR(200) NOT NULL DEFAULT '/',
-    expires_at     TIMESTAMPTZ  NOT NULL
-);
+
+-- Removed in 2.4.0: the unfinished Google sign-in kept its state here (never used).
+DROP TABLE IF EXISTS oauth_states;
 
 -- Upgrade account tables created by older versions (CREATE TABLE IF NOT EXISTS never adds columns;
 -- a missing column made /login answer 500).

@@ -1,70 +1,131 @@
-# AI Shield — Shadow Radar + Prompt Guard (Firefox)
+# NexGuard browser extension (Chrome and Firefox)
 
-## What the Firefox Prompt Guard does
+The extension is the part of NexGuard that sits inside the AI websites. It holds every prompt and every attached
+file until the NexGuard backend has checked it, and sends only what the policy allows. It never calls an AI provider
+itself and never needs a provider API key: users stay signed in to the AI sites as usual.
 
-When enabled, Prompt Guard pauses a supported chat site's Send/Enter action, sends the prompt to the **local AI Shield backend** for deterministic scanning, and resumes only according to the backend policy. It does not call OpenAI, Gemini, or any other model API to scan a ChatGPT.com prompt. The user remains signed in to ChatGPT.com with their normal browser session.
+Builds: `browser-extension/chrome/` (Chrome, Edge, Brave; Manifest V3 service worker) and
+`browser-extension/firefox/` (Firefox 121+). Both have the same scripts; only the manifests differ.
 
-- `ALLOW`: resumes the original prompt.
-- DLP policy matrix (decided by the backend, strictest wins: BLOCK > WARN > REDACT > ALLOW):
-  - `BLOCK` – API keys, passwords, private keys, JWT, connection strings, card PAN / CVV / expiry: nothing is sent.
-  - `WARN` – health & biometric data, NDAs / contracts, internal e-mails, confidential material: the user must confirm; then it is sent as it is.
-  - `WARN` + `REDACT` – IBAN, BIC/SWIFT, account numbers, payroll / invoices: confirm, then these values are sent as pseudonyms.
-  - `REDACT` – ΑΦΜ, ΑΜΚΑ, ID cards, passports, Π.Α., e-mail, mobile: replaced with reversible pseudonyms (`[AFM_001]`) and restored only in your browser.
-  - `ALLOW` – full names and addresses: sent as they are.
-- `WARN`: asks the user; after approval, asks the backend to record the confirmation before resuming.
-- `BLOCK`: does not send.
-- Scanner/network/settings/pseudonymization failure: **fail closed** — an unscanned prompt is never sent.
+## Guarded AI services
 
-### Settings page (about:addons → AI Shield → Options)
+The list comes from `config/providers.json`; a test fails if the manifests, the content script, the settings page,
+the backend or the database disagree with it.
 
-- Live status: backend online + latency, extension token valid (checked against the backend), Prompt Guard on/off, vault size.
-- Connection test, team quick-picks, show/hide token, unsaved-changes bar.
-- **Policy test**: type any text and see the DLP action and exactly what the AI would receive. It is a dry run
-  (`POST /api/shadow/policy-preview`): nothing is sent to an AI provider and no incident is stored.
-- The DLP matrix in force (`GET /api/shadow/policy`), and the vault (pseudonyms only, never the real values).
+| Service | Sites | Default status |
+|---|---|---|
+| ChatGPT | chatgpt.com, chat.openai.com | approved |
+| Google Gemini | gemini.google.com | approved |
+| Claude | claude.ai | under review |
+| Microsoft Copilot | copilot.microsoft.com | unapproved |
+| Perplexity | perplexity.ai, www.perplexity.ai | unapproved |
+| DeepSeek | chat.deepseek.com | unapproved |
+| Mistral Le Chat | chat.mistral.ai | unapproved |
 
-### Reversible Privacy Engine
+ChatGPT, Gemini and Claude have site-specific handling of their editors; the others use the generic guard (best
+effort). Admins change each service's status in the Admin Console → *Shadow AI Radar*.
+
+## What happens when the user sends
+
+Prompt Guard is **mandatory**: the server policy turns it on (`GET /api/extension/policy`) and there is no switch.
+Send, Enter, Ctrl/⌘+Enter and form submits are held; the text goes to `POST /api/shadow/scan-prompt` and:
+
+| Decision | Result |
+|---|---|
+| ALLOW | the original prompt is sent |
+| REDACT | sensitive values are replaced by pseudonyms (`[AFM_001]`) and that text is sent |
+| WARN | the user is asked; after confirming, the confirmation is recorded and the prompt is sent (with pseudonyms where the policy says so) |
+| BLOCK | nothing is sent; if a safe version without the forbidden values exists, it is offered for the user to review and send (it is checked again) |
+
+If the backend cannot be reached, the extension is not enrolled, or anything in the check fails, **nothing is sent**
+(NO SCAN — NO SEND). Before sending, the guard waits for the site's editor to settle and checks that exactly the
+checked text is in the composer; if the text changed, nothing is sent.
+
+## Attached files
+
+Every file attached by picker, drag & drop or paste (including screenshots) is held and sent only to the NexGuard
+backend (`POST /api/shadow/scan-file`, at most 10 MB). The backend detects the real type, extracts the text in an
+isolated worker (PDF, Office, CSV/TXT/JSON/XML, images through OCR) and applies the same policy:
+
+- BLOCK: the file is not attached (also for files that cannot be inspected completely).
+- WARN: the user confirms, then the original file is attached.
+- REDACT: the file is **not** attached; its text goes into the message with pseudonyms, for the user to review and send.
+- ALLOW: the original file is attached.
+
+The file name is never put into the message, stored or logged.
+
+## Safe Redirect
+
+On a service marked **UNAPPROVED**, the extension offers to continue in the company Secure AI Chat, for a typed
+prompt or for an attached file. If the user accepts:
+
+1. The text (for a file: its extracted text, never the file) goes only to the NexGuard backend, which keeps it in
+   memory for two minutes behind a one-time token (`POST /api/shadow/handoff`, or `scan-file` with `handoff: true`).
+2. The extension opens `<your NexGuard>/app/#handoff=<token>`. It accepts nothing else from the backend, so the
+   link cannot point anywhere else.
+3. The signed-in user's Secure AI Chat redeems the token, clears it from the address bar and puts the text in the
+   input box. Nothing is sent until the user presses Send, and then it is checked again.
+
+Nothing is sent on the unapproved site. With `UNAPPROVED_AI_MODE=offer` the user may decline and stay (the normal
+checks still apply); with `require` declining means nothing is sent there; with `off` there is no offer.
+
+## Pseudonyms and restoring the real values
 
 ```
-You type:      Prepare an email for client John Smith. His AFM is 123456789. His account number is 987654321.
-AI receives:   Prepare an email for client [PERSON_001]. His AFM is [AFM_001]. His account number is [ACCOUNT_001].
-AI answers:    Dear [PERSON_001], ...
-You see:       Dear John Smith, ...
+You type:     Prepare an email for client John Smith. His AFM is 123456789.
+AI receives:  Prepare an email for client [PERSON_001]. His AFM is [AFM_001].
+AI answers:   Dear [PERSON_001], ...
+Restore view: Dear John Smith, ...
 ```
 
-- The backend returns only the *positions* and types of sensitive values (`entities`), never the values; the extension builds the mapping itself.
-- The mapping (`[PERSON_001]` ↔ `John Smith`) lives only in `storage.session` of the extension background: RAM only, wiped when the browser closes, never sent to the backend or the AI provider. It can be cleared from the options page.
-- Same value → same pseudonym for the whole browser session, so the model can still tell people apart and follow-up prompts stay consistent. A value already in the vault is pseudonymized even if a later prompt mentions it without a label ("make it shorter for John Smith").
-- De-anonymization edits page text nodes in place and never touches the composer or other editable fields, so real values are not re-sent. It can be turned off in the options.
-- Limitations: the site's own "Copy" button copies the text with pseudonyms; if the model rewrites a token (e.g. `Person 1`), it is not restored; the provider's page scripts can read the restored text that is displayed on the page.
+- The backend returns only the positions and types of sensitive values, never the values; the extension builds the
+  mapping itself.
+- The mapping lives only in the extension's background memory (`storage.session`): never sent to the backend, the AI
+  or the AI page, and gone when the browser closes. It can be cleared from the settings page.
+- The same value keeps the same pseudonym for the whole browser session, so follow-up prompts stay consistent; a
+  value already in the vault is pseudonymised even when a later prompt mentions it without a label.
+- **Real values are never written into the AI site's page.** To read an answer with the real values, open the
+  NexGuard toolbar icon → *Επαναφορά τιμών* (an extension page the AI site cannot read).
 
-The local scanner uses regular expressions and conservative phrase heuristics. It is useful as a first security layer, but it cannot guarantee detection of every secret, personal-data format, prompt injection, or other unsafe content. False positives and false negatives are possible.
+## Settings page
 
-## Firefox setup
+Live status (backend, enrolment, Prompt Guard, vault size), connection test and enrolment, the guarded sites, the
+vault (pseudonyms only), a **policy test** that shows what the AI would receive for any text without sending it or
+recording an incident (`POST /api/shadow/policy-preview`), and the DLP matrix in force (`GET /api/shadow/policy`).
 
-1. Copy `.env.example` to `.env` in the project root.
-2. Set a strong random `POSTGRES_PASSWORD` (32+ characters) and the first admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`). Generate secrets with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Do not commit `.env`.
-3. Start the stack from the project directory: `docker compose up --build -d`.
-4. Verify `http://localhost:8000/health` returns `status: ok`, then open `http://localhost:8000/app/`.
-5. Open `about:debugging#/runtime/this-firefox`.
-6. Choose **This Firefox** → **Load Temporary Add-on…** and select `browser-extension/firefox/manifest.json`.
-7. In the Admin Console → **Browser extensions**, create a one-time enrolment code for the team. Open the extension's options page, set API URL to `http://localhost:8000`, paste the code and press **Εγγραφή**. Prompt Guard is mandatory and has no switch.
-8. Reload any already-open ChatGPT.com tab after enabling the extension.
+## Install and enrol
 
-## Privacy and network behavior
+1. Start NexGuard (see the README) and sign in at `http://localhost:8000/app/`.
+2. *Browser Extension* → download the build for your browser.
+   - Chrome / Edge / Brave: unzip, `chrome://extensions` → *Developer mode* → *Load unpacked* → the folder.
+   - Firefox: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → the zip (or
+     `browser-extension/firefox/manifest.json`).
+3. An admin creates a one-time enrolment code: Admin Console → *Browser extensions* → team → new code (valid 24
+   hours, shown once).
+4. Extension settings → API URL (`http://localhost:8000`; any other server must use HTTPS) → paste the code →
+   **Εγγραφή**.
+5. Reload the AI tabs that were already open.
 
-- The prompt is sent to the configured AI Shield backend only at the moment the user presses Send/Enter.
-- With this Docker configuration, the backend port is bound to `127.0.0.1` and is not exposed on the LAN.
-- Prompt contents and matched values are processed in memory. Incident records contain provider, team label, policy action/risk and finding types/counts, not raw prompt text.
-- The extension stores its backend URL and its own per-install credential in extension storage (never shared with other installs). The pseudonym vault lives only in memory (`storage.session`, trusted contexts) and real values are shown only in the extension's Restore view, never in the AI page.
-- The Gemini API key is optional for this ChatGPT.com workflow. It is used only by the separate User Dashboard's Gemini chat.
+Each install receives its own credential (`ngx1.…`), stored only as a hash on the server and bound to the team there,
+so a user cannot report as another team. It expires after 30 days and is rotated automatically; re-using a
+rotated credential revokes the install. Admins can revoke any install.
 
-## Important limitations
+**Managed deployment.** Chrome reads `apiBase` and `enrollmentCode` from enterprise policy
+(`chrome.storage.managed`, schema `managed_schema.json`); Firefox from `policies.json`. Force-install the extension
+so users cannot remove it.
 
-This is a browser-extension UI interception layer, not a network proxy or a browser-enforced enterprise DLP boundary. ChatGPT and other providers can change their page DOM, which can break selectors; other send paths, other browsers/devices, direct API clients, or a disabled/uninstalled extension are outside its coverage. A user with control of the browser can disable or bypass the extension. For stronger organizational enforcement, use managed browsers and an approved network/DLP control in addition to this extension.
+## What is sent and stored
 
-Gemini note: Gemini has no `<form>` around its composer and a localized send button ("Αποστολή μηνύματος"); the guard finds the send button from the composer's containers and by its Material `send` icon, so both Enter and click are intercepted.
+- To the backend: the prompt or file at the moment of sending (processed in memory), and for Shadow AI Radar the
+  visited AI domain with the install and team. Never URL paths, page titles, cookies, keystrokes or page content.
+- Stored by the backend: provider, team, action, risk, finding types and counts, time. Never prompts, files, file
+  names, values or pseudonym mappings.
+- Stored by the extension: the backend URL and its own credential (`storage.local`); the pseudonym vault in memory only.
 
-Claude note: claude.ai (React + ProseMirror) sends from its own state, not from the DOM. After the pseudonymized text is written, the guard waits for the editor-to-React update to commit before pressing Send again, so the original text is never the one sent.
+## Limits
 
-Supported AI services: **ChatGPT** (chatgpt.com, chat.openai.com), **Gemini** (gemini.google.com) and **Claude** (claude.ai) only.
+This is a control inside the browser, not a network-level DLP boundary. It does not cover other browsers, profiles,
+devices, desktop or mobile apps, or direct API clients, and a user who controls the browser can remove it unless it
+is force-installed. AI sites change their pages, which can break the site-specific handling (the generic guard still
+holds the send). Detection is pattern-based: false positives and misses are possible. If the model rewrites a
+pseudonym (for example `Person 1`), the Restore view cannot map it back. See `SECURITY.md` → *Known limitations*.

@@ -136,3 +136,38 @@ test("Safe Redirect: a backend answer that is not a handoff link is refused (no 
   }
   assert.deepStrictEqual(opened, []);
 });
+
+test("Safe Redirect for a file: the chat opens and the content script never sees the link", async () => {
+  const opened = [];
+  const calls = [];
+  const bg = load({
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, body: JSON.parse(opts.body || "{}") });
+      return { ok: true, status: 200, json: async () => ({ action: "BLOCK", handoff_url: "/app/#handoff=" + "f".repeat(32) }) };
+    },
+    onTab: u => opened.push(u)
+  });
+  const res = await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "deepseek", handoff: true }, contentScript);
+  assert.strictEqual(calls[0].body.handoff, true);
+  assert.strictEqual(res.handoff_opened, true);
+  assert.ok(!JSON.stringify(res).includes("handoff="));
+  assert.strictEqual(opened.length, 1);
+  assert.strictEqual(opened[0], "http://localhost:8000/app/#handoff=" + "f".repeat(32));
+});
+
+test("Safe Redirect for a file: no link or a bad link opens nothing", async () => {
+  const opened = [];
+  for (const handoff_url of [null, "https://evil.example/"]) {
+    const bg = load({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ action: "BLOCK", handoff_url }) }), onTab: u => opened.push(u) });
+    const res = await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "deepseek", handoff: true }, contentScript);
+    assert.ok(res.error || res.handoff_opened === false, String(handoff_url));
+  }
+  assert.strictEqual(opened.length, 0);
+});
+
+test("a normal file scan never asks for a handoff", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "chatgpt" }, contentScript);
+  const req = bg.requests.find(r => r.url.endsWith("/api/shadow/scan-file"));
+  assert.strictEqual(JSON.parse(req.opts.body).handoff, false);
+});

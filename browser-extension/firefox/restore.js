@@ -1,4 +1,4 @@
-/* AI Shield — Restore view (extension page). Real values are rendered ONLY here, with
+/* NexGuard — Restore view (extension page). Real values are rendered ONLY here, with
  * textContent (never innerHTML), and are never written back into the AI site. */
 const api = globalThis.browser || globalThis.chrome;
 const $ = id => document.getElementById(id);

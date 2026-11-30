@@ -1,5 +1,5 @@
-/* AI Shield Prompt Guard — mandatory, server-driven (NO SCAN — NO SEND).
- * Every Send/Enter/form submit and every attached file is inspected by the AI Shield
+/* NexGuard Prompt Guard — mandatory, server-driven (NO SCAN — NO SEND).
+ * Every Send/Enter/form submit and every attached file is inspected by the NexGuard
  * backend before it can leave. Sensitive values are replaced with consistent pseudonyms
  * ([PERSON_001], [AFM_001]) before sending. The guard cannot be switched off from the
  * extension settings; if the check cannot run, nothing is sent.
@@ -122,7 +122,7 @@
   function toast(message, kind = "info") {
     if (lastToast) lastToast.remove();
     const el = document.createElement("div");
-    el.textContent = `AI Shield · ${message}`;
+    el.textContent = `NexGuard · ${message}`;
     el.setAttribute("role", "status");
     el.setAttribute("data-ai-shield", "toast");
     Object.assign(el.style, {
@@ -147,7 +147,7 @@
       ? "\n(Όσα προσωπικά στοιχεία μένουν θα σταλούν ως ψευδώνυμα.)"
       : String(rw.action_after || "").toUpperCase() === "WARN" ? "\n(Θα χρειαστεί και επιβεβαίωση για το υπόλοιπο περιεχόμενο.)" : "";
     const use = window.confirm(
-      `🛑 AI Shield · BLOCK\n\n${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."}` +
+      `🛑 NexGuard · BLOCK\n\n${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."}` +
       `\n\n💡 Ασφαλής εκδοχή — αφαιρέθηκαν: ${removed || "τα απαγορευμένα στοιχεία"}${after}\n\n${preview}` +
       `\n\nΝα μπει αυτή στο μήνυμα; Θα την ελέγξεις και θα πατήσεις ξανά Αποστολή.`);
     if (!use) {
@@ -171,7 +171,7 @@
     if (!r || r.provider_status !== "UNAPPROVED") return false;
     const required = r.mode === "require";
     const go = window.confirm(
-      `🧭 AI Shield · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
+      `🧭 NexGuard · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
       `\n\nOK: συνέχεια στο εταιρικό Secure AI Chat. Η ερώτησή σου μεταφέρεται με ασφάλεια και τα ευαίσθητα` +
       ` στοιχεία στέλνονται εκεί ως ψευδώνυμα.\nΆκυρο: ${required ? "το μήνυμα δεν στέλνεται." : "μένεις σε αυτή τη σελίδα."}`);
     if (!go) {
@@ -319,7 +319,7 @@
       }
       if (action === "WARN") {
         const approved = window.confirm(
-          `⚠️ AI Shield · Προειδοποίηση DLP\n\n${result.reason || "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο."}` +
+          `⚠️ NexGuard · Προειδοποίηση DLP\n\n${result.reason || "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο."}` +
           `\n\nΘέλεις να το στείλεις στο AI;`
         );
         if (!approved) {
@@ -373,7 +373,7 @@
         const more = pseudo.replaced.length > 6 ? ` +${pseudo.replaced.length - 6}` : "";
         const n = pseudo.replaced.length;
         const head = action === "WARN" ? "⚠️ WARN (επιβεβαιώθηκε) + ✂️ REDACT" : "✂️ REDACT";
-        toast(`${head} · ${n} ${n === 1 ? "στοιχείο στάλθηκε ως ψευδώνυμο" : "στοιχεία στάλθηκαν ως ψευδώνυμα"}: ${list}${more}. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο AI Shield → «Επαναφορά».`, "success");
+        toast(`${head} · ${n} ${n === 1 ? "στοιχείο στάλθηκε ως ψευδώνυμο" : "στοιχεία στάλθηκαν ως ψευδώνυμα"}: ${list}${more}. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο NexGuard → «Επαναφορά».`, "success");
       } else {
         // Text unchanged (ALLOW, or WARN confirmed without pseudonyms): still let the page's
         // own state catch up, and make sure exactly the text that was scanned is what goes out.
@@ -440,7 +440,7 @@
 
   // ------------------- ALL attachments: same DLP rules as typed prompts -------------------
   // Every file attached via the file picker, drag & drop or paste is held back until the
-  // AI Shield backend has detected its REAL type, extracted its text (OCR for images) and
+  // NexGuard backend has detected its REAL type, extracted its text (OCR for images) and
   // applied the policy:
   //   BLOCK  -> the file is not attached (also: unknown/unsupported type, cannot be inspected).
   //   WARN   -> the user must confirm; then the original file is attached.
@@ -478,8 +478,28 @@
       reader.readAsDataURL(file);
     });
   }
-  function scanFile(contentBase64, filename, confirmWarning = false, warnIncidentId = null) {
-    return ext.runtime.sendMessage({ type: "AI_SHIELD_SCAN_FILE", contentBase64, filename, providerKey: provider, confirmWarning, warnIncidentId });
+  function scanFile(contentBase64, filename, confirmWarning = false, warnIncidentId = null, handoff = false) {
+    return ext.runtime.sendMessage({ type: "AI_SHIELD_SCAN_FILE", contentBase64, filename, providerKey: provider, confirmWarning, warnIncidentId, handoff });
+  }
+  /** Safe Redirect for an attached file on an UNAPPROVED AI service: offer to continue in the
+   *  company Secure AI Chat with the file's text. null = carry on with the normal file policy;
+   *  otherwise the outcome for this file (it is never attached here after a redirect). */
+  async function offerFileRedirect(result, b64, filename, name) {
+    const r = result && result.redirect;
+    if (!r || r.provider_status !== "UNAPPROVED") return null;
+    const required = r.mode === "require";
+    const go = window.confirm(
+      `🧭 NexGuard · Ασφαλής εναλλακτική\n\n📎 ${name}\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
+      `\n\nOK: συνέχεια στο εταιρικό Secure AI Chat με το κείμενο του αρχείου· εκεί ελέγχεται ξανά πριν σταλεί.` +
+      `\nΆκυρο: ${required ? "το αρχείο δεν επισυνάπτεται." : "συνεχίζεις σε αυτή τη σελίδα με τον κανονικό έλεγχο."}`);
+    const stop = msg => ({ keep: false, danger: true, msg: `🛑 ${name}: ${msg} Δεν επισυνάφθηκε.` });
+    if (!go) return required ? stop("το εργαλείο δεν είναι εγκεκριμένο.") : null;
+    let res;
+    try { res = await scanFile(b64, filename, false, null, true); }
+    catch (error) { res = { error: error.message }; }
+    if (!res || res.error) return stop(`η ασφαλής μεταφορά απέτυχε (${res?.error || "καμία απάντηση"}).`);
+    if (res.handoff_opened !== true) return stop(res.reason || "η ασφαλής μεταφορά δεν ήταν δυνατή.");
+    return { keep: false, msg: `🧭 ${name}: άνοιξε το εταιρικό Secure AI Chat με το κείμενο του αρχείου. Εδώ δεν επισυνάφθηκε τίποτα.` };
   }
   async function inspectFile(file) {
     const name = file.name || "αρχείο";
@@ -494,11 +514,13 @@
     } catch (error) {
       return stop(`δεν ήταν δυνατός ο έλεγχος (${error.message}).`);
     }
+    const redirected = await offerFileRedirect(result, b64, file.name || null, name);
+    if (redirected) return redirected;
     const action = String(result.action || "BLOCK").toUpperCase();
     if (action === "BLOCK") return stop(`BLOCK · ${result.reason || "Η πολιτική DLP δεν επιτρέπει αυτό το αρχείο."}`);
     if (action === "WARN") {
       const approved = window.confirm(
-        `⚠️ AI Shield · Προειδοποίηση DLP για συνημμένο\n\n📎 ${name}\n${result.reason || "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."}` +
+        `⚠️ NexGuard · Προειδοποίηση DLP για συνημμένο\n\n📎 ${name}\n${result.reason || "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."}` +
         `\n\nΘέλεις να το στείλεις στο AI;`);
       if (!approved) return { keep: false, danger: true, msg: `${name}: η επισύναψη ακυρώθηκε από εσένα.` };
       try {
@@ -533,7 +555,7 @@
     return {
       keep: false,
       // The file name is NOT included: it may itself contain personal data.
-      text: `📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το AI Shield):\n\n${pseudo.text}`,
+      text: `📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το NexGuard):\n\n${pseudo.text}`,
       msg: `✂️ ${action === "WARN" ? "WARN + " : ""}REDACT · ${name}: το αρχείο δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα (${list}${more}). Έλεγξέ το και πάτησε Αποστολή.`
     };
   }
@@ -648,7 +670,7 @@
   // ------------------- AI responses -------------------
   // Intentionally NO de-anonymization in this page: writing real values into the AI site's
   // DOM would expose them to that site's own scripts. The page keeps the pseudonyms; the
-  // user opens AI Shield → «Επαναφορά» (an extension page) to see the real values locally.
+  // user opens NexGuard → «Επαναφορά» (an extension page) to see the real values locally.
 
   ext.storage.local.get(["settings"]).then(data => {
     settings = { ...settings, ...(data.settings || {}) };

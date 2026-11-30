@@ -1,5 +1,5 @@
 """
-AI Shield - Reversible Privacy Engine.
+NexGuard - Reversible Privacy Engine.
 
 Sensitive values are replaced with consistent placeholders before text leaves
 the gateway, and restored locally after the AI answers:

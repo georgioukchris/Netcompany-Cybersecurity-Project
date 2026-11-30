@@ -147,6 +147,11 @@ class FakeApi:
             return 200, intelligence()
         if p == "/api/admin/policy":
             return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}]}
+        if p == "/api/policy":
+            return 200, {"rows": [{"category": "Οικονομικά & Πληρωμές", "type_labels": ["Κάρτα", "CVV"], "action": "BLOCK", "why": "PCI-DSS"},
+                                  {"category": "Τραπεζικοί Λογαριασμοί", "type_labels": ["IBAN"], "action": "WARN_REDACT", "why": "x"}]}
+        if p == "/api/providers":
+            return 200, {"providers": {"gemini": {"name": "Google Gemini", "models": ["gemini-2.5-flash", "gemini-2.5-pro"]}}}
         if p == "/api/admin/shadow/inventory":
             return 200, {"tools": [{"id": 1, "provider_name": "ChatGPT", "category": "General", "domain": "chatgpt.com",
                                     "status": "APPROVED", "events_7d": 3, "teams": ["Finance"], "last_seen": NOW}]}
@@ -273,6 +278,24 @@ def test_user_dashboard_block_flow(browser, site):
     assert page.locator('.dl[data-browser="firefox"]').get_attribute("aria-disabled") == "true"
     assert "user_id" not in json.dumps(api.requests)
     assert problems == []
+
+
+def test_user_dashboard_policy_and_models_come_from_the_server(browser, site):
+    """The DLP panel and the model list are built from /api/policy and /api/providers.
+    Expected: one line per server row (WARN_REDACT shows two tags), every server model offered"""
+    api = FakeApi()
+    page, problems = open_page(browser, site, "/app/", api)
+    for _ in range(50):
+        if page.locator("#policyLegend li").count() == 2 and page.locator("#model option").count() == 2:
+            break
+        page.wait_for_timeout(100)
+    items = page.locator("#policyLegend li")
+    assert items.count() == 2
+    assert "Οικονομικά & Πληρωμές" in items.nth(0).inner_text()
+    assert items.nth(1).locator(".tag").count() == 2
+    assert page.locator("#model option").all_text_contents() == ["gemini-2.5-flash", "gemini-2.5-pro"]
+    assert problems == []
+    page.close()
 
 
 @pytest.mark.parametrize("path", ["/", "/login/"])

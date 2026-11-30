@@ -1,4 +1,4 @@
-/* AI Shield Shadow Radar — background worker.
+/* NexGuard — background worker.
  *  - Per-install identity: enrolled with a one-time code, own revocable credential (no shared token).
  *  - The SERVER policy is the source of truth: Prompt Guard is always on and cannot be disabled here.
  *  - Reversible Privacy Engine vault (pseudonym <-> real value) lives ONLY in this worker's memory /
@@ -34,6 +34,16 @@ async function setIdentity(identity) {
 function normalizedBase(value) {
   return String(value || DEFAULT_API).trim().replace(/\/+$/, "");
 }
+
+/** Opens the company Secure AI Chat with a one-time handoff link. The link must be exactly
+ *  /app/#handoff=<token> on the configured backend: no open redirect. */
+async function openHandoff(url) {
+  if (typeof url !== "string" || !/^\/app\/#handoff=[A-Za-z0-9_-]{20,64}$/.test(url)) {
+    throw new Error("Μη έγκυρη απάντηση ασφαλούς μεταφοράς.");
+  }
+  const settings = await getSettings();
+  await api.tabs.create({ url: `${normalizedBase(settings.apiBase)}${url}` });
+}
 function extensionVersion() {
   try { return api.runtime.getManifest().version; } catch { return ""; }
 }
@@ -44,7 +54,7 @@ async function apiFetch(path, { method = "GET", body, auth = true, timeout = 300
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth) {
     const id = await getIdentity();
-    if (!id || !id.credential) throw new Error("Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του AI Shield και βάλε τον κωδικό εγγραφής από τον διαχειριστή.");
+    if (!id || !id.credential) throw new Error("Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του NexGuard και βάλε τον κωδικό εγγραφής από τον διαχειριστή.");
     headers.Authorization = `Bearer ${id.credential}`;
   }
   const ctrl = new AbortController();
@@ -143,7 +153,7 @@ async function inspectTab(tabId, rawUrl) {
     lastByTab[String(tabId)] = match.domain;
     await api.storage.local.set({ lastDomainByTab: lastByTab });
   } catch (error) {
-    console.warn("AI Shield discovery event could not be sent.", error.message);
+    console.warn("NexGuard discovery event could not be sent.", error.message);
   }
 }
 api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
@@ -256,21 +266,32 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })(), sendResponse);
 
     case "AI_SHIELD_SCAN_FILE":
-      // Any attached file: sent ONLY to the AI Shield backend, which detects its real type,
+      // Any attached file: sent ONLY to the NexGuard backend, which detects its real type,
       // extracts the text in an isolated worker and applies the same DLP policy as for prompts.
-      return respond(apiFetch("/api/shadow/scan-file", {
-        method: "POST", timeout: 60000,
-        body: {
-          content_base64: String(message.contentBase64 || ""),
-          filename: typeof message.filename === "string" ? message.filename.slice(0, 255) : null,
-          provider_key: String(message.providerKey || "unknown-ai"),
-          confirm_warning: message.confirmWarning === true,
-          warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null
-        }
-      }), sendResponse);
+      // handoff=true (Safe Redirect): the backend keeps only the extracted text for a one-time
+      // link, and the company Secure AI Chat is opened here; the link itself is not returned.
+      return respond((async () => {
+        const handoff = message.handoff === true;
+        const data = await apiFetch("/api/shadow/scan-file", {
+          method: "POST", timeout: 60000,
+          body: {
+            content_base64: String(message.contentBase64 || ""),
+            filename: typeof message.filename === "string" ? message.filename.slice(0, 255) : null,
+            provider_key: String(message.providerKey || "unknown-ai"),
+            confirm_warning: message.confirmWarning === true,
+            warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null,
+            handoff
+          }
+        });
+        if (!handoff) return data;
+        const { handoff_url: url, ...rest } = data || {};
+        if (!url) return { ...rest, handoff_opened: false };
+        await openHandoff(url);
+        return { ...rest, handoff_opened: true };
+      })(), sendResponse);
 
     case "AI_SHIELD_HANDOFF":
-      // Safe Redirect: the prompt goes ONLY to the AI Shield backend (kept in its memory for two
+      // Safe Redirect: the prompt goes ONLY to the NexGuard backend (kept in its memory for two
       // minutes, single use) and the company Secure AI Chat opens with a one-time link. The link
       // must be exactly /app/#handoff=<token> on the configured backend: no open redirect.
       return respond((async () => {
@@ -278,11 +299,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
           method: "POST",
           body: { prompt: String(message.prompt || "").slice(0, 12000), provider_key: String(message.providerKey || "unknown-ai") }
         });
-        if (typeof data.url !== "string" || !/^\/app\/#handoff=[A-Za-z0-9_-]{20,64}$/.test(data.url)) {
-          throw new Error("Μη έγκυρη απάντηση ασφαλούς μεταφοράς.");
-        }
-        const settings = await getSettings();
-        await api.tabs.create({ url: `${normalizedBase(settings.apiBase)}${data.url}` });
+        await openHandoff(data.url);
         return { ok: true };
       })(), sendResponse);
 

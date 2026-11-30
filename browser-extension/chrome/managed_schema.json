@@ -1,7 +1,7 @@
 {
   "type": "object",
   "properties": {
-    "apiBase": { "type": "string", "title": "AI Shield API base URL", "description": "e.g. https://nexguard.example.com" },
+    "apiBase": { "type": "string", "title": "NexGuard API base URL", "description": "e.g. https://nexguard.example.com" },
     "enrollmentCode": { "type": "string", "title": "One-time enrolment code", "description": "Zero-touch enrolment for this install (Admin Console → Extensions)." }
   }
 }

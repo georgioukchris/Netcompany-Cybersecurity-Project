@@ -291,3 +291,61 @@ def test_mode_setting_is_validated(monkeypatch):
     assert importlib.reload(settings).UNAPPROVED_AI_MODE == "offer"
     monkeypatch.delenv("UNAPPROVED_AI_MODE")
     importlib.reload(settings)
+
+
+def test_one_policy_matrix_for_every_screen():
+    """The User Dashboard, the Admin Console and the extension read the same DLP matrix.
+    Expected: identical rows with readable type labels"""
+    from api import routes_admin, routes_scan, routes_shadow
+    from policy import POLICY_TABLE
+    rows = routes_scan.user_policy()["rows"]
+    assert rows == routes_admin.admin_policy()["rows"]
+    assert rows == routes_shadow.shadow_policy(client=None)["rows"]
+    assert [r["category"] for r in rows] == [r["category"] for r in POLICY_TABLE]
+    assert all(len(r["type_labels"]) == len(r["types"]) for r in rows)
+
+
+# ------------------------------------------------------------------ Safe Redirect: attached files
+def scan_file_on(db, provider, mode, monkeypatch, data=b"Agenda: sprint review on Tuesday", handoff=False):
+    import base64
+    monkeypatch.setattr(routes_shadow, "UNAPPROVED_AI_MODE", mode)
+    client = deps.require_extension(req(headers={"Authorization": db.credential()}))
+    body = schemas.ShadowFileScanRequest(content_base64=base64.b64encode(data).decode(), filename="notes.txt",
+                                         provider_key=provider, handoff=handoff)
+    return routes_shadow.shadow_scan_file(body, req(), client)
+
+
+def test_file_on_unapproved_service_offers_redirect(db, unapproved, monkeypatch):
+    """Attaching a file on an UNAPPROVED service gets the same redirect offer as a prompt.
+    Expected: redirect offered; offer mode keeps the content decision"""
+    out = scan_file_on(db, "deepseek", "offer", monkeypatch)
+    assert out["redirect"] == {"provider_status": "UNAPPROVED", "mode": "offer"} and out["action"] == "ALLOW"
+    assert scan_file_on(db, "chatgpt", "offer", monkeypatch)["redirect"] is None
+
+
+def test_file_on_unapproved_service_blocked_in_require_mode(db, unapproved, monkeypatch):
+    out = scan_file_on(db, "deepseek", "require", monkeypatch)
+    assert out["action"] == "BLOCK" and out["upload_original"] is False and out["redirect"]["mode"] == "require"
+
+
+def test_file_handoff_moves_the_text_not_the_file(db, unapproved, memory_handoffs, monkeypatch):
+    """With handoff=true the extracted text is kept for a one-time link; nothing is attached here,
+    and neither the text nor the file name reaches the database.
+    Expected: BLOCK here, a /app/#handoff= link, the text redeemed once in the Secure AI Chat"""
+    out = scan_file_on(db, "deepseek", "offer", monkeypatch, handoff=True)
+    assert out["action"] == "BLOCK" and out["forward_allowed"] is False and out["upload_original"] is False
+    assert out["handoff_url"].startswith("/app/#handoff=")
+    token = out["handoff_url"].split("=", 1)[1]
+    got = routes_redirect.redeem_handoff(schemas.HandoffRedeemRequest(token=token), req(cookie="good-session"))
+    assert got["prompt"] == "Agenda: sprint review on Tuesday" and got["provider_key"] == "deepseek"
+    stored = json.dumps(memory_handoffs, ensure_ascii=False)
+    assert "Agenda" not in stored and "notes.txt" not in stored
+
+
+def test_file_handoff_refused_when_not_offered_or_too_long(db, unapproved, memory_handoffs, monkeypatch):
+    """No handoff for an approved service (409) or for a text longer than the chat box.
+    Expected: 409; BLOCK without a link"""
+    expect_status(lambda: scan_file_on(db, "chatgpt", "offer", monkeypatch, handoff=True), 409)
+    out = scan_file_on(db, "deepseek", "offer", monkeypatch, data=b"word " * (schemas.HANDOFF_MAX_CHARS // 5 + 10),
+                       handoff=True)
+    assert out["action"] == "BLOCK" and out["handoff_url"] is None and memory_handoffs == []

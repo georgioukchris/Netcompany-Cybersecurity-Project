@@ -19,7 +19,7 @@ from intelligence import (
 from policy import CATEGORY_LABELS, REDACT_RULES, rule_for
 from scanner import TOKEN_PREFIX
 
-# The only AI services AI Shield supports (catalog, extension and Prompt Guard).
+# The only AI services NexGuard supports (catalog, extension and Prompt Guard).
 # Single list: config/providers.json (test_provider_registry.py keeps this in sync).
 SUPPORTED_AI_PROVIDERS = {"chatgpt", "gemini", "claude", "copilot", "perplexity", "deepseek", "mistral"}
 TEAM_LABEL_RE = re.compile(r"[\w .-]{1,40}")
@@ -115,6 +115,9 @@ class ShadowFileScanRequest(BaseModel):
     provider_key: ProviderKey
     confirm_warning: bool = False
     warn_incident_id: int | None = None
+    # Safe Redirect: the user chose to continue in the company Secure AI Chat. The extracted text
+    # (not the file) is kept for a one-time handoff link; nothing is attached on the AI site.
+    handoff: bool = False
 
 
 class EnrollCodeRequest(BaseModel):
@@ -180,9 +183,12 @@ class ChatRequest(BaseModel):
 
 
 # ---------------------------------------------------------------- Safe Redirect (handoffs.py)
+HANDOFF_MAX_CHARS = 12000
+
+
 class HandoffCreateRequest(BaseModel):
     """Extension -> backend: the prompt the user chose to continue in the company AI."""
-    prompt: str = Field(min_length=1, max_length=12000)       # same limit as the chat input box
+    prompt: str = Field(min_length=1, max_length=HANDOFF_MAX_CHARS)   # same limit as the chat input box
     provider_key: ProviderKey
 
 

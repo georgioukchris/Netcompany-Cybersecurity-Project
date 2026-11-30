@@ -205,7 +205,7 @@ function renderCase(data) {
   const policyTag = a.provider_policy_status ? `<span class="tag pol-${esc(a.provider_policy_status)}">${esc(a.provider_policy_status)}</span>` : `<span class="muted">${L("not_in_inventory")}</span>`;
   const fx = a.findings.length ? a.findings.map(f => `<tr class="static"><td><code>${esc(f.type)}</code></td><td>${catChip(f.category)}</td><td><span class="tag ${esc(String(f.severity).toUpperCase())}">${esc(f.severity)}</span></td><td>${f.policy_action ? policyTags(f.policy_action) : "—"}</td><td>${esc(f.count)}</td><td>${esc(f.detected_by)}</td></tr>`).join("")
     : `<tr class="static"><td colspan="6" class="empty">${L("no_findings")}</td></tr>`;
-  const tl = [{ action: "DETECTED", analyst: "AI Shield", to_status: "OPEN", note: `${x.action} · ${x.risk}`, created_at: x.created_at }, ...data.activity];
+  const tl = [{ action: "DETECTED", analyst: "NexGuard", to_status: "OPEN", note: `${x.action} · ${x.risk}`, created_at: x.created_at }, ...data.activity];
   const warnConfirm = x.user_confirmed_at ? t("admin.case.yes_at", { when: formatDate(x.user_confirmed_at) }) : t("admin.case.no");
   const exposureOk = ["PSEUDONYMIZE", "REDACT", "BLOCK", "ALLOW"].includes(x.action) || (x.action === "WARN" && !x.user_confirmed_at);
   $("caseBody").innerHTML = `

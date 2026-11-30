@@ -1,15 +1,13 @@
-"""Coverage of the requested sensitive-data categories (all values are synthetic).
+"""Coverage of the requested sensitive-data categories (synthetic values only).
 
-1. PII: ΑΦΜ, ΑΜΚΑ, ταυτότητα (παλιά/νέα), διαβατήριο, Π.Α., όνομα + διεύθυνση/κινητό/email
-2. Οικονομικά: IBAN, BIC/SWIFT, κάρτες (PAN/λήξη/CVV), μισθοδοσία, τιμολόγια, φορολογικά, εκκαθαριστικά
-3. Υγεία: διαγνώσεις, αγωγή, εξετάσεις, γνωματεύσεις, βιομετρικά & γενετικά
-4. Credentials: passwords, AWS/Google/Stripe keys, JWT, Bearer, SSH/PGP keys, DB connection strings
-5. Εταιρικά: NDA, συμβάσεις, M&A, αδημοσίευτα δελτία τύπου, emails διοίκησης, πρακτικά ΔΣ
+1. PII  2. Financial  3. Health  4. Credentials  5. Corporate secrets.
+Each sensitive case must be detected, pseudonymized and restored exactly; each benign case
+must produce no finding.
 """
-import os, sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from scanner import scan_prompt
+import pytest
+
 from pseudonymizer import Vault, pseudonymize, restore
+from scanner import scan_prompt
 
 POS = {
  "1 ΑΦΜ": "Ο ΑΦΜ του είναι 094014201", "1 ΑΜΚΑ": "ΑΜΚΑ: 15038501234",
@@ -54,21 +52,30 @@ POS.update({"personal health question": "Ποια φάρμακα παίρνω γ
             "our NDA": "Πώς να απαντήσω στο NDA που μας έστειλαν;",
             "unannounced deal": "Η εξαγορά της Beta ΑΕ θα ανακοινωθεί τον Δεκέμβριο"})
 
-# Regression: an address must not swallow the next line.
-_t = "Γιώργος Παπαδόπουλος, Πανεπιστημίου 42, Αθήνα\nΠροσωπικός Αριθμός: 3K7094014201"
-_p = pseudonymize(_t, scan_prompt(_t)["entities"], Vault())
-if _p.split("\n")[1] != "Προσωπικός Αριθμός: [PA_001]":
-    print("ADDRESS CROSSED LINE:", _p); sys.exit(1)
 
-bad = 0
-for name, text in POS.items():
-    r = scan_prompt(text)
-    v = Vault(); p = pseudonymize(text, r["entities"], v)
-    if not r["findings"] or p == text or restore(p, v) != text:
-        bad += 1; print("MISSED   ", name, [f["type"] for f in r["findings"]])
-for text in NEG:
-    r = scan_prompt(text)
-    if r["findings"]:
-        bad += 1; print("FALSE+   ", text, [f["type"] for f in r["findings"]])
-print(f"{len(POS)} sensitive cases, {len(NEG)} benign cases, failures: {bad}")
-sys.exit(1 if bad else 0)
+
+@pytest.mark.parametrize("case", [{"name": k, "text": v, "desc": f"detect + round-trip: {k}"} for k, v in POS.items()])
+def test_sensitive_case_detected_and_round_trips(case):
+    """Every requested category is detected and the pseudonymized text restores exactly.
+    Expected: findings, changed text, exact restore"""
+    r = scan_prompt(case["text"])
+    v = Vault()
+    p = pseudonymize(case["text"], r["entities"], v)
+    assert r["findings"], case["name"]
+    assert p != case["text"]
+    assert restore(p, v) == case["text"]
+
+
+@pytest.mark.parametrize("case", [{"text": t, "desc": f"benign: {t[:40]}"} for t in NEG])
+def test_benign_case_has_no_findings(case):
+    """Questions about a topic are not leaks of it.
+    Expected: no findings"""
+    assert not scan_prompt(case["text"])["findings"]
+
+
+def test_address_does_not_swallow_next_line():
+    """An address match stops at the end of its line.
+    Expected: the next line is pseudonymized on its own"""
+    t = "Γιώργος Παπαδόπουλος, Πανεπιστημίου 42, Αθήνα\nΠροσωπικός Αριθμός: 3K7094014201"
+    p = pseudonymize(t, scan_prompt(t)["entities"], Vault())
+    assert p.split("\n")[1] == "Προσωπικός Αριθμός: [PA_001]"

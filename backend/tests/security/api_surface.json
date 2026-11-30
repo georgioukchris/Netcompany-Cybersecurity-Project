@@ -106,6 +106,13 @@
   ],
   [
    "GET",
+   "/api/policy",
+   [
+    "require_user"
+   ]
+  ],
+  [
+   "GET",
    "/api/providers",
    []
   ],

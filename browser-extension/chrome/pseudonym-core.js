@@ -1,4 +1,4 @@
-/* AI Shield — Reversible Privacy Engine (shared by background and content script).
+/* NexGuard — Reversible Privacy Engine (shared by background and content script).
  *
  *   "client John Smith, AFM 123456789"  ->  "client [PERSON_001], AFM [AFM_001]"
  *   AI reply "Dear [PERSON_001]"        ->  shown to the user as "Dear John Smith"

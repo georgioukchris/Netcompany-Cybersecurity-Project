@@ -1,4 +1,4 @@
-# Remediation Plan — NexGuard / AI Shield (v2.0 hardening)
+# Remediation Plan — NexGuard (v2.0 hardening)
 
 Status as of 2026-11-29, branch `security-hardening` (base: commit `deffa41`).
 Legend: ✅ fixed and verified by executed tests · 🟡 partially fixed / residual risk · ⏳ remaining · 👤 needs human action.
@@ -120,7 +120,7 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 1. Throttling state shared across workers (DB / Redis) — NG-16.
 3. Decide on a checksum for the unlabelled ΑΦΜ detector; tune the password heuristic with real false-positive data — NG-21.
 4. Optional semantic / NER layer for unlabelled names, health and contract text.
-5. Incident retention and deletion policy (GDPR Art. 5(1)(e)).
+5. ~~Incident retention and deletion policy (GDPR Art. 5(1)(e)).~~ Done: `DATA_RETENTION_DAYS` (default 365), purged at start-up and daily (`backend/retention.py`).
 6. Separate analyst and admin roles; four-eyes review for resolving CRITICAL incidents.
 
 ## Human actions required 👤
@@ -141,5 +141,5 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
    - force-install the extension (Chrome `ExtensionInstallForcelist` / Firefox `policies.json`);
    - push `apiBase` and `enrollmentCode` through managed storage;
    - block unmanaged browsers and native AI apps with network egress controls (SWG/CASB).
-9. Production: HTTPS reverse proxy, `COOKIE_SECURE=true`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`; keep `DEBUG=false`.
+9. Production: HTTPS reverse proxy, `COOKIE_SECURE=true`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`, `FORWARDED_ALLOW_IPS` = the proxy's address; keep `DEBUG=false`; schedule `make backup` and keep the dumps encrypted off the server.
 10. Verify the schema upgrade on a copy of the existing PostgreSQL volume. CI applies `init.sql` twice to a fresh PostgreSQL 16 (idempotency); an upgrade of an old production volume is still untested.

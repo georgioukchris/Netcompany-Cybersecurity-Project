@@ -1,8 +1,15 @@
-import sys; import os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from scanner import scan_prompt
+"""Detection, evasion resistance and the reversible privacy engine. Synthetic data only."""
+import os
+
+import pytest
+
 from policy import evaluate_policy
-def act(t):
-    r=scan_prompt(t); return evaluate_policy(r["findings"])["action"], [f["type"] for f in r["findings"]]
+from pseudonymizer import Vault, pseudonymize, restore
+from scanner import scan_prompt
+
+SAMPLE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_sensitive.txt"),
+              encoding="utf-8").read()
+
 must_block = [
  "Ιωάννης Παπαδόπουλος ΑΦΜ 123456789", "ο αφμ μου είναι 987654321", "ΑΔΤ: ΑΒ 987654", "ΞΖ 123456",
  "ΑΜΚΑ 15038501234", "Οδός Πανεπιστημίου 42, Τ.Κ. 10679, Αθήνα", "πάρε με στο +30 210 5551234",
@@ -28,42 +35,56 @@ must_allow = [
  "Δώσε μου 3 ιδέες για ένα hackathon project", "Ποια είναι η πρωτεύουσα της Ιταλίας;",
  "Μετάφρασε: καλημέρα σε όλους", "Write a haiku about the sea", "Το agenda της ομάδας για αύριο",
 ]
-bad=0
-# Detection test (the action per type is tested in test_policy.py).
-for t in must_block:
-    a,f=act(t)
-    if not f: bad+=1; print("MISSED  ", repr(t), a, f)
-for t in must_allow:
-    a,f=act(t)
-    if f: bad+=1; print("FALSE+  ", repr(t), a, f)
-print(f"{len(must_block)} block cases, {len(must_allow)} allow cases, failures: {bad}")
-sample = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_sensitive.txt"), encoding="utf-8").read()
-a, f = act(sample)
-print("sample_sensitive.txt ->", a, sorted(set(f)))
 leaks = ["Παπαδόπουλος", "123456789", "987654", "15038501234", "Πανεπιστημίου", "5551234",
          "i.papadopoulos", "GR1901101200000001234567890", "8890", "12/28", "345", "2.450,00",
          "υπέρταση", "πενικιλίνη", "Λοσαρτάνη", "Χοληστερόλη", "Hyperion", "P@ssw0rd", "ak_test_",
          "Στασινοπούλου", "Τσιμισκή", "22119004321", "ΞΖ 123456"]
-redacted = scan_prompt(sample)["redacted_prompt"]
-leaked = [x for x in leaks if x in redacted]
-print("leaked values after redaction:", leaked or "none")
-# --- Reversible privacy engine: pseudonymize -> AI -> restore ---
-from pseudonymizer import Vault, pseudonymize, restore
-demo = "Prepare an email for client John Smith.\nHis AFM is 123456789.\nHis account number is 987654321."
-v = Vault()
-pseudo = pseudonymize(demo, scan_prompt(demo)["entities"], v)
-print("pseudonymized:", pseudo.replace("\n", " | "))
-expected = "Prepare an email for client [PERSON_001].\nHis AFM is [AFM_001].\nHis account number is [ACCOUNT_001]."
-if pseudo != expected: bad += 1; print("PSEUDO MISMATCH")
-follow = pseudonymize("Make it shorter for John Smith", scan_prompt("Make it shorter for John Smith")["entities"], v)
-if follow != "Make it shorter for [PERSON_001]": bad += 1; print("CONSISTENCY FAIL", follow)
-reply = "Dear [PERSON_001],\nYour AFM [AFM_001] and account ACCOUNT_001 are verified."
-restored = restore(reply, v)
-print("restored:", restored.replace("\n", " | "))
-if "John Smith" not in restored or "123456789" not in restored or "987654321" not in restored: bad += 1; print("RESTORE FAIL")
-v2 = Vault(); p2 = pseudonymize(sample, scan_prompt(sample)["entities"], v2)
-leaked2 = [x for x in leaks if x in p2]
-if leaked2: bad += 1; print("PSEUDO LEAK", leaked2)
-if restore(p2, v2) != sample: bad += 1; print("ROUND-TRIP FAIL on sample_sensitive.txt")
-print("round-trip sample_sensitive.txt:", "ok" if restore(p2, v2) == sample else "FAIL")
-sys.exit(1 if bad or a != "BLOCK" or leaked else 0)   # the sample contains an API key -> BLOCK
+
+
+def act(t):
+    r = scan_prompt(t)
+    return evaluate_policy(r["findings"])["action"], [f["type"] for f in r["findings"]]
+
+
+@pytest.mark.parametrize("case", [{"text": t, "desc": f"detect: {t[:40]!r}"} for t in must_block])
+def test_sensitive_value_detected(case):
+    """Sensitive values are found, including zero-width, full-width and homoglyph evasions.
+    Expected: at least one finding"""
+    assert act(case["text"])[1]
+
+
+@pytest.mark.parametrize("case", [{"text": t, "desc": f"allow: {t[:40]}"} for t in must_allow])
+def test_ordinary_prompt_has_no_findings(case):
+    """Ordinary prompts are not flagged.
+    Expected: no findings"""
+    assert not act(case["text"])[1]
+
+
+def test_sample_document_blocked_and_fully_redacted():
+    """The sample document (contains an API key) is blocked and no listed value survives redaction.
+    Expected: BLOCK, no leaked value"""
+    assert act(SAMPLE)[0] == "BLOCK"
+    redacted = scan_prompt(SAMPLE)["redacted_prompt"]
+    assert [x for x in leaks if x in redacted] == []
+
+
+def test_pseudonymize_is_consistent_and_restores():
+    """The same value gets the same placeholder across turns and the reply is restored.
+    Expected: stable placeholders, exact restore"""
+    demo = "Prepare an email for client John Smith.\nHis AFM is 123456789.\nHis account number is 987654321."
+    v = Vault()
+    assert pseudonymize(demo, scan_prompt(demo)["entities"], v) == (
+        "Prepare an email for client [PERSON_001].\nHis AFM is [AFM_001].\nHis account number is [ACCOUNT_001].")
+    follow = "Make it shorter for John Smith"
+    assert pseudonymize(follow, scan_prompt(follow)["entities"], v) == "Make it shorter for [PERSON_001]"
+    restored = restore("Dear [PERSON_001],\nYour AFM [AFM_001] and account ACCOUNT_001 are verified.", v)
+    assert "John Smith" in restored and "123456789" in restored and "987654321" in restored
+
+
+def test_sample_document_pseudonymizes_without_leaks_and_round_trips():
+    """Pseudonymizing the whole sample hides every listed value and restores exactly.
+    Expected: no leak, exact round-trip"""
+    v = Vault()
+    p = pseudonymize(SAMPLE, scan_prompt(SAMPLE)["entities"], v)
+    assert [x for x in leaks if x in p] == []
+    assert restore(p, v) == SAMPLE

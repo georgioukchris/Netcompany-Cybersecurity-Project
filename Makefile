@@ -1,7 +1,7 @@
 # Developer shortcuts. Run from the repository root.
 PY ?= python3
 
-.PHONY: help setup env up down logs test test-backend test-extension lint audit version
+.PHONY: help setup env up down logs backup restore test test-backend test-extension lint audit version
 
 help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -20,6 +20,18 @@ down:            ## Stop the stack (data volume is kept)
 
 logs:            ## Follow backend logs
 	docker compose logs -f backend
+
+backup:          ## Database backup into backups/ (pg_dump custom format; the stack must be running)
+	@mkdir -p backups
+	@f=backups/nexguard-$$(date +%Y%m%d-%H%M%S).dump; \
+	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' > $$f \
+	  && test -s $$f && chmod 600 $$f && echo "Backup: $$f" || (rm -f $$f; echo "Backup FAILED"; exit 1)
+
+restore:         ## Restore a backup (replaces current data): make restore FILE=backups/x.dump CONFIRM=yes
+	@test -n "$(FILE)" -a -f "$(FILE)" || (echo "usage: make restore FILE=backups/<name>.dump CONFIRM=yes" && exit 1)
+	@test "$(CONFIRM)" = "yes" || (echo "This REPLACES the current database. Re-run with CONFIRM=yes." && exit 1)
+	docker compose exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction' < "$(FILE)"
+	docker compose restart backend
 
 test: test-backend test-extension  ## All tests
 

@@ -1,6 +1,6 @@
 """Honeytokens: decoy values planted in confidential documents.
 
-An admin creates a honeytoken for a document ("Συμβόλαιο Alpha v3"). AI Shield generates a
+An admin creates a honeytoken for a document ("Συμβόλαιο Alpha v3"). NexGuard generates a
 realistic but fake value (ΑΦΜ, IBAN, card number, email or API key) that passes the scanner's
 own validators, shows it ONCE, and stores only a keyed digest (HMAC-SHA256) and a short hint.
 The admin pastes the value into the document. If anyone later sends text containing it to an

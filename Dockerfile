@@ -32,4 +32,8 @@ USER 10001
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--limit-concurrency", "100", "--timeout-keep-alive", "5"]
+# X-Forwarded-For is trusted only from the addresses in FORWARDED_ALLOW_IPS (read by uvicorn;
+# set in docker-compose.yml, default 127.0.0.1). Behind a reverse proxy set it to the proxy's IP,
+# otherwise every client appears as the proxy and shares one login-throttle bucket.
+ENV FORWARDED_ALLOW_IPS=127.0.0.1
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--limit-concurrency", "100", "--timeout-keep-alive", "5"]

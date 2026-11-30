@@ -1,8 +1,9 @@
-"""NexGuard / AI Shield backend: builds the FastAPI app.
+"""NexGuard backend: builds the FastAPI app.
 
 The endpoints live in api/ (one router per area). This file only wires the application:
 lifespan (config check + database), error handlers, middlewares, routers and static pages.
 """
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 import auth
 import config_check
 import limits
+import retention
 from api import (
     routes_admin,
     routes_auth,
@@ -63,11 +65,15 @@ async def lifespan(_: FastAPI):
     # Secure defaults: refuse to start with placeholder / weak secrets.
     config_check.enforce()
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
-    yield
-    await run_in_threadpool(close_pool)
+    purger = asyncio.create_task(retention.run_daily())   # data retention: now, then daily
+    try:
+        yield
+    finally:
+        purger.cancel()
+        await run_in_threadpool(close_pool)
 
 _DEBUG = DEBUG
-app = FastAPI(title="AI Shield API", version=__version__,
+app = FastAPI(title="NexGuard API", version=__version__,
               description="Secure AI gateway with prompt scanning and policy enforcement",
               lifespan=lifespan,
               # The OpenAPI schema / Swagger UI are only exposed in development.

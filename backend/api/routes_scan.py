@@ -14,7 +14,7 @@ from api.schemas import ChatRequest, ScanRequest
 from api.services import guarded_scan, mask_text, policy_check, redact_entities
 from api.settings import DEBUG as _DEBUG
 from version import __version__
-from policy import evaluate_policy
+from policy import evaluate_policy, policy_rows
 from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
 
 logger = logging.getLogger("ai_shield")
@@ -23,11 +23,17 @@ router = APIRouter()
 
 @router.get("/health")
 def health():
-    return {"status": "ok", "service": "AI Shield", "version": __version__}
+    return {"status": "ok", "service": "NexGuard", "version": __version__}
 
 @router.get("/api/providers")
 def providers():
     return {"providers": SUPPORTED_PROVIDERS}
+
+@router.get("/api/policy", dependencies=[Depends(require_user)])
+def user_policy():
+    """The DLP matrix in force, for the User Dashboard's "how it protects you" panel."""
+    return {"rows": policy_rows()}
+
 
 @router.post("/api/scan")
 def scan(request: ScanRequest, http_request: Request, client: access.Client = Depends(require_scan_client)):
@@ -123,7 +129,7 @@ def chat(request: ChatRequest, http_request: Request):
     response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
     response_policy = evaluate_policy(response_scan["findings"])
     if response_policy["action"] == "BLOCK":
-        answer = "Η απάντηση αποκλείστηκε από το AI Shield επειδή περιείχε ευαίσθητα δεδομένα."
+        answer = "Η απάντηση αποκλείστηκε από το NexGuard επειδή περιείχε ευαίσθητα δεδομένα."
     else:
         answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"]))
     answer = restore(answer, vault)

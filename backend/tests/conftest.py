@@ -1,8 +1,7 @@
 """Test configuration.
 
 * Adds backend/ to sys.path.
-* The legacy test scripts (test_*.py at this level) call sys.exit() at import time, so they are
-  not collected directly; tests/security/test_legacy_scripts.py runs each of them as a subprocess.
+* regression/ holds the detection / policy / PDF / intelligence regression suites.
 * If psycopg is not installed (offline CI sandbox), a minimal stub is registered ONLY so that
   pure functions in auth.py / database.py can be imported. No test talks to a database and no
   test bypasses authentication: the access-control decisions are tested in access.py /
@@ -17,8 +16,6 @@ import types
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
-
-collect_ignore = ["test_categories.py", "test_intelligence.py", "test_pdf.py", "test_policy.py", "test_scanner.py"]
 
 try:
     import psycopg  # noqa: F401

@@ -1,8 +1,8 @@
-"""DLP policy matrix (Πίνακας αντιστοίχισης κατηγοριών δεδομένων και ενεργειών). Synthetic data only."""
-import os, sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+"""DLP policy matrix (category -> action). Synthetic data only."""
+import pytest
+
+from policy import REDACT_RULES, evaluate_policy, rule_for
 from scanner import scan_prompt
-from policy import evaluate_policy, rule_for, REDACT_RULES
 
 # (prompt, expected action, types that must be pseudonymized, types that must stay visible)
 CASES = [
@@ -38,19 +38,20 @@ CASES = [
     ("Γράψε μου ένα email για συνάντηση την Τρίτη", "ALLOW", [], []),
 ]
 
-bad = 0
-for text, expected, hidden, visible in CASES:
-    r = scan_prompt(text)
+
+
+@pytest.mark.parametrize("case", [{"text": t, "expected": e, "hidden": h, "visible": v,
+                                   "desc": f"{e}: {t.splitlines()[0][:50]}"} for t, e, h, v in CASES])
+def test_policy_matrix(case):
+    """Each category gets the action of the policy table; the strictest action wins.
+    Expected: action, hidden types pseudonymized, visible types kept"""
+    r = scan_prompt(case["text"])
     pol = evaluate_policy(r["findings"])
     redacted = {e["type"] for e in r["entities"] if rule_for(e["type"]) in REDACT_RULES}
     shown = {e["type"] for e in r["entities"] if rule_for(e["type"]) not in REDACT_RULES} | \
             {f["type"] for f in r["findings"] if rule_for(f["type"]) not in REDACT_RULES}
-    ok = pol["action"] == expected and set(hidden) <= redacted and set(visible) <= shown
-    if expected == "BLOCK":
-        ok = ok and pol["risk"] == "CRITICAL"
-    if not ok:
-        bad += 1
-    print("ok  " if ok else "FAIL", f"{pol['action']:6} (expected {expected:6})", text.split(chr(10))[0][:60],
-          "| hidden:", sorted(redacted), "| visible:", sorted(shown))
-print(f"{len(CASES)} policy cases, failures: {bad}")
-sys.exit(1 if bad else 0)
+    assert pol["action"] == case["expected"]
+    assert set(case["hidden"]) <= redacted
+    assert set(case["visible"]) <= shown
+    if case["expected"] == "BLOCK":
+        assert pol["risk"] == "CRITICAL"

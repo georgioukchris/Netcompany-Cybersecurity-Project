@@ -117,14 +117,6 @@ def test_enrollment_code_format(case):
     assert (cred.normalize_code(case["code"]) is not None) == case["ok"]
 
 
-def test_enrollment_code_single_use_and_expiry():
-    """A used or expired enrolment code cannot be reused.
-    Expected: unusable"""
-    assert cred.code_is_usable({"used_at": None, "expires_at": NOW + timedelta(hours=1)}, now=NOW)
-    assert not cred.code_is_usable({"used_at": NOW, "expires_at": NOW + timedelta(hours=1)}, now=NOW)
-    assert not cred.code_is_usable({"used_at": None, "expires_at": NOW - timedelta(seconds=1)}, now=NOW)
-
-
 def test_old_secret_accepted_briefly_after_rotation():
     """Requests already in flight during a rotation are not mistaken for theft.
     Expected: ok within the grace window"""

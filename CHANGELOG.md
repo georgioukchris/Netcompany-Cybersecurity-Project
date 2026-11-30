@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.4.0 — 2026-11-30 — audit fixes: gaps, cleanup, docs
+
+Gaps closed:
+- **Data retention.** `DATA_RETENTION_DAYS` (default 365, `0` = keep, < 30 refused at start-up): incidents (with
+  their activity log), Shadow AI events, honeytoken hits, Safe Redirect records, account activity and the policy
+  audit are purged at start-up and daily (`backend/retention.py`, fixed parameterised statements).
+- **Backups.** `make backup` / `make restore FILE=… CONFIRM=yes` (`pg_dump -Fc` / `pg_restore --single-transaction`);
+  `backups/` is git-ignored, files are mode 600.
+- **Safe Redirect for attached files.** On an UNAPPROVED service a file gets the same offer as a prompt; accepting
+  moves its extracted text (never the file, at most 12,000 characters) to the Secure AI Chat through the one-time
+  link (`scan-file` with `handoff: true`). The link is opened by the background worker and never reaches the page.
+- **Server-driven screens.** New `GET /api/policy` (signed-in users): the User Dashboard's DLP panel now shows the
+  matrix in force; the chat's provider and model selectors come from `GET /api/providers`. One `policy_rows()`
+  builder serves the Admin Console, the User Dashboard and the extension.
+- **Trusted proxies.** The forwarded-IP allow-list moved from the Dockerfile command to `FORWARDED_ALLOW_IPS`
+  (compose, default 127.0.0.1), so a reverse proxy can be trusted without rebuilding; documented with the login
+  throttle (5 failures per account, 30 per IP, per 15 minutes).
+
+Consistency:
+- User-facing name unified to **NexGuard** (extension name, titles and messages, API title, health service name,
+  texts); internal identifiers (logger, database, gecko id, message types) unchanged.
+- Every list of AI services now names all seven (website, login, User Dashboard, extension settings); a test checks
+  that the extension settings page lists every domain of `config/providers.json`. "Attached PDF" texts now say
+  "attached file" (all types are checked).
+- `docs/browser-extension.md` and `README.md` rewritten for the current behaviour (no version-by-version history).
+
+Cleanup:
+- The five legacy test scripts (run as subprocesses) became normal pytest suites in `backend/tests/regression/`:
+  same cases, each one reported separately (155 tests).
+- Removed: the unused `oauth_states` table definition, `credentials.code_is_usable` (unused), unused CSS (old
+  settings dialog, intelligence summary, Google sign-in button, divider, hints), stale `.dockerignore` entries.
+
+
 ## 2.3.0 — 2026-11-30 — innovations: Honeytokens and Safe Redirect
 
 - **Honeytokens (leak tracing).** Admins create decoy values (ΑΦΜ, IBAN, card, email, API key) for confidential

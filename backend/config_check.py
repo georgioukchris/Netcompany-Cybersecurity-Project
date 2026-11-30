@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 
+import retention
+
 MIN_SECRET_LEN = 32
 KNOWN_WEAK = {
     "change_this_admin_token", "change_this_local_password", "my_token", "change_me", "changeme", "test",
@@ -49,6 +51,10 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
                         "credentials μέσω enrolment code (Admin Console → Extensions)")
     if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
         problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
+    try:
+        retention.parse_days(env.get("DATA_RETENTION_DAYS"))
+    except ValueError as exc:
+        problems.append(str(exc))
     if env.get("DEBUG", "").lower() == "true" and env.get("PUBLIC_BASE_URL", "").startswith("https://"):
         problems.append("DEBUG=true δεν επιτρέπεται σε δημόσια (HTTPS) εγκατάσταση")
     return problems

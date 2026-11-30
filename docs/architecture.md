@@ -11,8 +11,8 @@
 │   │   ├── deps.py           auth dependencies: require_admin / require_user / require_extension / require_scan_client,
 │   │   │                     CSRF origin check, rate limiting, client_ip, admin_actor
 │   │   ├── services.py       the scan → policy → audit pipeline every endpoint uses (guarded_scan, policy_check)
-│   │   ├── settings.py       environment settings read once (DEBUG)
-│   │   ├── routes_scan.py    /health, /api/providers, /api/scan, /api/chat
+│   │   ├── settings.py       environment settings read once (DEBUG, UNAPPROVED_AI_MODE)
+│   │   ├── routes_scan.py    /health, /api/providers, /api/policy, /api/scan, /api/chat
 │   │   ├── routes_shadow.py  /api/shadow/* (extension: events, prompt & file scanning, policy preview)
 │   │   ├── routes_extension.py  /api/extension/{enroll,rotate,policy}, /api/admin/installs/*
 │   │   ├── routes_admin.py   /api/admin/{incidents,policy,intelligence,security-audit,shadow/*}
@@ -24,8 +24,9 @@
 │   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
 │   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
-│   ├── database.py, intelligence.py, ai/ (AI provider gateway)
-│   └── tests/                pytest (security/ = audit regression suite)
+│   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
+│   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
+│                             PDF, intelligence cases), integration/ (real PostgreSQL), e2e/ (real browser)
 ├── browser-extension/
 │   ├── chrome/, firefox/     MV3 builds (same code; only manifest.json differs)
 │   └── tests/                node --test
@@ -59,8 +60,9 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 |---|---|
 | `tests/security/test_api_surface.py` + `api_surface.json` | a route is added, removed or loses its auth dependency; middleware order or static mounts change |
 | `tests/security/test_http_smoke.py` (CI, real FastAPI) | unauthenticated calls stop returning 401, host check / security headers / login redirect break |
-| `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests or `prompt-guard.js` disagree with `config/providers.json` |
-| `tests/integration/test_database.py` (CI, real PostgreSQL) | the pool, transactions, session / install "last seen" throttling or incident storage break against a real database |
+| `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests, `prompt-guard.js` or the extension settings page disagree with `config/providers.json` |
+| `tests/integration/test_database.py` (CI, real PostgreSQL) | the pool, transactions, session / install "last seen" throttling, incident storage or the retention purge break against a real database |
+| `tests/regression/` | a detection, pseudonymisation, policy-matrix, PDF or intelligence case changes behaviour |
 | `tests/security/test_runtime_hardening.py` | the file worker would parse without memory/CPU limits, or "last seen" writes stop being throttled |
 | `tests/security/test_version.py` | backend or a manifest carries a different version than `VERSION` |
 | `tests/security/test_schemas.py` | provider / team validation drifts, or a removed field starts breaking old extensions |
@@ -84,12 +86,30 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
    `manifest.json` and `prompt-guard.js` in **both** extension builds).
 3. Check the site's composer with the extension (selectors in `prompt-guard.js`).
 
+This is about the AI *websites* the extension guards. The Secure AI Chat's own model providers are a separate
+list: `SUPPORTED_PROVIDERS` in `backend/ai/gateway.py` (currently Google Gemini only), served by `GET /api/providers`
+and used as is by the User Dashboard's provider/model selectors. A new chat provider needs its client in `ai/`
+and an entry there; the dashboard needs no change.
+
 ## Database access
 
 Always `with get_connection() as conn:` (from `database.py`): a pooled connection that commits on success and
 rolls back on error. Pool size and wait time come from `DB_POOL_*` (see `.env.example`). Add a test under
 `tests/integration/` for new SQL; CI runs it against a real PostgreSQL. Frequently refreshed timestamps follow
 the `LAST_SEEN_RESOLUTION_S` pattern (write only when stale) instead of an UPDATE per request.
+
+## Data retention and backups
+
+`retention.py` deletes records older than `DATA_RETENTION_DAYS` (default 365; `0` keeps everything; below 30 the
+server refuses to start): incidents (their `incident_activity` rows follow by `ON DELETE CASCADE`),
+`shadow_ai_events`, `honeytoken_hits`, `safe_handoffs`, `account_activity`, `security_policy_audit`. It runs as a
+background task started in `main.py`'s lifespan: once at start-up, then every 24 hours; a failure is logged and
+retried at the next run. Each purge is a fixed, parameterised `DELETE`. A new event table gets a line in
+`retention.PURGES` and in the integration test. Configuration tables (users, installs, honeytokens, the AI
+inventory) are never purged.
+
+Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`, git-ignored, mode 600) and
+`make restore FILE=… CONFIRM=yes` (`pg_restore --clean --single-transaction`, then the backend restarts).
 
 ## Front-end
 
@@ -149,8 +169,8 @@ type in the `honeytokens.token_type` CHECK in `init.sql`.
 ## Safe Redirect (Shadow AI → company AI)
 
 `handoffs.py` + `api/routes_redirect.py`. For a provider whose inventory status is UNAPPROVED, `/api/shadow/scan-prompt`
-returns `redirect` and the extension offers "continue in the company Secure AI Chat". Accepting creates a handoff:
-the prompt is kept in process memory only (2 minutes, single use) and the browser opens `/app/#handoff=<token>`;
+(and `/api/shadow/scan-file` for attached files) returns `redirect` and the extension offers "continue in the company Secure AI Chat". Accepting creates a handoff:
+the prompt (or a file's extracted text, via `scan-file` with `handoff: true`) is kept in process memory only (2 minutes, single use) and the browser opens `/app/#handoff=<token>`;
 the dashboard removes the token from the address bar, redeems it and puts the prompt in the input box (never sent
 automatically). The database keeps metadata only, for `/api/admin/safe-redirect`. `UNAPPROVED_AI_MODE`
 (`offer` / `require` / `off`) decides whether the user may also stay; `require` is enforced by the server
@@ -160,4 +180,4 @@ automatically). The database keeps metadata only, for `/api/admin/safe-redirect`
 
 1. Add the pattern / validator to `scanner.py` (linear-time regexes only: there are ReDoS performance tests).
 2. Give the finding type a category and rule in `policy.py` (`POLICY_TABLE`).
-3. Add positive, negative and evasion tests under `tests/security/`.
+3. Add positive, negative and evasion tests under `tests/regression/` or `tests/security/`.

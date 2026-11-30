@@ -32,6 +32,9 @@ services:
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # Addresses allowed to set X-Forwarded-For (your reverse proxy). Never "*" on an exposed port.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-365}
       DATABASE_URL: postgresql://${POSTGRES_USER:-ai_shield}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
     ports:
       - "127.0.0.1:8000:8000"

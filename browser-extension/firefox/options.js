@@ -1,4 +1,4 @@
-/* AI Shield — extension settings page.
+/* NexGuard — extension settings page.
  * Prompt Guard is mandatory (server policy) and has no switch here. The only user settings
  * are the backend URL and the one-time enrolment code. All API calls go through the
  * background worker, which holds this install's credential. */

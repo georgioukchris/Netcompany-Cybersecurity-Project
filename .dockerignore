@@ -3,10 +3,8 @@
 **/__pycache__
 **/*.pyc
 backend/tests
-browser-extension/options.js
-browser-extension/options.html
-browser-extension/options.css
-browser-extension/shared-background.js
+browser-extension/tests
 docs
 .github
 config
+backups

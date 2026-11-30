@@ -1,13 +1,7 @@
-"""PDF attachments: text extraction + the same DLP policy as prompts. Synthetic data only.
-Run: python -m pytest backend/tests  (or: python backend/tests/test_pdf.py)"""
-import os
-import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-from pdf_extract import PdfInspectionError, extract_pdf_text, is_pdf  # noqa: E402
-from policy import evaluate_policy  # noqa: E402
-from scanner import scan_prompt  # noqa: E402
+"""PDF attachments: text extraction + the same DLP policy as prompts. Synthetic data only."""
+from pdf_extract import PdfInspectionError, extract_pdf_text, is_pdf
+from policy import evaluate_policy
+from scanner import scan_prompt
 
 
 def make_pdf(lines, pages=1):
@@ -82,9 +76,3 @@ def test_too_much_text_fails_closed():
     except PdfInspectionError as exc:
         assert exc.code == "too_much_text"
 
-
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("ok", name)

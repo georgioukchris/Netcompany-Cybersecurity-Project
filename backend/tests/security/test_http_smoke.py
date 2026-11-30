@@ -27,6 +27,7 @@ def test_health_and_security_headers():
     ("post", "/api/scan", {"prompt": "γεια"}),
     ("post", "/api/shadow/scan-prompt", {"prompt": "γεια", "provider_key": "chatgpt"}),
     ("get", "/api/shadow/policy", None),
+    ("get", "/api/policy", None),
     ("get", "/api/admin/incidents", None),
     ("get", "/api/admin/users", None),
     ("post", "/api/chat", {"messages": [{"role": "user", "content": "γεια"}]}),

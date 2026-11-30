@@ -171,6 +171,41 @@ function initPage() {
   if (!/Firefox\//.test(navigator.userAgent)) document.querySelector('.seg [data-tab="chrome"]').click();
 }
 
+// ------------------------------------------------------------------ server-driven panels
+/** Provider and model choices come from /api/providers (the gateway's own list), so adding a
+ *  model or provider on the server needs no change here. The static option stays as fallback. */
+async function loadProviders() {
+  let providers;
+  try { providers = (await NG.api("/api/providers")).providers; } catch { return; }
+  const keys = Object.keys(providers || {});
+  if (!keys.length) return;
+  const fill = (select, items) => select.replaceChildren(...items.map(([value, label]) => {
+    const o = document.createElement("option"); o.value = value; o.textContent = label; return o;
+  }));
+  const fillModels = () => fill($("model"), (providers[$("provider").value]?.models || []).map(m => [m, m]));
+  fill($("provider"), keys.map(k => [k, providers[k].name || k]));
+  $("provider").onchange = fillModels;
+  fillModels();
+}
+
+/** The DLP matrix in force (GET /api/policy): one line per category with its action and data
+ *  types. If it cannot be loaded the static summary in the page stays. */
+async function loadPolicy() {
+  let rows;
+  try { rows = (await NG.api("/api/policy")).rows; } catch { return; }
+  if (!Array.isArray(rows) || !rows.length) return;
+  $("policyLegend").replaceChildren(...rows.map(r => {
+    const li = el("li");
+    const actions = r.action === "WARN_REDACT" ? ["WARN", "REDACT"] : [r.action];
+    for (const a of actions) li.append(el("span", `tag ${a}`, ACTION_LABEL[a] || a), " ");
+    li.append(el("b", "", r.category));
+    const types = el("p", "", (r.type_labels || []).join(" · "));
+    types.title = `${r.why || ""}\n${types.textContent}`.trim();
+    li.append(types);
+    return li;
+  }));
+}
+
 /** Safe Redirect: /app/#handoff=<one-time token> from the extension. The token leaves the address
  *  bar at once; the prompt is put in the input box and is NOT sent until the user presses Send. */
 async function redeemHandoff() {
@@ -193,4 +228,4 @@ initPage();
 loadExtensionInfo();
 const user = await NG.initSession();
 if (user && new URLSearchParams(location.search).get("denied") === "admin") setStatus(t("app.status.admin_only"), "warn");
-if (user) await redeemHandoff();
+if (user) { loadProviders(); loadPolicy(); await redeemHandoff(); }

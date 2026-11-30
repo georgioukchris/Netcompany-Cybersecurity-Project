@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "AI Shield — Shadow Radar",
-  "version": "2.3.0",
-  "description": "Mandatory DLP for AI sites: every prompt and file is checked by your AI Shield backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
+  "name": "NexGuard — AI DLP Guard",
+  "version": "2.4.0",
+  "description": "Mandatory DLP for AI sites: every prompt and file is checked by your NexGuard backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
   "permissions": [
     "tabs",
     "storage"
@@ -45,7 +45,7 @@
     }
   ],
   "action": {
-    "default_title": "AI Shield — Επαναφορά τιμών",
+    "default_title": "NexGuard — Επαναφορά τιμών",
     "default_popup": "restore.html"
   },
   "storage": {

@@ -115,6 +115,12 @@ POLICY_TABLE = [
 ]
 
 
+def policy_rows() -> list[dict[str, Any]]:
+    """The DLP matrix in force (category -> types -> action), with readable type labels.
+    One builder for the Admin Console, the User Dashboard and the extension's settings page."""
+    return [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]} for row in POLICY_TABLE]
+
+
 def rule_for(finding_type: str) -> str:
     # Unknown future detector types are handled safely (warned), never silently allowed.
     return POLICY_RULES.get(finding_type, "WARN")

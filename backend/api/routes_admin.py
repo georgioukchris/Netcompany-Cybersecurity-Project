@@ -28,7 +28,7 @@ from intelligence import (
     build_intelligence,
     categorize_findings,
 )
-from policy import CATEGORY_LABELS, POLICY_TABLE
+from policy import policy_rows
 
 logger = logging.getLogger("ai_shield")
 router = APIRouter()
@@ -107,8 +107,7 @@ INTEL_WINDOWS = {1: 300, 24: 3600, 168: 86400}   # 1 h -> 5 min, 24 h -> 1 h, 7 
 @router.get("/api/admin/policy", dependencies=[Depends(require_admin)])
 def admin_policy():
     """The DLP matrix in force (category -> types -> action), for the dashboard."""
-    return {"rows": [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]}
-                     for row in POLICY_TABLE]}
+    return {"rows": policy_rows()}
 
 
 @router.get("/api/admin/intelligence", dependencies=[Depends(require_admin)])

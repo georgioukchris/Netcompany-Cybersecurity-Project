@@ -14,6 +14,7 @@ import safe_rewrite
 import security_log
 from api.deps import enforce_rate, require_extension
 from api.schemas import (
+    HANDOFF_MAX_CHARS,
     POLICY_RULES_REDACTABLE,
     ShadowEventRequest,
     ShadowFileScanRequest,
@@ -26,7 +27,7 @@ from database import (
     get_shadow_catalog,
     record_shadow_event,
 )
-from policy import CATEGORY_LABELS, POLICY_TABLE, evaluate_policy
+from policy import CATEGORY_LABELS, evaluate_policy, policy_rows
 from scanner import TOKEN_PREFIX
 
 logger = logging.getLogger("ai_shield")
@@ -137,6 +138,28 @@ def incident_content_type(kind: str) -> str:
     return "file"
 
 
+def file_handoff(text: str, kind: str, provider_key: str, client: access.Client, redirect: dict | None) -> dict:
+    """Safe Redirect for an attached file: its extracted text (never the file) is kept for a
+    one-time link to the Secure AI Chat, where it is scanned again before anything is sent.
+    Nothing is attached on the AI site in any case."""
+    refused = {"action": "BLOCK", "risk": "HIGH", "forward_allowed": False, "upload_original": False,
+               "handoff_url": None, "redirect": redirect}
+    if redirect is None:
+        raise HTTPException(status_code=409, detail="Η ασφαλής μεταφορά δεν ισχύει για αυτό το εργαλείο AI.")
+    if len(text) > HANDOFF_MAX_CHARS:
+        limit = f"{HANDOFF_MAX_CHARS:,}".replace(",", ".")
+        return {**refused, "reason": f"Το κείμενο του αρχείου ξεπερνά τους {limit} χαρακτήρες και δεν μεταφέρεται. "
+                                     "Χρησιμοποίησε απευθείας το εταιρικό Secure AI Chat."}
+    try:
+        token = handoffs.create(text, provider_key, client.team, client.install_id)
+    except Exception as exc:
+        logger.exception("Could not create file handoff")
+        raise HTTPException(status_code=503, detail="Η ασφαλής μεταφορά δεν είναι διαθέσιμη αυτή τη στιγμή.") from exc
+    security_log.event("handoff_created", client=client.audit_id, provider=provider_key, chars=len(text), kind=kind)
+    return {**refused, "reason": "Το αρχείο δεν επισυνάφθηκε εδώ· το κείμενό του μεταφέρθηκε στο εταιρικό Secure AI Chat.",
+            "handoff_url": f"/app/#handoff={token}", "expires_in": handoffs.HANDOFF_TTL_SECONDS}
+
+
 @router.post("/api/shadow/scan-file")
 def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
                      client: access.Client = Depends(require_extension)):
@@ -157,7 +180,8 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
         raise HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
     base = {"provider": request.provider_key, "team_label": client.team, "incident_id": None,
             "findings": [], "entities": [], "text": None, "rules": [], "block_types": [],
-            "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None}
+            "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None,
+            "redirect": None}
     data = b""
     try:
         with limits.file_gate.slot():
@@ -199,7 +223,9 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
                           "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
                 "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
     is_image = kind in file_scan.IMAGE_KINDS
-    _, blocked_provider = safe_redirect(request.provider_key)
+    redirect, blocked_provider = safe_redirect(request.provider_key)
+    if request.handoff:
+        return {**base, **file_handoff(text, kind, request.provider_key, client, redirect)}
     scan_result, policy, allowed, _, incident = policy_check(
         text, user_id=client.audit_id, provider=request.provider_key,
         confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
@@ -218,6 +244,7 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
         "warn_types": policy["warn_types"], "redact_types": policy["redact_types"],
         "redact_token_types": _redact_token_types(),
         "findings": scan_result["findings"],
+        "redirect": redirect,
         "forward_allowed": allowed,
         "upload_original": allowed and not entities,
         # Only when values must be pseudonymized: the text goes back to the user's own browser.
@@ -233,8 +260,7 @@ class PolicyPreviewRequest(BaseModel):
 @router.get("/api/shadow/policy")
 def shadow_policy(client: access.Client = Depends(require_extension)):
     """DLP matrix for the extension's settings page."""
-    return {"rows": [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]}
-                     for row in POLICY_TABLE]}
+    return {"rows": policy_rows()}
 
 
 @router.post("/api/shadow/policy-preview")

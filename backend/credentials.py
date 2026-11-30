@@ -116,8 +116,3 @@ def check_install(row: dict | None, secret: str, now: datetime | None = None) ->
 
 def credential_expiry(now: datetime | None = None) -> datetime:
     return (now or datetime.now(timezone.utc)) + timedelta(days=CREDENTIAL_DAYS)
-
-
-def code_is_usable(row: dict | None, now: datetime | None = None) -> bool:
-    now = now or datetime.now(timezone.utc)
-    return bool(row) and row.get("used_at") is None and row["expires_at"] > now

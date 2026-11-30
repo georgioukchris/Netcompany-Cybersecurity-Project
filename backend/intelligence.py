@@ -170,7 +170,7 @@ def analyse_incident(incident: dict, related: dict, provider_status: str | None)
                          "detected_by": "vault (επανεμφάνιση γνωστής τιμής)" if f.get("source") == "vault" else "scanner"})
     user_id = str(incident.get("user_id") or "")
     source = ("Browser extension · Prompt Guard" if user_id.startswith("team:")
-              else "AI Shield gateway · User Dashboard")
+              else "NexGuard gateway · User Dashboard")
     if incident.get("content_type") == "pdf":
         source = "Browser extension · Συνημμένο PDF"
     action = str(incident.get("action") or "")
@@ -202,5 +202,5 @@ def analyse_incident(incident: dict, related: dict, provider_status: str | None)
         "provider_policy_status": provider_status,
         "related": related,
         "recommendations": recs,
-        "privacy_note": "Η ανάλυση βασίζεται μόνο σε τύπους και πλήθη ευρημάτων. Το AI Shield δεν αποθηκεύει prompts ή πραγματικές τιμές.",
+        "privacy_note": "Η ανάλυση βασίζεται μόνο σε τύπους και πλήθη ευρημάτων. Το NexGuard δεν αποθηκεύει prompts ή πραγματικές τιμές.",
     }
