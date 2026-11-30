@@ -137,8 +137,8 @@ def test_honeytoken_admin_api_returns_value_once_and_requires_admin(db, monkeypa
         created.update(type=token_type, label=label, actor=actor)
         return {"id": 1, "token_type": token_type, "label": label, "value_hint": "…4201"}, "094014201"
     monkeypatch.setattr(honeytokens, "create", fake_create)
-    expect_status(lambda: deps.require_admin(req(cookie="good-session")), 403)
-    expect_status(lambda: deps.require_admin(req()), 401)
+    expect_status(lambda: deps.require_admin(req(cookie="good-session"), None), 403)
+    expect_status(lambda: deps.require_admin(req(), None), 401)
     out = routes_honeytokens.create_honeytoken(
         schemas.HoneytokenCreateRequest(token_type="AFM", label="Συμβόλαιο Alpha v3"), req(cookie="admin-session"))
     assert out["value"] == "094014201" and created["actor"] == "admin@corp.gr"
