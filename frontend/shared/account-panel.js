@@ -96,9 +96,16 @@ function mountPassword(root, needsCode) {
   };
 }
 
+function mountMyData(root) {
+  const link = el("a", "btn btn-outline", t("account.data.download"));
+  link.href = "/api/auth/my-data"; link.setAttribute("download", "");
+  root.replaceChildren(el("b", "", t("account.data.title")), link, el("p", "muted", t("account.data.hint")));
+}
+
 export async function mountAccountPanel(root) {
-  const mfaBox = el("div", "account-block"), pwBox = el("div", "account-block");
-  root.replaceChildren(mfaBox, pwBox);
+  const mfaBox = el("div", "account-block"), pwBox = el("div", "account-block"), dataBox = el("div", "account-block");
+  root.replaceChildren(mfaBox, pwBox, dataBox);
+  mountMyData(dataBox);
   const status = await mountMfa(mfaBox);
   mountPassword(pwBox, !!status?.enabled);
 }

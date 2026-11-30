@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import date, timedelta
 from urllib.parse import unquote, urlparse
 
 import alerts
@@ -39,6 +40,32 @@ def secret_problem(name: str, value: str | None) -> str | None:
     if len(set(value)) < 10:
         return f"{name} έχει πολύ χαμηλή εντροπία"
     return None
+
+
+ADMIN_TOKEN_MAX_DAYS = 90
+
+
+def admin_token_expiry(env: dict[str, str] | None = None) -> date | None:
+    raw = ((os.environ if env is None else env).get("ADMIN_API_TOKEN_EXPIRES") or "").strip()
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def admin_token_problems(env: dict[str, str]) -> list[str]:
+    """The read-only automation token bypasses MFA, so it must expire: ADMIN_API_TOKEN_EXPIRES
+    (YYYY-MM-DD) at most ADMIN_TOKEN_MAX_DAYS ahead. An expired token only stops working (no refusal
+    to start), so an expiry never takes the whole service down."""
+    if not env.get("ADMIN_API_TOKEN"):
+        return []
+    expires = admin_token_expiry(env)
+    if expires is None:
+        return ["Με ADMIN_API_TOKEN απαιτείται ADMIN_API_TOKEN_EXPIRES (ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ, το πολύ "
+                f"{ADMIN_TOKEN_MAX_DAYS} μέρες μπροστά)"]
+    if expires > date.today() + timedelta(days=ADMIN_TOKEN_MAX_DAYS):
+        return [f"ADMIN_API_TOKEN_EXPIRES πρέπει να είναι το πολύ {ADMIN_TOKEN_MAX_DAYS} μέρες μπροστά"]
+    return []
 
 
 def validate_environment(env: dict[str, str] | None = None) -> list[str]:
@@ -88,6 +115,13 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
         retention.parse_days(env.get("DATA_RETENTION_DAYS"))
     except ValueError as exc:
         problems.append(str(exc))
+    # E-mailed links (invitations, password reset) must point at the real address, never at whatever
+    # Host header a request carried.
+    if env.get("SMTP_HOST") and not env.get("PUBLIC_BASE_URL", "").startswith(("https://", "http://localhost",
+                                                                                 "http://127.0.0.1")):
+        problems.append("Με SMTP_HOST απαιτείται PUBLIC_BASE_URL (https://… της εγκατάστασης): οι σύνδεσμοι στα email "
+                        "δεν φτιάχνονται από το Host του αιτήματος")
+    problems.extend(admin_token_problems(env))
     if env.get("DEBUG", "").lower() == "true" and env.get("PUBLIC_BASE_URL", "").startswith("https://"):
         problems.append("DEBUG=true δεν επιτρέπεται σε δημόσια (HTTPS) εγκατάσταση")
     return problems

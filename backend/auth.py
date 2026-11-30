@@ -27,7 +27,11 @@ from database import LAST_SEEN_RESOLUTION_S, get_connection
 
 logger = logging.getLogger("nexguard.auth")
 
-SESSION_COOKIE = "ng_session"
+# On HTTPS deployments the cookie carries the __Host- prefix: browsers then accept it only with
+# Secure, Path=/ and no Domain, so no other host (e.g. a sub-domain) can set or overwrite it.
+HTTPS_DEPLOYMENT = (os.getenv("COOKIE_SECURE", "").lower() == "true"
+                    or os.getenv("PUBLIC_BASE_URL", "").lower().startswith("https://"))
+SESSION_COOKIE = "__Host-ng_session" if HTTPS_DEPLOYMENT else "ng_session"
 SESSION_HOURS = 8
 REMEMBER_DAYS = 14
 RESET_MINUTES = 30
@@ -345,9 +349,67 @@ def update_user(user_id: int, role: str | None = None, disabled: bool | None = N
             conn.execute("UPDATE app_users SET display_name = %s WHERE id = %s", (name, user_id))
 
 
-def delete_user(user_id: int) -> None:
+def erased_label(email: str) -> str:
+    """What replaces a deleted user's e-mail in records that are kept (stable, not reversible)."""
+    return "deleted-user:" + hashlib.sha256(normalize_email(email).encode()).hexdigest()[:12]
+
+
+# Every column that can hold a user's e-mail outside app_users. Deleting the user replaces it there
+# with erased_label() (GDPR Art. 17), so records stay countable but name nobody. A new column that
+# stores an e-mail = one line here (tests/security/test_gdpr.py checks the list against init.sql).
+EMAIL_COLUMNS = (
+    ("incidents", "user_id"), ("incidents", "assigned_to"), ("incident_activity", "analyst"),
+    ("honeytoken_hits", "source"), ("honeytokens", "created_by"),
+    ("account_activity", "actor"), ("account_activity", "target_email"),
+    ("security_policy_audit", "actor"), ("enrollment_codes", "created_by"), ("extension_installs", "created_by"),
+)
+# Before 2.7.0 the analyst of an incident action was stored by display name: those two columns are
+# also cleared of the person's display name (an identical name of someone else is anonymised too,
+# which errs on the side of privacy).
+NAME_COLUMNS = (("incidents", "assigned_to"), ("incident_activity", "analyst"))
+_ERASE_SQL = {(t, c): f"UPDATE {t} SET {c} = %s WHERE {c} = %s"                       # nosec B608 - fixed identifiers
+              for t, c in (*EMAIL_COLUMNS, *NAME_COLUMNS)}
+
+
+def delete_user(user_id: int) -> str | None:
+    """Deletes the account and anonymises its e-mail everywhere else, in one transaction.
+    Returns the label that replaced the e-mail (None if the user did not exist)."""
     with get_connection() as conn:
+        row = conn.execute("SELECT email, display_name FROM app_users WHERE id = %s", (user_id,)).fetchone()
+        if row is None:
+            return None
+        label = erased_label(row["email"])
+        for key in EMAIL_COLUMNS:
+            conn.execute(_ERASE_SQL[key], (label, row["email"]))
+        if (row.get("display_name") or "").strip():
+            for key in NAME_COLUMNS:
+                conn.execute(_ERASE_SQL[key], (label, row["display_name"]))
         conn.execute("DELETE FROM app_users WHERE id = %s", (user_id,))
+    return label
+
+
+def export_user_data(user_id: int) -> dict | None:
+    """Everything NexGuard keeps about one person (GDPR Art. 15 / 20): account, sign-in facts,
+    MFA state, their incidents (metadata only, as everywhere) and account history."""
+    with get_connection() as conn:
+        user = conn.execute("""SELECT id, email, display_name, role, disabled, created_at, last_login_at,
+                                      password_hash IS NOT NULL AS has_password FROM app_users WHERE id = %s""",
+                            (user_id,)).fetchone()
+        if user is None:
+            return None
+        email = user["email"]
+        sessions = conn.execute("""SELECT created_at, last_seen_at, expires_at, mfa_at IS NOT NULL AS mfa
+                                     FROM user_sessions WHERE user_id = %s ORDER BY created_at DESC""", (user_id,)).fetchall()
+        mfa_row = conn.execute("SELECT enabled_at FROM user_mfa WHERE user_id = %s", (user_id,)).fetchone()
+        incidents = conn.execute("""SELECT id, created_at, tool_name, action, risk, findings, status, content_type
+                                      FROM incidents WHERE user_id = %s ORDER BY created_at DESC LIMIT 10000""",
+                                 (email,)).fetchall()
+        activity = conn.execute("""SELECT created_at, actor, action, target_email, detail FROM account_activity
+                                     WHERE actor = %s OR target_email = %s ORDER BY created_at DESC LIMIT 5000""",
+                                (email, email)).fetchall()
+    return {"account": dict(user), "mfa_enabled_at": mfa_row["enabled_at"] if mfa_row else None,
+            "sessions": sessions, "incidents": incidents, "account_activity": activity,
+            "note": "Δεν αποθηκεύονται κείμενα prompts, αρχεία, ονόματα αρχείων ή ευαίσθητες τιμές."}
 
 
 # ------------------------------------------------------------------ rate limiting (per process)

@@ -9,8 +9,9 @@ const DIR = path.join(__dirname, "..", "chrome");
 const EXT_ID = "ext-id-123";
 const ORIGIN = `chrome-extension://${EXT_ID}/`;
 
-function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".repeat(43), team: "Finance" }, fetchImpl, onTab } = {}) {
-  const store = { identity };
+function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".repeat(43), team: "Finance" }, fetchImpl, onTab,
+                settings, grantedOrigins = [] } = {}) {
+  const store = { identity, settings };
   const session = {};
   let listener = null;
   const requests = [];
@@ -25,6 +26,7 @@ function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".
       session: { get: async k => ({ [k]: session[k] }), set: async o => Object.assign(session, o), setAccessLevel() {} },
       managed: { get: async () => ({}) }
     },
+    permissions: { contains: async ({ origins }) => origins.every(o => grantedOrigins.includes(o)) },
     tabs: { onUpdated: { addListener() {} }, onActivated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [], get: async () => ({}),
             create: async ({ url }) => { if (onTab) onTab(url); return { id: 9 }; } }
   };
@@ -170,4 +172,35 @@ test("a normal file scan never asks for a handoff", async () => {
   await bg.send({ type: "AI_SHIELD_SCAN_FILE", contentBase64: "aGVsbG8=", filename: "a.txt", providerKey: "chatgpt" }, contentScript);
   const req = bg.requests.find(r => r.url.endsWith("/api/shadow/scan-file"));
   assert.strictEqual(JSON.parse(req.opts.body).handoff, false);
+});
+
+test("a company HTTPS server is used only after the user granted the browser permission", async () => {
+  const settings = { apiBase: "https://nexguard.company.example" };
+  const denied = load({ settings });
+  const res = await denied.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "γεια", providerKey: "chatgpt" }, contentScript);
+  assert.ok(res && /άδεια/.test(res.error));
+  assert.strictEqual(denied.requests.filter(r => r.url.includes("/api/")).length, 0);   // nothing left the browser
+  const allowed = load({ settings, grantedOrigins: ["https://nexguard.company.example/*"] });
+  await allowed.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "γεια", providerKey: "chatgpt" }, contentScript);
+  assert.deepStrictEqual(allowed.requests.filter(r => r.url.includes("/api/")).map(r => r.url),
+    ["https://nexguard.company.example/api/shadow/scan-prompt"]);
+});
+
+test("localhost needs no extra permission", async () => {
+  const bg = load();
+  await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "γεια", providerKey: "chatgpt" }, contentScript);
+  assert.ok(bg.requests.find(r => r.url.includes("/api/")).url.startsWith("http://localhost:8000/"));
+});
+
+test("a build downloaded from a company server uses that server by default", async () => {
+  const bg = load({
+    grantedOrigins: ["https://nexguard.company.example/*"],
+    fetchImpl: async (url, opts) => {
+      if (url.endsWith("nexguard-server.json")) return { ok: true, status: 200, json: async () => ({ apiBase: "https://nexguard.company.example" }) };
+      bg.requests.push({ url, opts });
+      return { ok: true, status: 200, json: async () => ({ action: "ALLOW" }) };
+    }
+  });
+  await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "γεια", providerKey: "chatgpt" }, contentScript);
+  assert.strictEqual(bg.requests[0].url, "https://nexguard.company.example/api/shadow/scan-prompt");
 });

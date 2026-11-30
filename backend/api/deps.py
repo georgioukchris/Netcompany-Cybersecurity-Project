@@ -2,11 +2,13 @@
 import logging
 import os
 import secrets
+from datetime import date
 from urllib.parse import urlsplit
 
 from fastapi import Header, HTTPException, Request
 
 import access
+import config_check
 import auth
 import installs
 import limits
@@ -20,12 +22,19 @@ def same_secret(given: str, expected: str) -> bool:
     return secrets.compare_digest(str(given).encode("utf-8"), str(expected).encode("utf-8"))
 
 
-def verify_admin(token: str | None):
+def verify_admin(token: str | None, request: Request | None = None):
     expected = os.getenv("ADMIN_API_TOKEN", "")
     if not expected or not token:
         raise HTTPException(status_code=401, detail="Admin authentication required")
     if not same_secret(token, expected):
         raise HTTPException(status_code=401, detail="Invalid admin token")
+    expires = config_check.admin_token_expiry()
+    if expires is None or date.today() > expires:
+        security_log.event("admin_token_expired", expires=str(expires))
+        raise HTTPException(status_code=401, detail="Το ADMIN_API_TOKEN έχει λήξει. Όρισε νέο token και ADMIN_API_TOKEN_EXPIRES.")
+    # Every use is on record (the token has no personal identity and no MFA).
+    security_log.event("admin_token_used", path=request.url.path if request else None,
+                       ip=client_ip(request) if request else None)
 
 
 def session_user_from(request: Request) -> dict | None:
@@ -52,7 +61,7 @@ def require_admin(request: Request, x_admin_token: str | None = Header(default=N
     READ-ONLY automation (GET): it can never create users, change roles, revoke installs or
     change policy, because it carries no personal identity."""
     if x_admin_token:
-        verify_admin(x_admin_token)
+        verify_admin(x_admin_token, request)
         if request.method not in ("GET", "HEAD"):
             security_log.event("admin_token_write_denied", path=request.url.path, ip=client_ip(request))
             raise HTTPException(status_code=403, detail="Το ADMIN_API_TOKEN επιτρέπει μόνο ανάγνωση. "

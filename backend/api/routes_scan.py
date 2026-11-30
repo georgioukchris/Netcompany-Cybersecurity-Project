@@ -56,7 +56,8 @@ def scan(request: ScanRequest, http_request: Request, client: access.Client = De
     enforce_rate(limits.scan_rate, client, http_request)
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
         request.prompt, client.audit_id, request.tool_name,
-        request.confirm_warning, warn_incident_id=request.warn_incident_id, offer_rewrite=True)
+        request.confirm_warning, warn_incident_id=request.warn_incident_id, offer_rewrite=True,
+        install_id=client.install_id)
     return {
         "incident_id": incident["id"], "action": policy["action"],
         "risk": policy["risk"], "reason": policy["reason"],

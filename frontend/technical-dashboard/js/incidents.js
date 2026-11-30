@@ -236,6 +236,9 @@ function renderCase(data) {
       <div><span>${L(x.action === "WARN" ? "user_confirmation" : "last_change")}</span><b>${esc(x.action === "WARN" ? warnConfirm : formatDate(x.status_updated_at))}</b></div>
     </div>
     ${(data.leak_sources || []).length ? `<div class="callout warn"><b>${esc(t("admin.case.leak", { docs: data.leak_sources.map(d => d.label).join(", ") }))}</b></div>` : ""}
+    ${data.install ? `<div class="callout install-line"><span><b>${esc(t("admin.case.install", { uid: data.install.install_uid, team: data.install.team_label, version: data.install.extension_version || "—" }))}</b>
+      ${data.install.revoked_at ? `<small class="sub">${esc(t("admin.case.install_revoked", { when: formatDate(data.install.revoked_at) }))}</small>` : ""}</span>
+      ${data.install.revoked_at ? "" : `<button class="btn btn-sm btn-danger" id="caseRevokeInstall" type="button">${esc(t("admin.case.install_revoke"))}</button>`}</div>` : ""}
     <div class="callout ${exposureOk ? "ok" : "warn"}"><b>${L("exposure")}</b>${esc(a.data_exposure)}</div>
     <h4>${L("findings")}</h4>
     <div class="table-wrap"><table class="mini"><thead><tr>${["th_type", "th_category", "th_severity", "th_action", "th_count", "th_detected_by"].map(k => `<th>${L(k)}</th>`).join("")}</tr></thead><tbody>${fx}</tbody></table></div>
@@ -252,6 +255,21 @@ function renderCase(data) {
     <ol class="timeline">${tl.map(e => `<li><b>${esc(e.action === "DETECTED" ? t("admin.case.detected") : actionLabel(e.action))}</b> → ${esc(statusLabel(e.to_status))} <span class="muted">· ${esc(e.analyst)} · ${esc(formatDate(e.created_at))}</span>${e.note && e.action !== "DETECTED" ? `<p>${esc(e.note)}</p>` : ""}</li>`).join("")}</ol>
     <p class="privacy-line">${esc(a.privacy_note)}</p>`;
   renderCaseActions();
+  const revoke = document.getElementById("caseRevokeInstall");
+  if (revoke) revoke.onclick = () => revokeInstall(data.install, x.id);
+}
+
+/** Revoke the extension install that reported this incident (e.g. a stolen or misused browser). */
+async function revokeInstall(install, incidentId) {
+  const ok = await NG.confirmDialog(t("admin.case.install_confirm", { uid: install.install_uid, team: install.team_label }),
+    { title: t("admin.case.install_confirm_title"), ok: t("admin.case.install_revoke"), danger: true });
+  if (!ok) return;
+  try {
+    await api(`/api/admin/installs/${encodeURIComponent(install.id)}/revoke`,
+      { json: { reason: t("admin.case.install_reason", { id: incidentId }) } });
+    NG.toast(t("admin.case.install_done"), "ok");
+    await openCase(incidentId);
+  } catch (err) { NG.toast(err.message, "error"); }
 }
 
 export default { id: "investigations", init, load };

@@ -19,10 +19,10 @@ from scanner import ScanInputTooLarge, scan_prompt
 logger = logging.getLogger("ai_shield")
 
 
-def record_event(user_id, provider, action, risk, findings, content_type="text"):
+def record_event(user_id, provider, action, risk, findings, content_type="text", install_id=None):
     try:
         return save_incident(user_id=user_id, tool_name=provider, action=action,
-                             risk=risk, findings=findings, content_type=content_type)
+                             risk=risk, findings=findings, content_type=content_type, install_id=install_id)
     except Exception as exc:
         logger.exception("Could not save incident")
         raise HTTPException(status_code=503,
@@ -88,7 +88,8 @@ def honeytoken_findings(text: str, entities: list[dict]) -> tuple[list[dict], li
 def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
                  content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
-                 image: bool = False, offer_rewrite: bool = False, unapproved_tool: bool = False):
+                 image: bool = False, offer_rewrite: bool = False, unapproved_tool: bool = False,
+                 install_id: int | None = None):
     """Scan, apply the DLP policy and record the incident.
     unapproved_tool: the AI service is UNAPPROVED and the policy requires blocking it (Safe Redirect)."""
     scan = guarded_scan(text, max_chars)
@@ -126,7 +127,7 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
         except Exception:
             logger.exception("Could not record WARN confirmation")
     if incident is None:
-        incident = record_event(user_id, provider, action, policy["risk"], scan["findings"], content_type)
+        incident = record_event(user_id, provider, action, policy["risk"], scan["findings"], content_type, install_id)
         if action == "WARN" and confirm_warning:
             try:
                 incident = confirm_warning_incident(incident["id"], user_id, provider) or incident

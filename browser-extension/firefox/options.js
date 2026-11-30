@@ -30,7 +30,10 @@ function updateSavebar() { $("savebar").hidden = !dirty(); }
 async function load() {
   try { $("version").textContent = `v${api.runtime.getManifest().version}`; } catch { /* ignore */ }
   const data = await api.storage.local.get(["settings"]);
-  saved = { apiBase: "http://localhost:8000", ...(data.settings || {}) };
+  // Default: the company server this build was downloaded from (nexguard-server.json), else local.
+  let packaged = null;
+  try { const r = await fetch(api.runtime.getURL("nexguard-server.json")); if (r.ok) packaged = (await r.json()).apiBase || null; } catch { /* local build */ }
+  saved = { apiBase: packaged || "http://localhost:8000", ...(data.settings || {}) };
   $("apiBase").value = saved.apiBase;
   updateSavebar();
   refreshVault();
@@ -44,6 +47,14 @@ $("settingsForm").addEventListener("submit", async e => {
   if (!/^https?:\/\/[^\s/]+/.test(s.apiBase)) return toast("Το API Base URL δεν είναι έγκυρο (π.χ. http://localhost:8000).", "bad");
   if (!s.apiBase.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(s.apiBase)) {
     return toast("Για απομακρυσμένο server απαιτείται HTTPS.", "bad");
+  }
+  // A company server (https) needs the browser's permission for that address. It must be asked
+  // first, while the click still counts as the user's own action (browsers require that).
+  if (s.apiBase.startsWith("https://")) {
+    const origins = [`${new URL(s.apiBase).origin}/*`];
+    let granted = false;
+    try { granted = await api.permissions.request({ origins }); } catch { granted = false; }
+    if (!granted) return toast("Χωρίς άδεια πρόσβασης στον server το extension δεν μπορεί να ελέγχει. Πάτησε ξανά Αποθήκευση και επίτρεψέ την.", "bad");
   }
   await api.storage.local.set({ settings: { apiBase: s.apiBase } });
   try { await api.runtime.sendMessage({ type: "AI_SHIELD_SETTINGS_UPDATED" }); } catch { /* worker wakes later */ }

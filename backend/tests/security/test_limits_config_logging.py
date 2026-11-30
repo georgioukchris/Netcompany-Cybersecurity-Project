@@ -4,6 +4,7 @@ import asyncio
 import json
 
 import pytest
+from datetime import date, timedelta
 
 import config_check
 import limits
@@ -119,6 +120,7 @@ def test_strong_configuration_accepted():
     import secrets
     assert config_check.validate_environment({"POSTGRES_PASSWORD": secrets.token_urlsafe(32),
                                               "ADMIN_API_TOKEN": secrets.token_urlsafe(32),
+                                              "ADMIN_API_TOKEN_EXPIRES": (date.today() + timedelta(days=30)).isoformat(),
                                               "DATA_ENCRYPTION_KEY": secrets.token_urlsafe(32)}) == []
 
 

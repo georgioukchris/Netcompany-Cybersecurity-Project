@@ -38,9 +38,9 @@ class FakeDB:
         self.sessions = {"good-session": {"id": 1, "email": "maria@corp.gr", "display_name": "Μαρία", "role": "user"},
                          "admin-session": {"id": 2, "email": "admin@corp.gr", "display_name": "Admin", "role": "admin"}}
 
-    def save_incident(self, user_id, tool_name, action, risk, findings, content_type="text"):
+    def save_incident(self, user_id, tool_name, action, risk, findings, content_type="text", install_id=None):
         row = {"id": next(self.ids), "user_id": user_id, "tool_name": tool_name, "action": action, "risk": risk,
-               "findings": findings, "content_type": content_type}
+               "findings": findings, "content_type": content_type, "install_id": install_id}
         self.incidents.append(row)
         return row
 
@@ -165,6 +165,8 @@ def test_admin_token_is_read_only(db, monkeypatch):
     """The static ADMIN_API_TOKEN cannot create users / change policy (writes need a named admin session).
     Expected: GET allowed, POST 403"""
     monkeypatch.setenv("ADMIN_API_TOKEN", "T" * 20 + "x9Z!k" * 4)
+    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (__import__("datetime").date.today()
+                                                   + __import__("datetime").timedelta(days=30)).isoformat())
     token = os.environ["ADMIN_API_TOKEN"]
     deps.require_admin(req(method="GET", path="/api/admin/incidents"), token)
     expect_status(lambda: deps.require_admin(req(method="POST", path="/api/admin/users"), token), 403)
@@ -174,6 +176,8 @@ def test_wrong_admin_token_is_401(db, monkeypatch):
     """A wrong admin token is rejected.
     Expected: 401"""
     monkeypatch.setenv("ADMIN_API_TOKEN", "T" * 20 + "x9Z!k" * 4)
+    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (__import__("datetime").date.today()
+                                                   + __import__("datetime").timedelta(days=30)).isoformat())
     expect_status(lambda: deps.require_admin(req(method="GET", path="/api/admin/incidents"), "guess"), 401)
 
 

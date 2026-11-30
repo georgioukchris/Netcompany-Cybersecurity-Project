@@ -137,7 +137,7 @@ class ShadowToolStatusRequest(BaseModel):
 
 class IncidentActionRequest(BaseModel):
     action: str
-    analyst: str = Field(min_length=2, max_length=60)
+    analyst: str = Field(min_length=2, max_length=254)   # replaced by the signed-in admin's e-mail
     note: str | None = Field(default=None, max_length=1000)
     resolution_category: str | None = None
 

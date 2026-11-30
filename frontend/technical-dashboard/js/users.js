@@ -52,6 +52,7 @@ function render() {
       u.status === "disabled" ? `<button class="btn btn-sm btn-outline" data-uact="enable" data-id="${u.id}">${L("btn_enable")}</button>`
                               : `<button class="btn btn-sm btn-outline" data-uact="disable" data-id="${u.id}">${L("btn_disable")}</button>`,
       u.mfa ? `<button class="btn btn-sm btn-outline" data-uact="mfa" data-id="${u.id}">${L("btn_mfa_reset")}</button>` : "",
+      `<a class="btn btn-sm btn-outline" download href="/api/admin/users/${u.id}/export" title="${L("export_title")}">${L("btn_export")}</a>`,
       `<button class="btn btn-sm btn-danger" data-uact="delete" data-id="${u.id}" aria-label="${esc(t("admin.users.delete_label", { email: u.email }))}">${L("btn_delete")}</button>`,
     ].join("");
     return `<tr class="static" data-user="${u.id}">

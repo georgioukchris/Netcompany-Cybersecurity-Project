@@ -124,6 +124,8 @@ def admin_incident_detail(incident_id: int):
             "activity": get_incident_activity(incident_id),
             # Honeytoken hits: which protected document the text came from.
             "leak_sources": honeytokens.hits_for_incident(incident_id),
+            # The extension install that reported it (revocable from the case view), if any.
+            "install": installs.get_install(incident["install_id"]) if incident.get("install_id") else None,
         }
     except HTTPException:
         raise
@@ -139,7 +141,8 @@ def admin_incident_action(incident_id: int, request: IncidentActionRequest, http
     if not x_admin_token:
         user = session_user_from(http_request)
         if user:
-            request.analyst = (user["display_name"] or user["email"])[:60]
+            # The signed-in admin's e-mail: unambiguous, and found again by GDPR erasure.
+            request.analyst = user["email"][:254]
     rule = TRANSITIONS[request.action]
     if request.action == "RESOLVE":
         if not request.resolution_category:

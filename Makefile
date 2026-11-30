@@ -27,20 +27,23 @@ backup:          ## Encrypted database backup into backups/ (needs BACKUP_PASSPH
 	@f=backups/nexguard-$$(date +%Y%m%d-%H%M%S).dump.enc; umask 077; \
 	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' \
 	  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out $$f \
-	  && test -s $$f && sha256sum $$f > $$f.sha256 && echo "Backup: $$f (+ .sha256)" || (rm -f $$f; echo "Backup FAILED"; exit 1)
+	  && test -s $$f && openssl dgst -sha256 -r $$f | cut -d' ' -f1 > $$f.sha256 \
+	  && echo "Backup: $$f (+ .sha256)" || (rm -f $$f $$f.sha256; echo "Backup FAILED"; exit 1)
 
 restore:         ## Restore an encrypted backup (REPLACES current data): make restore FILE=backups/x.dump.enc CONFIRM=yes
 	@test -n "$(FILE)" -a -f "$(FILE)" || (echo "usage: make restore FILE=backups/<name>.dump.enc CONFIRM=yes" && exit 1)
 	@test "$(CONFIRM)" = "yes" || (echo "This REPLACES the current database. Re-run with CONFIRM=yes." && exit 1)
 	@test -n "$$BACKUP_PASSPHRASE" || (echo "Set BACKUP_PASSPHRASE (the one used for the backup)" && exit 1)
-	@if [ -f "$(FILE).sha256" ]; then sha256sum -c "$(FILE).sha256" || exit 1; fi
+	@if [ -f "$(FILE).sha256" ]; then \
+	  test "$$(openssl dgst -sha256 -r "$(FILE)" | cut -d' ' -f1)" = "$$(cut -d' ' -f1 "$(FILE).sha256")" \
+	    && echo "Checksum OK" || (echo "Checksum MISMATCH: the backup file was changed or damaged" && exit 1); fi
 	openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE -in "$(FILE)" \
 	  | docker compose exec -T db sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction'
 	docker compose run --rm migrate
 	docker compose restart backend
 
-package:         ## Extension packages for store upload / signing: dist/nexguard-<browser>-<version>.zip
-	$(PY) scripts/package_extension.py
+package:         ## Extension packages for signing / stores (dist/). Company server built in: make package SERVER=https://…
+	$(PY) scripts/package_extension.py $(if $(SERVER),--server $(SERVER))
 
 test: test-backend test-extension  ## All tests
 

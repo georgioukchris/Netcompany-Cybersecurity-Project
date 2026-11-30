@@ -122,3 +122,13 @@ def change_password(body: PasswordChangeRequest, request: Request):
     auth.log_activity(user["email"], "PASSWORD", user["email"], "αλλαγή κωδικού από τον χρήστη")
     security_log.event("password_changed", user=user["email"])
     return {"ok": True}
+
+
+@router.get("/api/auth/my-data")
+def my_data(request: Request):
+    """The signed-in user's own data (GDPR Art. 15 / 20), as a JSON download."""
+    from api.routes_users import data_export_response
+    user = _me(request)
+    data = auth.export_user_data(user["id"])
+    security_log.event("user_data_exported", actor=user["email"], user=user["email"])
+    return data_export_response(data, user["email"])

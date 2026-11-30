@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NexGuard — AI DLP Guard",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Mandatory DLP for AI sites: every prompt and file is checked by your NexGuard backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
   "permissions": [
     "tabs",
@@ -19,6 +19,9 @@
     "https://perplexity.ai/*",
     "https://chat.deepseek.com/*",
     "https://chat.mistral.ai/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"

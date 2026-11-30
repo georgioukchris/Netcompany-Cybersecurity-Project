@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.7.0 — 2026-11-30 — fourth audit: extension in production, GDPR, hardening, coverage
+
+Fixes:
+- **The extension works with a company HTTPS server.** It used to have permission only for `localhost:8000`, so a
+  real deployment was unreachable. Now: `optional_host_permissions`, asked once when a server is saved; a build
+  downloaded from an HTTPS NexGuard server carries that server and its permission; `make package SERVER=…` for
+  force-installed builds. Without the permission nothing is sent. Firefox 128+.
+- **GDPR.** Deleting a user replaces their e-mail with an anonymous label in every table (a test checks the list of
+  e-mail columns against the schema); per-user JSON export for admins and for each user (Art. 15 / 20). The analyst
+  of an incident action is now stored by e-mail (it was the display name, which erasure could not find).
+- **Incidents keep the reporting extension install**; the case view shows it and can revoke it.
+- Backups: checksum with `openssl` (works on macOS; `sha256sum` did not).
+- The read-only `ADMIN_API_TOKEN` must expire (`ADMIN_API_TOKEN_EXPIRES`, ≤ 90 days) and every use is logged.
+- With SMTP, `PUBLIC_BASE_URL` is required (e-mailed links never come from the request's Host).
+- `__Host-` session cookie on HTTPS; `/.well-known/security.txt` (`SECURITY_CONTACT`); a 404 page.
+- The website's contact address comes from `CONTACT_EMAIL` (no placeholder address; hidden when unset).
+- Correct database error message (`APP_DB_PASSWORD`, migrate service).
+- Pre-commit hooks updated, run in CI and kept current by Dependabot.
+
+Tests and docs:
+- New tests for user administration, incident actions, extension enrolment / rotation / revocation, every file
+  format in-process (incl. XXE, deep JSON, zip bomb), downloads, GDPR, public endpoints, cookie, admin token.
+- `scripts/test_report.py`: every CI run publishes the per-test results (`security-test-results` artifact);
+  `docs/security/SECURITY_TEST_RESULTS.md` is generated from the CI run of this release. The v2.0 evidence that the
+  tests catch the original vulnerabilities moved to `TEST_EVIDENCE_V2.md`; `SECURITY_REPORT.md` points to the
+  current state.
+
+
 ## 2.6.0 — 2026-11-30 — third audit: least privilege, accounts, encryption at rest, operations
 
 **Upgrade:** run `make env` (adds `APP_DB_PASSWORD` and `DATA_ENCRYPTION_KEY`), then `docker compose up -d --build`.

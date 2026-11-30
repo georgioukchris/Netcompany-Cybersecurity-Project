@@ -23,6 +23,7 @@
 │   │   ├── routes_account.py      /api/auth/mfa*, /api/auth/password (own account), /api/admin/users/{id}/mfa-reset
 │   │   ├── routes_alerts.py       /api/admin/alerts (channel status, test alert)
 │   │   ├── incident_filters.py    validation of the incident-queue filters (list + CSV)
+│   │   ├── routes_public.py       /api/public/config, /.well-known/security.txt
 │   │   └── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
 │   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
 │   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
@@ -36,7 +37,7 @@
 │   └── tests/                node --test
 ├── config/providers.json     single list of guarded AI services
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
-├── scripts/                  repo tooling (set_version.py)
+├── scripts/                  set_version.py, init_env.py (make env), package_extension.py, test_report.py
 ├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
 ├── database/app_role.sql     the API's rows-only database role (run by the `migrate` service)
 ├── deploy/Caddyfile          optional HTTPS front (docker compose --profile https)
@@ -141,6 +142,8 @@ Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`,
 | A secret stored in the database | `crypto_box.encrypt(value, "<table>:<id>")` / `decrypt` | key rotation via `DATA_ENCRYPTION_KEY_OLD` |
 | A block in the account card | a `mount…` function in `frontend/shared/account-panel.js` | Admin Console and User Dashboard |
 | A required secret | `config_check.ALWAYS_REQUIRED` + `scripts/init_env.py` `GENERATED` | start-up check, `make env` |
+| A column that stores a person's e-mail | `auth.EMAIL_COLUMNS` (`tests/security/test_gdpr.py` fails until it is listed) | GDPR erasure |
+| A public, non-secret setting for the website | `api/routes_public.public_config` | `frontend/website/site.js` |
 | A Shadow-AI site | `config/providers.json` (see *Add an AI provider*) | extension, catalog, backend |
 
 ## Sign-in, MFA and alerts

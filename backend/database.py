@@ -126,26 +126,26 @@ def init_db(attempts: int = 1, delay: float = 2.0) -> None:
 
 
 INCIDENT_COLUMNS = """id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type"""
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id"""
 
 
 CONTENT_TYPES = {"text", "pdf", "image", "office", "data", "file"}
 
 
 def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings: list[dict],
-                  content_type: str = "text") -> dict:
+                  content_type: str = "text", install_id: int | None = None) -> dict:
     # ALLOW (clean, or only low-risk basic data such as names) is logged for statistics
     # but needs no investigation.
     status = "AUTO_CLOSED" if action == "ALLOW" else "OPEN"
     query = """
-        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type, install_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type;
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id;
     """
     with get_connection() as conn:
         return conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
-                                    content_type if content_type in CONTENT_TYPES else "file")).fetchone()
+                                    content_type if content_type in CONTENT_TYPES else "file", install_id)).fetchone()
 
 
 def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> dict | None:
@@ -156,7 +156,7 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
                 WHERE id = %s AND user_id = %s AND tool_name = %s AND action = 'WARN'
                   AND user_confirmed_at IS NULL AND created_at > NOW() - INTERVAL '15 minutes'
                 RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type""",
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id""",
             (incident_id, user_id, tool_name),
         ).fetchone()
 
@@ -168,7 +168,7 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
 INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types_path", "q", "q_id", "since", "until")
 _SEARCH_SQL = """
     SELECT id, user_id, tool_name, action, risk, findings, created_at, status, assigned_to,
-           resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type,
+           resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id,
            COUNT(*) OVER () AS total_count
     FROM incidents
     WHERE status <> 'AUTO_CLOSED'
@@ -225,7 +225,7 @@ class TransitionError(Exception):
 def get_incident(incident_id: int) -> dict | None:
     with get_connection() as conn:
         return conn.execute("""SELECT id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type FROM incidents WHERE id = %s""", (incident_id,)).fetchone()
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id FROM incidents WHERE id = %s""", (incident_id,)).fetchone()
 
 
 def get_incident_activity(incident_id: int) -> list[dict]:
@@ -275,7 +275,7 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
                         resolution_category = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_category END,
                         resolution_note = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_note END
                     WHERE id = %s RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type""",
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id""",
                 (to_status, analyst, to_status, resolution_category, to_status, note, incident_id),
             ).fetchone()
             conn.execute(

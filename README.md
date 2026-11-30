@@ -45,7 +45,9 @@ is also the upgrade step for an older `.env`. Then set in `.env`:
   6-digit code from an authenticator app (section 7, *Sign-in*).
 - `GEMINI_API_KEY`: optional, only for the Secure AI Chat. Create **your own** at https://aistudio.google.com/apikey
   and keep it only in `.env`.
-- `ADMIN_API_TOKEN`: optional **read-only** token for scripts (`X-Admin-Token`, GET endpoints only).
+- `ADMIN_API_TOKEN` + `ADMIN_API_TOKEN_EXPIRES`: optional **read-only** token for scripts (`X-Admin-Token`, GET
+  endpoints only, every use logged); it has no MFA, so it must expire within 90 days.
+- `CONTACT_EMAIL` / `SECURITY_CONTACT`: the website's contact button and `/.well-known/security.txt`.
 
 The three generated secrets: `POSTGRES_PASSWORD` (database owner: migrations and backups only),
 `APP_DB_PASSWORD` (the API's own account, which can only read and write rows) and `DATA_ENCRYPTION_KEY`
@@ -102,7 +104,9 @@ After updating the code: `docker compose up -d --build`. Never `docker compose d
 4. Reload the open AI tabs.
 
 Each install gets its own revocable credential, bound to its team on the server. Prompt Guard is mandatory (set by
-the server, no switch). This is the developer-mode install for trying it out; for permanent use, `make package` and
+the server, no switch). On an HTTPS deployment the downloaded build already knows this server (address and browser permission);
+otherwise the extension asks for the permission once when you save a server address in its settings. This is the
+developer-mode install for trying it out; for permanent use, `make package SERVER=https://…` and
 sign / publish it ([`docs/browser-extension.md`](docs/browser-extension.md) → *Permanent installation*), then
 force-install it by policy. Details, privacy and limits: same document.
 
@@ -234,6 +238,11 @@ The dump is encrypted with AES-256 (PBKDF2, 600,000 rounds) before it touches th
 passphrase apart from the backups. A stolen backup then reveals neither the data nor the MFA secrets; a restore
 without the key works, but users must set up MFA again.
 
+**Personal data (GDPR).** *Users → Δεδομένα* exports everything kept about a person as JSON (Art. 15 / 20); every
+user can download their own from the account card. Deleting a user replaces their e-mail with an anonymous label
+(`deleted-user:…`) in every table (Art. 17), so statistics stay but name nobody; the container logs rotate away
+within days. Incidents store no prompts, files or values in the first place.
+
 **Database accounts.** The API connects as `APP_DB_USER`, which can read and write rows and nothing else (no
 schema changes, no roles, no server files or programs, no `TRUNCATE`); `migrate` and backups use the owner. The
 CI checks both sides against a real PostgreSQL.
@@ -261,6 +270,7 @@ Redirect links and rate limits are in memory). Several containers need a load ba
   different `POSTGRES_PASSWORD` than the one now in `.env`; put the old one back.
 - The backend log says the schema is missing: run `docker compose up migrate` (it runs before the backend anyway).
 - Database problems answer `503` with a clear message; the backend log says what to fix.
+- `make backup` / `make restore` need `openssl` on the host (Linux, macOS and Git Bash all have it).
 - Open the dashboards through the backend (`http://localhost:8000/...`), not from files, and do not mix
   `localhost` with `127.0.0.1`. A request whose Host is not in `ALLOWED_HOSTS` is rejected.
 
@@ -271,7 +281,10 @@ make test          # backend (pytest) + extension (node --test)
 make lint          # bandit + ruff
 ```
 
-CI (`.github/workflows/security.yml`) also runs gitleaks, pip-audit, the PostgreSQL integration tests, real-browser
+Every CI run also publishes the full per-test results as the `security-test-results` artifact
+([`docs/security/SECURITY_TEST_RESULTS.md`](docs/security/SECURITY_TEST_RESULTS.md) is the copy from the latest
+release). CI (`.github/workflows/security.yml`) also runs the pre-commit hooks, gitleaks, pip-audit, the PostgreSQL
+integration tests, real-browser
 tests (Chromium) of the four pages with the production CSP and of the extension's Prompt Guard on a simulated chat
 page, and a Docker build scanned by trivy.
 

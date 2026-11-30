@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-PAGES = sorted(FRONTEND.glob("*/index.html"))
+PAGES = sorted([*FRONTEND.glob("*/index.html"), *FRONTEND.glob("*/404.html")])
 SCRIPTS = sorted(FRONTEND.rglob("*.js"))
 STYLES = sorted(FRONTEND.rglob("*.css"))
 TEXT_FILES = PAGES + SCRIPTS + STYLES

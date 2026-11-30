@@ -9,6 +9,11 @@
   ],
   [
    "GET",
+   "/.well-known/security.txt",
+   []
+  ],
+  [
+   "GET",
    "/api/admin/alerts",
    [
     "require_admin"
@@ -100,6 +105,13 @@
   ],
   [
    "GET",
+   "/api/admin/users/{user_id}/export",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
    "/api/auth/config",
    []
   ],
@@ -111,6 +123,11 @@
   [
    "GET",
    "/api/auth/mfa",
+   []
+  ],
+  [
+   "GET",
+   "/api/auth/my-data",
    []
   ],
   [
@@ -133,6 +150,11 @@
   [
    "GET",
    "/api/providers",
+   []
+  ],
+  [
+   "GET",
+   "/api/public/config",
    []
   ],
   [

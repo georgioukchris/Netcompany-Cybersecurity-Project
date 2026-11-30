@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NexGuard — AI DLP Guard",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Mandatory DLP for AI sites: every prompt and file is checked by your NexGuard backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
   "permissions": [
     "tabs",
@@ -20,6 +20,9 @@
     "https://chat.deepseek.com/*",
     "https://chat.mistral.ai/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "scripts": [
       "pseudonym-core.js",
@@ -30,7 +33,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "ai-shield-shadow-radar@local.demo",
-      "strict_min_version": "121.0"
+      "strict_min_version": "128.0"
     }
   },
   "content_scripts": [

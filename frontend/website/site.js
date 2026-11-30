@@ -13,6 +13,15 @@ await initI18n();
   }));
   document.getElementById("year").textContent = new Date().getFullYear();
 
+  // The contact address is set per deployment (CONTACT_EMAIL); without one the button is hidden.
+  fetch("/api/public/config").then(r => r.ok ? r.json() : {}).then(cfg => {
+    const btn = document.getElementById("contactBtn");
+    if (cfg.contact_email) {
+      btn.href = `mailto:${cfg.contact_email}?subject=${encodeURIComponent("NexGuard demo")}`;
+      btn.hidden = false;
+    } else btn.hidden = true;
+  }).catch(() => { document.getElementById("contactBtn").hidden = true; });
+
   fetch("/api/auth/me", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).then(data => {
     if (!data || !data.user) return;
     const target = data.user.role === "admin" ? "/admin/" : "/app/";

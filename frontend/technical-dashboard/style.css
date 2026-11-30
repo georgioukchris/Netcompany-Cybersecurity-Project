@@ -292,3 +292,4 @@ table.mini{min-width:560px}
 .alert-channels{display:flex;gap:6px;flex-wrap:wrap}
 .alert-channels span{border:1px solid var(--edge-2);border-radius:999px;padding:3px 10px;color:var(--muted)}
 .alert-channels span.on{color:var(--text);border-color:rgba(64,214,160,.55);background:rgba(64,214,160,.12)}
+.callout.install-line{display:flex;align-items:center;justify-content:space-between;gap:12px}

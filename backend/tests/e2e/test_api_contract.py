@@ -80,7 +80,12 @@ def test_innovation_contracts(monkeypatch):
     assert keys(real["hits"][0]) == keys(mock["hits"][0])
 
 
-@pytest.mark.parametrize("path", ["/api/admin/incidents", "/api/admin/alerts", "/api/auth/mfa", "/api/policy",
+def test_public_config_contract():
+    from api import routes_public
+    assert keys(routes_public.public_config()) == keys(fake("/api/public/config"))
+
+
+@pytest.mark.parametrize("path", ["/api/public/config", "/api/admin/incidents", "/api/admin/alerts", "/api/auth/mfa", "/api/policy",
                                   "/api/providers", "/api/admin/safe-redirect", "/api/admin/honeytokens"])
 def test_every_contracted_endpoint_has_a_fixture(path):
     assert fake(path)

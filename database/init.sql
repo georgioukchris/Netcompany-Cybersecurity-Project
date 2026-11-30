@@ -29,6 +29,8 @@ ALTER TABLE incidents ADD CONSTRAINT incidents_status_check
 UPDATE incidents SET status = 'AUTO_CLOSED'
     WHERE status = 'OPEN' AND action = 'ALLOW' AND findings = '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status, created_at DESC);
+-- Which browser-extension install reported it (NULL: Secure AI Chat / dashboard), so an admin can
+-- revoke that install from the incident. Kept when the install row is purged (SET NULL).
 -- Admin Console search (database._SEARCH_SQL): finding types (jsonpath @?) and text search on the source.
 CREATE INDEX IF NOT EXISTS idx_incidents_findings ON incidents USING GIN (findings jsonb_path_ops);
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -197,7 +199,7 @@ CREATE TABLE IF NOT EXISTS account_activity (
 CREATE INDEX IF NOT EXISTS idx_account_activity_time ON account_activity (created_at DESC);
 ALTER TABLE account_activity DROP CONSTRAINT IF EXISTS account_activity_action_check;
 ALTER TABLE account_activity ADD CONSTRAINT account_activity_action_check
-    CHECK (action IN ('CREATE', 'INVITE', 'ACTIVATE', 'ROLE', 'DISABLE', 'ENABLE', 'DELETE', 'RENAME', 'MFA', 'PASSWORD'));
+    CHECK (action IN ('CREATE', 'INVITE', 'ACTIVATE', 'ROLE', 'DISABLE', 'ENABLE', 'DELETE', 'RENAME', 'MFA', 'PASSWORD', 'EXPORT'));
 
 
 -- ===================== Per-install extension credentials (no shared token) =====================
@@ -282,3 +284,13 @@ CREATE TABLE IF NOT EXISTS safe_handoffs (
     redeemed_by   INT          REFERENCES app_users(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_safe_handoffs_created ON safe_handoffs (created_at DESC);
+
+-- 2.7.0: incidents remember the reporting extension install.
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS install_id BIGINT;
+ALTER TABLE incidents DROP CONSTRAINT IF EXISTS incidents_install_fk;
+ALTER TABLE incidents ADD CONSTRAINT incidents_install_fk FOREIGN KEY (install_id)
+    REFERENCES extension_installs(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_incidents_install ON incidents (install_id) WHERE install_id IS NOT NULL;
+-- 2.7.0: the analyst of an incident action is stored by e-mail (unambiguous; GDPR erasure finds it).
+ALTER TABLE incidents ALTER COLUMN assigned_to TYPE VARCHAR(254);
+ALTER TABLE incident_activity ALTER COLUMN analyst TYPE VARCHAR(254);

@@ -114,6 +114,7 @@ class FakeApi:
                                                 findings=[{"type": "AFM", "count": 2}], categories=["PERSONAL"],
                                                 primary_category="PERSONAL")]
         self.requests = []
+        self.contact_email = "sales@example.com"
         self.user = {"id": 1, "email": "admin@example.com", "name": "Admin Demo", "role": "admin"}
         self.honeytokens = [{"id": 4, "token_type": "IBAN", "label": "Συμβόλαιο Alpha v3", "value_hint": "…1156",
                              "created_by": "admin@example.com", "created_at": NOW, "revoked_at": None,
@@ -163,6 +164,8 @@ class FakeApi:
             return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}]}
         if p == "/api/auth/mfa" and method == "GET":
             return 200, {"enabled": True, "recovery_codes_left": 7, "required": True}
+        if p == "/api/public/config":
+            return 200, {"contact_email": self.contact_email}
         if p == "/api/auth/password":
             return 200, {"ok": True}
         if p == "/api/auth/forgot":
@@ -561,3 +564,17 @@ def test_password_change_form_in_the_account_card(browser, site):
         page.wait_for_timeout(100)
     assert ("POST", "/api/auth/password") in api.requests
     assert problems == []
+
+
+def test_contact_button_follows_the_deployment(browser, site):
+    """The website's contact button uses CONTACT_EMAIL; without one it is hidden (no placeholder address).
+    Expected: mailto with the configured address; hidden when none"""
+    api = FakeApi(); api.user = None
+    page, problems = open_page(browser, site, "/", api)
+    page.wait_for_selector("#contactBtn:not([hidden])")
+    assert page.locator("#contactBtn").get_attribute("href").startswith("mailto:sales@example.com")
+    api2 = FakeApi(); api2.user = None; api2.contact_email = None
+    page2, _ = open_page(browser, site, "/", api2)
+    page2.wait_for_timeout(500)
+    assert page2.locator("#contactBtn").is_hidden()
+    assert [m for m in problems if "401" not in m] == []

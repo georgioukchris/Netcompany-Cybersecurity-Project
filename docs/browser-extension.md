@@ -5,7 +5,7 @@ file until the NexGuard backend has checked it, and sends only what the policy a
 itself and never needs a provider API key: users stay signed in to the AI sites as usual.
 
 Builds: `browser-extension/chrome/` (Chrome, Edge, Brave; Manifest V3 service worker) and
-`browser-extension/firefox/` (Firefox 121+). Both have the same scripts; only the manifests differ.
+`browser-extension/firefox/` (Firefox 128+). Both have the same scripts; only the manifests differ.
 
 ## Guarded AI services
 
@@ -103,7 +103,10 @@ recording an incident (`POST /api/shadow/policy-preview`), and the DLP matrix in
 3. An admin creates a one-time enrolment code: Admin Console → *Browser extensions* → team → new code (valid 24
    hours, shown once).
 4. Extension settings → API URL (`http://localhost:8000`; any other server must use HTTPS) → paste the code →
-   **Εγγραφή**.
+   **Εγγραφή**. For a company server (`https://…`) the browser asks once for permission to reach that address
+   (`optional_host_permissions`); without it the extension sends nothing. A build downloaded from an HTTPS
+   NexGuard server already contains that server's address and permission (`nexguard-server.json`), so there is
+   nothing to type.
 5. Reload the AI tabs that were already open.
 
 Each install receives its own credential (`ngx1.…`), stored only as a hash on the server and bound to the team there,
@@ -114,8 +117,8 @@ rotated credential revokes the install. Admins can revoke any install.
 
 The steps above load the extension in developer mode: Firefox removes a temporary add-on when it closes,
 and Chrome warns about developer-mode extensions. For real use the extension must be **signed / published**
-and pushed by policy. `make package` builds `dist/nexguard-<browser>-<version>.zip` (manifest at the root),
-the file every store and signing tool expects. Signing needs **your organisation's own accounts**; it cannot
+and pushed by policy. `make package SERVER=https://nexguard.company.gr` builds `dist/nexguard-<browser>-<version>.zip` (manifest at the
+root, the company server already permitted), the file every store and signing tool expects. Signing needs **your organisation's own accounts**; it cannot
 be done from this repository.
 
 - **Firefox (signed, unlisted):** upload the zip at addons.mozilla.org → *Submit a New Add-on* → *On your own*

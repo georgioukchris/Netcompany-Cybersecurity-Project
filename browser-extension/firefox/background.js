@@ -19,11 +19,25 @@ async function managedSettings() {
   // Enterprise policy (chrome.storage.managed / Firefox policies.json) overrides local settings.
   try { return (api.storage.managed && (await api.storage.managed.get(null))) || {}; } catch { return {}; }
 }
+// A build downloaded from a company NexGuard server carries that server's address
+// (nexguard-server.json, written by the server); otherwise the default is the local server.
+let packagedServer;
+async function packagedApiBase() {
+  if (packagedServer === undefined) {
+    try {
+      const res = await fetch(api.runtime.getURL("nexguard-server.json"));
+      const data = res.ok ? await res.json() : {};
+      packagedServer = typeof data.apiBase === "string" && /^https:\/\/[^\s/]+$/.test(data.apiBase) ? data.apiBase : null;
+    } catch { packagedServer = null; }
+  }
+  return packagedServer;
+}
 async function getSettings() {
   const local = (await api.storage.local.get(["settings"])).settings || {};
   const managed = await managedSettings();
+  const base = (await packagedApiBase()) || DEFAULT_API;
   // promptGuardEnabled is NOT a user setting any more: it is always true.
-  return { apiBase: DEFAULT_API, ...local, ...managed, promptGuardEnabled: true };
+  return { apiBase: base, ...local, ...managed, promptGuardEnabled: true };
 }
 async function getIdentity() {
   return (await api.storage.local.get(["identity"])).identity || null;
@@ -48,8 +62,18 @@ function extensionVersion() {
   try { return api.runtime.getManifest().version; } catch { return ""; }
 }
 
+/** A company server (not localhost) is reachable only with the browser permission the user gave
+ *  in the settings (optional_host_permissions) or that the packaged build already includes. */
+async function ensureServerPermission(base) {
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) return;
+  let ok = false;
+  try { ok = await api.permissions.contains({ origins: [`${new URL(base).origin}/*`] }); } catch { ok = false; }
+  if (!ok) throw new Error("Δεν έχει δοθεί άδεια πρόσβασης στον server του NexGuard. Άνοιξε τις ρυθμίσεις του extension και πάτησε Αποθήκευση.");
+}
+
 async function apiFetch(path, { method = "GET", body, auth = true, timeout = 30000 } = {}) {
   const settings = await getSettings();
+  await ensureServerPermission(normalizedBase(settings.apiBase));
   const headers = { "X-Extension-Version": extensionVersion() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth) {

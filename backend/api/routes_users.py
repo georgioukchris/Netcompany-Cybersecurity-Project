@@ -1,10 +1,14 @@
 """Admin console: user accounts and invitations."""
+import json
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
 import auth
+import security_log
 from api.deps import admin_actor, base_url, require_admin
 
 router = APIRouter()
@@ -158,6 +162,28 @@ def admin_delete_user(user_id: int, request: Request):
         raise HTTPException(status_code=409, detail="Δεν μπορείς να διαγράψεις τον δικό σου λογαριασμό.")
     if user["role"] == "admin" and not user["disabled"] and auth.active_admins_except(user_id) == 0:
         raise HTTPException(status_code=409, detail="Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
-    auth.delete_user(user_id)
-    auth.log_activity(actor, "DELETE", user["email"], ROLE_EL[user["role"]])
-    return {"ok": True}
+    label = auth.delete_user(user_id)
+    # The e-mail is gone everywhere (GDPR erasure); the history names the anonymised label.
+    auth.log_activity(actor, "DELETE", label or "deleted-user", ROLE_EL[user["role"]])
+    security_log.event("user_deleted", actor=actor, user=label)
+    return {"ok": True, "erased_as": label}
+
+
+def data_export_response(data: dict, email: str) -> Response:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    safe = "".join(ch if ch.isalnum() else "_" for ch in email.split("@")[0])[:40] or "user"
+    return Response(json.dumps(data, ensure_ascii=False, indent=2, default=str), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="nexguard-data-{safe}-{stamp}.json"',
+                             "Cache-Control": "no-store"})
+
+
+@router.get("/api/admin/users/{user_id}/export", dependencies=[Depends(require_admin)])
+def admin_export_user(user_id: int, request: Request):
+    """Right of access / portability (GDPR Art. 15, 20): everything kept about this user, as JSON."""
+    actor, _ = admin_actor(request)
+    data = auth.export_user_data(user_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Ο χρήστης δεν βρέθηκε.")
+    auth.log_activity(actor, "EXPORT", data["account"]["email"], "εξαγωγή δεδομένων (GDPR)")
+    security_log.event("user_data_exported", actor=actor, user=data["account"]["email"])
+    return data_export_response(data, data["account"]["email"])

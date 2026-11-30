@@ -98,6 +98,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         vault_matches=request.vault_matches,
         warn_incident_id=request.warn_incident_id,
         offer_rewrite=True,
+        install_id=client.install_id,
         unapproved_tool=blocked_provider,
     )
     return {
@@ -197,7 +198,8 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
         raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
     except file_scan.FileInspectionError as exc:
         findings = [{"type": "UNINSPECTABLE_FILE", "severity": "high", "count": 1}]
-        incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file")
+        incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file",
+                                client.install_id)
         security_log.event("file_blocked", client=client.audit_id, provider=request.provider_key,
                            reason=exc.code, size=len(data), incident=incident["id"])
         return {**base, "inspection": exc.code, "action": "BLOCK", "risk": "HIGH", "findings": findings,
@@ -214,7 +216,8 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
         if request.confirm_warning and request.warn_incident_id:
             incident = confirm_warning_incident(request.warn_incident_id, client.audit_id, request.provider_key)
         if incident is None:
-            incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type)
+            incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type,
+                                    client.install_id)
             if request.confirm_warning:
                 incident = confirm_warning_incident(incident["id"], client.audit_id, request.provider_key) or incident
         return {**base, "kind": kind, "inspection": "no_text", "pages": extracted.get("pages"), "action": "WARN",
@@ -229,7 +232,7 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
     scan_result, policy, allowed, _, incident = policy_check(
         text, user_id=client.audit_id, provider=request.provider_key,
         confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
-        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image,
+        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image, install_id=client.install_id,
         unapproved_tool=blocked_provider)
     entities = scan_result["entities"] if allowed else []
     return {

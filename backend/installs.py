@@ -53,6 +53,13 @@ def get_install_by_uid(uid: str) -> dict | None:
                             (uid,)).fetchone()
 
 
+def get_install(install_id: int) -> dict | None:
+    """Public facts of one install for the incident view (no secret hashes)."""
+    with get_connection() as conn:
+        return conn.execute("""SELECT id, install_uid, team_label, extension_version, last_seen_at, revoked_at,
+                                      revoked_reason FROM extension_installs WHERE id = %s""", (install_id,)).fetchone()
+
+
 def touch_install(install_id: int, guard_state: str | None = None, version: str | None = None) -> None:
     """Heartbeat of an extension install. Written only when something changed or last_seen_at is
     older than LAST_SEEN_RESOLUTION_S: an UPDATE that matches no row writes nothing."""

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
 I18N = FRONTEND / "shared" / "i18n"
 EL = json.loads((I18N / "el.json").read_text(encoding="utf-8"))
-PAGES = sorted(FRONTEND.glob("*/index.html"))
+PAGES = sorted([*FRONTEND.glob("*/index.html"), *FRONTEND.glob("*/404.html")])
 SCRIPTS = sorted(p for p in FRONTEND.rglob("*.js"))
 CATALOGS = sorted(I18N.glob("*.json"))
 LETTER = re.compile(r"[A-Za-zΑ-Ωα-ωΆ-ώ]")

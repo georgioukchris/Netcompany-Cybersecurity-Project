@@ -42,7 +42,8 @@ def with_session(response: Response, request: Request, token: str, max_age: int)
     # Secure when served over HTTPS, when forced, or when the public URL is HTTPS (TLS terminated
     # by a reverse proxy whose X-Forwarded-Proto is not trusted by uvicorn).
     secure = (request.url.scheme == "https" or os.getenv("COOKIE_SECURE", "").lower() == "true"
-              or os.getenv("PUBLIC_BASE_URL", "").lower().startswith("https://"))
+              or os.getenv("PUBLIC_BASE_URL", "").lower().startswith("https://")
+              or auth.SESSION_COOKIE.startswith("__Host-"))
     response.set_cookie(auth.SESSION_COOKIE, token, max_age=max_age, httponly=True,
                         samesite="lax", secure=secure, path="/")
     return response
@@ -130,7 +131,8 @@ def auth_logout(request: Request):
     check_same_origin(request)
     auth.delete_session(request.cookies.get(auth.SESSION_COOKIE))
     response = JSONResponse({"ok": True})
-    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    response.delete_cookie(auth.SESSION_COOKIE, path="/", secure=auth.SESSION_COOKIE.startswith("__Host-"),
+                           httponly=True, samesite="lax")
     return response
 
 

@@ -31,6 +31,7 @@ from api import (
     routes_downloads,
     routes_extension,
     routes_honeytokens,
+    routes_public,
     routes_account,
     routes_redirect,
     routes_scan,
@@ -58,8 +59,9 @@ def prepare_database(attempts: int = 1) -> bool:
         _schema["ready"] = True
         logger.info("Database ready.")
     except psycopg.OperationalError as exc:
-        logger.error("DATABASE CONNECTION FAILED: %s. Check that the db container is running and that "
-                     "POSTGRES_PASSWORD in .env is the one the database volume was created with.",
+        logger.error("DATABASE CONNECTION FAILED: %s. Check that the db and migrate containers ran "
+                     "(docker compose ps / logs migrate) and that APP_DB_PASSWORD in .env is the one the "
+                     "migrate service set (it runs on every 'docker compose up').",
                      str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__)
     except Exception:
         logger.exception("Database schema init failed")
@@ -179,7 +181,7 @@ async def security_headers(request, call_next):
     h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     if HTTPS or request.url.scheme == "https":
         h.setdefault("Strict-Transport-Security", HSTS_VALUE)
-    if not request.url.path.startswith(("/api", "/downloads", "/health")):
+    if not request.url.path.startswith(("/api", "/downloads", "/health", "/.well-known")):
         h["Content-Security-Policy"] = DASHBOARD_CSP
     return response
 
@@ -202,7 +204,8 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
-                       routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account):
+                       routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account,
+                       routes_public):
     app.include_router(_router_module.router)
 
 

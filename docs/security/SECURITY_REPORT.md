@@ -1,9 +1,13 @@
 # Final Security Report — NexGuard v2.0 hardening
 
-> **Status update (2026-11-30).** The CI workflow (`.github/workflows/security.yml`) now runs on every push to
-> `main` and is green: gitleaks (full history), pip-audit, bandit, 375 pytest tests with real FastAPI, including
-> HTTP smoke tests and integration tests against a real PostgreSQL 16, 9 Node extension tests, Docker build + trivy.
-> The sandbox limitations below describe the original 2026-11-29 run. Still open: tests on the live AI sites.
+> **Current state (2.7.0, 2026-11-30).** This report describes the v2.0 hardening of 2026-11-29; the project has
+> since gone through three more audits. What protects the system today is listed in [`SECURITY.md`](../../SECURITY.md)
+> (controls table + known limitations) and in the [`CHANGELOG`](../../CHANGELOG.md). Every CI run executes the whole
+> suite (unit, PostgreSQL integration incl. the least-privilege database role, real-browser tests of the pages and of
+> the extension's Prompt Guard, Node tests, pre-commit hooks, gitleaks, pip-audit, bandit, trivy, coverage floor) and
+> publishes the per-test results; the copy for this release is [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md).
+> Still open (human actions): revoke the leaked Gemini key, remove `refs/pull/1/head` via GitHub Support, test on the
+> live AI sites, sign the extension.
 
 Base: commit `deffa41` (audited 2026-11-29). Result: branch `security-hardening`.
 Detailed test evidence: `SECURITY_TEST_RESULTS.md`. Checklist: `REMEDIATION_PLAN.md`. Controls and limitations: `SECURITY.md`.

@@ -3,6 +3,7 @@ import io
 import json
 import os
 import zipfile
+from urllib.parse import urlparse
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -26,28 +27,44 @@ def _find_extension_dir():
 
 
 EXTENSION_DIR = _find_extension_dir()
-EXTENSION_BROWSERS = {"firefox": "Mozilla Firefox (121+)", "chrome": "Google Chrome / Edge / Brave"}
+EXTENSION_BROWSERS = {"firefox": "Mozilla Firefox (128+)", "chrome": "Google Chrome / Edge / Brave"}
 
 
 _ZIP_CACHE: dict[tuple[str, str], bytes] = {}
 
 
+def company_server() -> str | None:
+    """https origin of this deployment (PUBLIC_BASE_URL), or None (local / http)."""
+    parts = urlparse(os.getenv("PUBLIC_BASE_URL", "").strip())
+    return f"https://{parts.netloc}" if parts.scheme == "https" and parts.hostname else None
+
+
 def _extension_zip(browser: str) -> bytes:
-    """Zip of the extension folder, built once per browser+version (cached), so unauthenticated
-    callers cannot make the server rebuild archives on every request.
-    manifest.json sits at the root of the archive (required by Firefox and Chrome)."""
+    """Zip of the extension folder, built once per browser+version+server (cached), so
+    unauthenticated callers cannot make the server rebuild archives on every request.
+    manifest.json sits at the root of the archive (required by Firefox and Chrome).
+    On an HTTPS deployment the download is ready for THIS server: its address is added to
+    host_permissions and written to nexguard-server.json (the extension's default API address)."""
     folder = EXTENSION_DIR / browser
-    version = json.loads((folder / "manifest.json").read_text(encoding="utf-8")).get("version", "")
-    cached = _ZIP_CACHE.get((browser, version))
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    server = company_server()
+    key = (browser, manifest.get("version", ""), server or "")
+    cached = _ZIP_CACHE.get(key)
     if cached is not None:
         return cached
+    if server:
+        manifest["host_permissions"] = [*manifest["host_permissions"], f"{server}/*"]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(folder.rglob("*")):
-            if path.is_file() and not path.name.startswith(".") and "__pycache__" not in path.parts:
+            if path.is_file() and not path.name.startswith(".") and "__pycache__" not in path.parts \
+                    and path.name != "manifest.json":
                 zf.write(path, path.relative_to(folder).as_posix())
-    _ZIP_CACHE[(browser, version)] = buf.getvalue()
-    return _ZIP_CACHE[(browser, version)]
+        zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        if server:
+            zf.writestr("nexguard-server.json", json.dumps({"apiBase": server}) + "\n")
+    _ZIP_CACHE[key] = buf.getvalue()
+    return _ZIP_CACHE[key]
 
 
 @router.get("/api/extension/info")
