@@ -10,6 +10,8 @@
   (`no_isolation`) and the reason is logged, instead of being parsed without limits.
   `FILE_SCAN_ALLOW_UNLIMITED=true` exists for development only.
 - CI: PostgreSQL service + integration tests (`backend/tests/integration`).
+- Scanner: a bare 16-digit card number wrapped in base64 (24 chars) was missed; base64 blobs are
+  now decoded from 20 characters (found while preparing live-test prompts).
 - Cleanup: unused `X-Admin-Token` parameters on admin endpoints (auth unchanged, still in
   `require_admin`), narrower exception handling in `auth.py`, unused OAuth constant.
 

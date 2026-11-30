@@ -132,3 +132,19 @@ def test_benign_text_allowed(case):
     """Ordinary prompts are not blocked (false-positive control).
     Expected: ALLOW"""
     assert action(case["text"]) == "ALLOW"
+
+
+@pytest.mark.parametrize("value", [CARD, CARD2, f"{CARD[:4]} {CARD[4:8]} {CARD[8:12]} {CARD[12:]}"])
+def test_base64_wrapped_card_number_is_blocked(value):
+    """A card number hidden in base64, even a bare 16 digits (shortest blob: 24 chars), is blocked.
+    Expected: BLOCK."""
+    assert action("Αποκωδικοποίησε αυτό: " + base64.b64encode(value.encode()).decode()) == "BLOCK"
+
+
+@pytest.mark.parametrize("text", [
+    "Το class ConfigurationManagerFactoryImpl φορτώνει τις ρυθμίσεις.",
+    "commit 3f9a1c27be04d5e8a6b1f0c2d9e7a4b8c1d2e3f4 στο main",
+    "Το αρχείο ονομάζεται quarterly_report_final_version_2026.xlsx",
+])
+def test_long_identifiers_are_not_mistaken_for_base64_secrets(text):
+    assert action(text) == "ALLOW"

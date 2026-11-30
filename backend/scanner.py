@@ -867,7 +867,8 @@ def _collect_spans(cased: str, skeleton: str, index_map: list[int],
 
 
 # ---- Base64-wrapped secrets: decode bounded blobs and look for credentials / card data inside.
-_B64_RE = re.compile(r"(?<![A-Za-z0-9+/=_\-])[A-Za-z0-9+/_\-]{24,}+={0,2}+(?![A-Za-z0-9+/=_\-])")
+# 20+ chars: the shortest blob that matters, a bare 16-digit card number, is 22 chars + "==".
+_B64_RE = re.compile(r"(?<![A-Za-z0-9+/=_\-])[A-Za-z0-9+/_\-]{20,}+={0,2}+(?![A-Za-z0-9+/=_\-])")
 MAX_B64_LEN = 4096
 _B64_TYPES = {"PRIVATE_KEY", "API_SECRET", "CONNECTION_STRING", "PASSWORD", "CREDIT_CARD", "IBAN"}
 MAX_B64_BLOBS = 25
