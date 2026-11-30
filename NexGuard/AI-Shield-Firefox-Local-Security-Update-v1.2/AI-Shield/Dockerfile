@@ -9,7 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Local OCR for image / scanned-PDF inspection (Greek + English). Without it, images are blocked.
+# apt-get upgrade pulls Debian security fixes of the base image (e.g. libzstd1 CVE-2026-124851, found by trivy).
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ell tesseract-ocr-eng \
  && rm -rf /var/lib/apt/lists/*
 
