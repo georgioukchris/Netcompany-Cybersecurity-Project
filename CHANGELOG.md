@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased — robustness
+## Unreleased — robustness and front-end cleanup
+
+Front-end:
+- One copy of every asset in `frontend/shared` (/assets/): removed the duplicated fonts and images of the
+  dashboards (~0.5 MB). Logo as WebP: 9 KB mark and 66 KB emblem instead of a 180 KB PNG.
+- `?v=` cache keys all equal `VERSION` and are updated by `make version`.
+- No more `alert()` / `confirm()`: in-page toasts and a confirm dialog (Cancel focused for destructive actions).
+- Removed the legacy "standalone" settings (API URL, admin token, typed analyst name): the session is the
+  identity, as the server already enforced.
+- Shared client `/assets/app.js` (API, session, logout, toasts, confirm, polling); Admin Console split into
+  `js/` files per section.
+- Fixed: extension installs were not loaded on start-up (only after a manual refresh).
+- New incidents appear automatically (polled every 30 s while the tab is visible) with a toast.
+- Accessibility: chat status announced (`aria-live`), chart totals in the SVG label, real links instead of `href="#"`.
+- Strict CSP: `style-src 'self'` (no `'unsafe-inline'`); chart colours are CSS classes.
+- Tests: static front-end rules + real-browser tests (headless Chromium, production CSP) in CI.
+- The chat no longer sends the ignored `user_id`.
+
+Backend:
 
 - Database: connection pool (`psycopg-pool`) instead of a new PostgreSQL connection per query;
   size / timeout via `DB_POOL_*`. Pool timeouts are handled like "database unavailable" (503).

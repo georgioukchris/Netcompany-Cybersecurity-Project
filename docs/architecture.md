@@ -30,7 +30,13 @@
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
 ├── scripts/                  repo tooling (set_version.py)
 ├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
-├── frontend/                 static pages: website, login, user-dashboard, technical-dashboard, shared assets
+├── frontend/                 static pages (no build step)
+│   ├── shared/               served at /assets/: app.js (API client, session, toasts, confirm dialog),
+│   │                         ui.css, fonts.css, nexguard.css, fonts/, img/  (the only copy of each asset)
+│   ├── technical-dashboard/  /admin/: index.html, style.css, js/ (core, policy, intelligence, incidents,
+│   │                         shadow, users, installs, main: one file per section, main.js last)
+│   ├── user-dashboard/       /app/  (Secure AI Chat, extension download)
+│   ├── login/, website/      /login/, /
 ├── docs/                     architecture, extension guide, security reports
 ├── Dockerfile, docker-compose.yml, Makefile
 └── .github/workflows/security.yml   CI: gitleaks, pip-audit, bandit, pytest, node tests, docker build + trivy
@@ -78,12 +84,27 @@ rolls back on error. Pool size and wait time come from `DB_POOL_*` (see `.env.ex
 `tests/integration/` for new SQL; CI runs it against a real PostgreSQL. Frequently refreshed timestamps follow
 the `LAST_SEEN_RESOLUTION_S` pattern (write only when stale) instead of an UPDATE per request.
 
+## Front-end
+
+- Every page loads `/assets/fonts.css`; dashboards load `/assets/app.js` before their own scripts and use
+  `NG.api(path, { json })` (session cookie, 401 → login, error details), `NG.toast(...)`,
+  `NG.confirmDialog(...)` and `NG.every(seconds, fn)` (polling only while the tab is visible).
+- The CSP has no `'unsafe-inline'`: no `<script>`/`<style>` blocks, no `style=` or `on*=` attributes, not even
+  in JS template strings. Colours are classes (`.c-PERSONAL` … in `ui.css`); computed sizes go through the
+  CSSOM (`el.style.width = …`).
+- New Admin Console section: add `js/<section>.js` (after `core.js`, before `main.js`) and its loader to
+  `loadDashboard()` in `core.js`.
+- Images and fonts live only in `shared/`; `test_frontend_static.py` rejects copies, images over 100 KB,
+  `?v=` keys that differ from `VERSION`, inline styles/scripts and `alert`/`confirm`.
+  `tests/e2e/test_frontend_browser.py` opens the four pages in headless Chromium with the production CSP and
+  synthetic API answers: any JavaScript error or CSP violation fails it.
+
 ## Release a new version
 
 `VERSION` (repo root) is the only place the version is decided. `make version VERSION=2.3.0` writes it
 to `backend/version.py` (shown by `/health` and the API docs) and to both extension manifests, and turns
 the `## Unreleased` heading of `CHANGELOG.md` into the release heading. `test_version.py` fails if any
-copy disagrees. Always bump before shipping an extension change: browsers only update to a higher version,
+copy disagrees. It also updates the `?v=` cache keys of the front-end. Always bump before shipping an extension change: browsers only update to a higher version,
 and the backend caches the download zip per version.
 
 ## Remove a request field

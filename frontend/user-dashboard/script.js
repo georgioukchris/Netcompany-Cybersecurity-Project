@@ -1,8 +1,7 @@
-const $ = id => document.getElementById(id);
-const API_KEY = "aiShieldApiBase";
-const DEFAULT_API = location.protocol === "file:" ? "http://localhost:8000" : "";
-const apiBase = () => (localStorage.getItem(API_KEY) ?? DEFAULT_API).trim().replace(/\/+$/,"");
-const apiUrl = path => `${apiBase()}${path}`;
+/* User dashboard: Secure AI Chat and extension download.
+ * Loaded after /assets/app.js ($, esc, NG). Every call goes to this origin with the session cookie. */
+"use strict";
+
 let history = [];
 let busy = false;
 let pendingWarning = false;
@@ -10,16 +9,6 @@ const stats = { messages: 0, hidden: 0, blocked: 0 };
 function bump(key, n = 1) { stats[key] += n; const el = $({ messages: "statMessages", hidden: "statHidden", blocked: "statBlocked" }[key]); if (el) el.textContent = stats[key]; }
 const ACTION_LABEL = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW", PSEUDONYMIZE: "✂️ PSEUDONYMIZE" };
 
-$("settingsBtn").addEventListener("click", () => {
-  $("apiBase").value = localStorage.getItem(API_KEY) ?? DEFAULT_API;
-  $("settingsDialog").showModal();
-});
-$("saveSettings").addEventListener("click", e => {
-  e.preventDefault();
-  const value = $("apiBase").value.trim();
-  if (value) localStorage.setItem(API_KEY,value); else localStorage.removeItem(API_KEY);
-  $("settingsDialog").close();
-});
 $("messageInput").addEventListener("input", () => {
   $("charCount").textContent = `${$("messageInput").value.length.toLocaleString("el-GR")} / 12.000`;
 });
@@ -80,18 +69,13 @@ async function sendMessage(confirmWarning=false) {
   busy=true; $("sendBtn").disabled=true; $("sendBtn").textContent="Έλεγχος…";
   setStatus("⏳ Έλεγχος περιεχομένου και επικοινωνία με AI…");
   try {
-    const response=await fetch(apiUrl("/api/chat"),{
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        provider:$("provider").value, model:$("model").value,
-        messages:history.slice(-20), user_id:"demo-user",
-        confirm_warning:confirmWarning,
-        warn_incident_id:confirmWarning ? warnIncidentId : null
-      })
-    });
-    if(response.status===401){ location.assign("/login/?next=/app/"); return; }
-    const data=await response.json().catch(()=>({detail:"Μη έγκυρη απάντηση από το backend."}));
-    if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    // NG.api: session cookie, JSON, a 401 goes to the login page, errors become Error(detail).
+    const data=await NG.api("/api/chat",{ json:{
+      provider:$("provider").value, model:$("model").value,
+      messages:history.slice(-20),
+      confirm_warning:confirmWarning,
+      warn_incident_id:confirmWarning ? warnIncidentId : null
+    }});
     showDecision(data);
     if(data.status==="blocked") {
       setStatus(`🛑 BLOCK · ${data.reason || "Το μήνυμα μπλοκαρίστηκε."} Δεν στάλθηκε στο AI.`,"error"); bump("blocked");
@@ -122,7 +106,7 @@ async function sendMessage(confirmWarning=false) {
       : "✓ Έλεγχος επιτυχής. Η απάντηση ελέγχθηκε πριν εμφανιστεί.",
       "success");
   } catch(error) {
-    showError(`${error.message}. Έλεγξε backend, API key και σύνδεση.`);
+    showError(`${error.message}. Έλεγξε τη σύνδεση με τον server και το AI API key.`);
     if(!confirmWarning && history.at(-1)?.role==="user") history.pop();
   } finally {
     busy=false; $("sendBtn").disabled=false; $("sendBtn").textContent="Αποστολή ↗";
@@ -131,17 +115,15 @@ async function sendMessage(confirmWarning=false) {
 
 // ------------------------- Browser extension download -------------------------
 async function loadExtensionInfo() {
-  const shown = apiBase() || location.origin;
-  $("extApiUrl").textContent = shown.startsWith("http") ? shown : "http://localhost:8000";
+  $("extApiUrl").textContent = location.origin;
   try {
-    const res = await fetch(apiUrl("/api/extension/info"), { cache: "no-store" });
-    const info = await res.json();
+    const info = await NG.api("/api/extension/info", { cache: "no-store" });
     const byBrowser = Object.fromEntries((info.builds || []).map(b => [b.browser, b]));
     document.querySelectorAll(".dl[data-browser]").forEach(a => {
       const b = byBrowser[a.dataset.browser];
       const meta = a.querySelector("[data-meta]");
-      if (!b) { a.classList.add("off"); meta.textContent = "Δεν είναι διαθέσιμο"; return; }
-      a.href = apiUrl(b.url); a.setAttribute("download", "");
+      if (!b) { a.classList.add("off"); a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); meta.textContent = "Δεν είναι διαθέσιμο"; return; }
+      a.href = b.url; a.setAttribute("download", "");
       meta.textContent = `v${b.version} · ${b.size_kb} KB · zip`;
     });
   } catch {
@@ -153,7 +135,8 @@ document.querySelectorAll(".seg [data-tab]").forEach(btn => btn.addEventListener
   document.querySelectorAll(".steps[data-steps]").forEach(ol => { ol.hidden = ol.dataset.steps !== btn.dataset.tab; });
 }));
 document.querySelectorAll(".copy[data-copy]").forEach(btn => btn.addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText($(btn.dataset.copy).textContent); btn.textContent = "✓"; setTimeout(() => { btn.textContent = "⧉"; }, 1200); } catch { /* clipboard blocked */ }
+  try { await navigator.clipboard.writeText($(btn.dataset.copy).textContent); btn.textContent = "✓"; setTimeout(() => { btn.textContent = "⧉"; }, 1200); }
+  catch { NG.toast("Η αντιγραφή δεν επιτρέπεται από τον browser: επίλεξε το κείμενο και πάτα Ctrl+C.", "warn"); }
 }));
 // Highlight the tab of the section in view.
 const tabLinks = [...document.querySelectorAll(".tab")];
@@ -167,21 +150,9 @@ loadExtensionInfo();
 
 // ------------------------- Signed-in account -------------------------
 (async () => {
-  try {
-    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
-    const user = res.ok ? (await res.json()).user : null;
-    if (!user) return;
-    $("userName").textContent = user.name;
-    $("userRole").textContent = user.role === "admin" ? "Διαχειριστής" : "Χρήστης";
-    $("userChip").hidden = false;
-    $("logoutBtn").hidden = false;
-    $("logoutBtn").onclick = async () => {
-      try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
-      location.assign("/login/");
-    };
-    if (new URLSearchParams(location.search).get("denied") === "admin")
-      setStatus("🔒 Το Admin Console είναι διαθέσιμο μόνο σε διαχειριστές.", "warn");
-  } catch { /* opened without the backend */ }
+  const user = await NG.initSession();
+  if (user && new URLSearchParams(location.search).get("denied") === "admin")
+    setStatus("🔒 Το Admin Console είναι διαθέσιμο μόνο σε διαχειριστές.", "warn");
 })();
 
 

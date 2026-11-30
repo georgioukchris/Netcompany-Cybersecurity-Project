@@ -33,9 +33,12 @@ jobs:
         run: pip-audit -r backend/requirements.txt --strict
       - name: SAST
         run: bandit -q -r backend -x backend/tests -ll
-      - name: Security test suite (+ PostgreSQL integration tests)
+      - name: Browser for the front-end tests
+        run: python -m playwright install --with-deps chromium
+      - name: Security test suite (+ PostgreSQL integration, real-browser front-end tests)
         env:
           AI_SHIELD_TEST_DATABASE_URL: postgresql://nexguard@localhost:5432/nexguard_test
+          AI_SHIELD_REQUIRE_BROWSER: "1"
         run: cd backend && python -m pytest -q -rs tests
       - name: Extension tests
         run: node --test browser-extension/tests/background.test.js

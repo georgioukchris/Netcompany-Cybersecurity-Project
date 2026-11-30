@@ -1,0 +1,87 @@
+"""Static rules for frontend/ (no browser needed). They keep the front-end consistent and the
+strict CSP (no 'unsafe-inline') valid:
+
+- shared assets live once, in frontend/shared (served at /assets/); pages do not carry copies;
+- every `?v=` cache key equals VERSION (make version VERSION=x.y.z updates them);
+- no inline <script>/<style>, style= or on*= attributes, not even inside JS template strings;
+- no blocking alert()/confirm()/prompt(): pages use NG.toast / NG.confirmDialog (/assets/app.js);
+- no placeholder links (href="#"); every page links the shared fonts;
+- dashboards do not keep API URLs or tokens in browser storage.
+"""
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+FRONTEND = ROOT / "frontend"
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+PAGES = sorted(FRONTEND.glob("*/index.html"))
+SCRIPTS = sorted(FRONTEND.rglob("*.js"))
+STYLES = sorted(FRONTEND.rglob("*.css"))
+TEXT_FILES = PAGES + SCRIPTS + STYLES
+
+
+def rel(path):
+    return path.relative_to(ROOT).as_posix()
+
+
+def test_pages_exist():
+    assert {p.parent.name for p in PAGES} == {"website", "login", "user-dashboard", "technical-dashboard"}
+
+
+def test_shared_assets_are_not_duplicated_in_pages():
+    copies = [rel(p) for p in FRONTEND.rglob("*") if p.is_file() and p.suffix in {".png", ".webp", ".woff", ".woff2"}
+              and p.parent.parent.name != "shared" and p.parent.name != "shared"]
+    assert copies == [], "keep fonts and images only in frontend/shared (served at /assets/)"
+
+
+def test_large_images_are_compressed():
+    for image in (FRONTEND / "shared" / "img").glob("*"):
+        assert image.stat().st_size <= 100_000, f"{rel(image)} is over 100 KB: export a smaller WebP"
+
+
+@pytest.mark.parametrize("path", TEXT_FILES, ids=rel)
+def test_cache_keys_match_version(path):
+    keys = set(re.findall(r"\?v=([\w.]+)", path.read_text(encoding="utf-8")))
+    assert keys <= {VERSION}, f"{rel(path)}: ?v={keys} (run: make version VERSION={VERSION})"
+
+
+@pytest.mark.parametrize("path", PAGES + SCRIPTS, ids=rel)
+def test_no_inline_styles_or_scripts(path):
+    text = path.read_text(encoding="utf-8")
+    assert not re.search(r"""\sstyle\s*=\s*["'`$]""", text), "inline style attribute: use a CSS class (strict CSP)"
+    assert "<style" not in text, "inline <style>: move it to a .css file"
+    assert not re.search(r"""\son[a-z]+\s*=\s*["']""", text), "inline event handler: use addEventListener"
+    assert 'setAttribute("style"' not in text
+    if path.suffix == ".html":
+        assert not re.search(r"<script(?![^>]*\ssrc=)[^>]*>", text), "inline <script>: use an external file"
+
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=rel)
+def test_no_blocking_browser_dialogs(path):
+    text = path.read_text(encoding="utf-8")
+    assert not re.search(r"(?<![\w.])(alert|confirm|prompt)\(", text), "use NG.toast / NG.confirmDialog"
+
+
+@pytest.mark.parametrize("path", PAGES, ids=rel)
+def test_page_links_are_real_and_fonts_shared(path):
+    text = path.read_text(encoding="utf-8")
+    assert 'href="#"' not in text, "placeholder link: use a real URL or a <button>"
+    assert "/assets/fonts.css" in text
+
+
+@pytest.mark.parametrize("page", ["user-dashboard", "technical-dashboard"])
+def test_dashboards_use_the_shared_client_and_keep_no_credentials(page):
+    html = (FRONTEND / page / "index.html").read_text(encoding="utf-8")
+    assert html.index("/assets/app.js") < html.index('src="', html.index("/assets/app.js") + 1), \
+        "/assets/app.js must load before the page scripts"
+    code = "\n".join(p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js"))
+    assert "localStorage" not in code and "sessionStorage" not in code
+    assert "X-Admin-Token" not in code
+    assert "fetch(" not in code, "use NG.api (session cookie, 401 -> login, error details)"
+
+
+def test_status_messages_are_announced():
+    html = (FRONTEND / "user-dashboard" / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'id="securityStatus"[^>]*aria-live="polite"', html)

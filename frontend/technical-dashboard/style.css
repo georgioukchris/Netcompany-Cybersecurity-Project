@@ -1,7 +1,4 @@
-/* Fonts are bundled (SIL OFL, see fonts/OFL.txt): no request ever leaves for a third-party CDN. */
-@font-face{font-family:'Poppins';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/Poppins-Medium.woff?v=1.9.1') format('woff')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:600 700;font-display:swap;src:url('fonts/Poppins-Bold.woff?v=1.9.1') format('woff')}
-@font-face{font-family:'DM Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url('fonts/DMSans-Variable.woff?v=1.9.1') format('woff')}
+/* Fonts: /assets/fonts.css (linked by index.html). */
 
 /* ============ AI Shield · glass theme ============ */
 :root{

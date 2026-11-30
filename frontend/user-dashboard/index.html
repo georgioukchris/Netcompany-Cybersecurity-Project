@@ -5,22 +5,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#12152e">
 <title>NexGuard — Secure AI Chat</title>
-<link rel="icon" type="image/png" href="img/favicon.png?v=1.9.0">
-<link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=1.9.0">
-<link rel="stylesheet" href="style.css?v=2.0.1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png?v=2.2.0">
+<link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png?v=2.2.0">
+<link rel="stylesheet" href="/assets/fonts.css?v=2.2.0">
+<link rel="stylesheet" href="style.css?v=2.2.0">
+<link rel="stylesheet" href="/assets/ui.css?v=2.2.0">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
 
 <div class="app" id="top">
   <header class="topbar glass">
-    <a class="brand" href="#" aria-label="NexGuard"><img class="brand-mark" src="img/nexguard-emblem.png?v=1.9.0" alt="" width="68" height="40"><span class="brand-txt"><span class="wordmark">NEXGUARD</span><small>SECURE AI GATEWAY</small></span></a>
+    <a class="brand" href="/app/" aria-label="NexGuard"><img class="brand-mark" src="/assets/img/nexguard-mark.webp?v=2.2.0" alt="" width="68" height="40"><span class="brand-txt"><span class="wordmark">NEXGUARD</span><small>SECURE AI GATEWAY</small></span></a>
     <nav class="tabs"><a class="tab active" href="#top">Secure AI Chat</a><a class="tab" href="#extension">Browser Extension</a></nav>
     <div class="top-right">
       <span class="live"><i></i>Προστασία ενεργή</span>
-      <span class="user-chip" id="userChip" hidden><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" id="settingsBtn" aria-label="Ρυθμίσεις" title="Ρυθμίσεις">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-      </button><button class="icon-btn" id="logoutBtn" title="Αποσύνδεση" aria-label="Αποσύνδεση" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+      <span class="user-chip" id="userChip" hidden><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" id="logoutBtn" title="Αποσύνδεση" aria-label="Αποσύνδεση" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
     </div>
   </header>
 
@@ -49,7 +49,7 @@
         </div>
       </div>
 
-      <div id="securityStatus" class="security-status">🔒 Τα μηνύματά σου ελέγχονται πριν σταλούν.</div>
+      <div id="securityStatus" class="security-status" role="status" aria-live="polite">🔒 Τα μηνύματά σου ελέγχονται πριν σταλούν.</div>
 
       <div id="chatMessages" class="chat-messages" aria-live="polite">
         <div class="chat-empty">
@@ -101,8 +101,8 @@
       <h3>Η ίδια προστασία μέσα στα ChatGPT, Gemini και Claude</h3>
       <p class="muted">Το extension ελέγχει κάθε μήνυμα πριν πατήσεις Send στις σελίδες των AI και εφαρμόζει την ίδια πολιτική DLP: μπλοκάρει κωδικούς και κάρτες, ζητά επιβεβαίωση για ευαίσθητα έγγραφα και στέλνει ΑΦΜ, IBAN κ.λπ. ως ψευδώνυμα.</p>
       <div class="dl-grid" id="downloads">
-        <a class="dl" data-browser="firefox" href="#"><span class="b-logo ff">🦊</span><div><b>Firefox</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
-        <a class="dl" data-browser="chrome" href="#"><span class="b-logo cr">◉</span><div><b>Chrome / Edge / Brave</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
+        <a class="dl" data-browser="firefox" href="/downloads/ai-shield-firefox.zip" download><span class="b-logo ff">🦊</span><div><b>Firefox</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
+        <a class="dl" data-browser="chrome" href="/downloads/ai-shield-chrome.zip" download><span class="b-logo cr">◉</span><div><b>Chrome / Edge / Brave</b><small data-meta>Φόρτωση…</small></div><span class="dl-arrow">⤓</span></a>
       </div>
       <div class="ext-sites"><span>ChatGPT</span><span>Gemini</span><span>Claude</span></div>
       <ul class="ext-feats">
@@ -141,15 +141,7 @@
   <footer>NexGuard <span>•</span> Security today. Trust tomorrow.</footer>
 </div>
 
-<dialog id="settingsDialog">
-  <form method="dialog" class="settings-card">
-    <div class="dlg-head"><div><div class="eyebrow">ΡΥΘΜΙΣΕΙΣ</div><h3>API σύνδεση</h3></div><button class="close" aria-label="Κλείσιμο">✕</button></div>
-    <label class="field-label" for="apiBase">Backend API URL</label>
-    <input id="apiBase" class="text-input" placeholder="http://localhost:8000">
-    <p class="helper">Άφησέ το κενό όταν χρησιμοποιείς το dashboard από το ίδιο backend. Το AI API key δεν εισάγεται εδώ — παραμένει στο backend .env.</p>
-    <button class="btn btn-primary" id="saveSettings">Αποθήκευση</button>
-  </form>
-</dialog>
-<script src="script.js?v=2.0.1"></script>
+<script src="/assets/app.js?v=2.2.0"></script>
+<script src="script.js?v=2.2.0"></script>
 </body>
 </html>

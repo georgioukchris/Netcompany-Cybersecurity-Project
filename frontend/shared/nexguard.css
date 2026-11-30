@@ -1,8 +1,4 @@
-/* NexGuard · shared brand layer for the public site and the login page.
-   Fonts are bundled (SIL OFL, see fonts/OFL.txt): nothing is loaded from a third party. */
-@font-face{font-family:'Poppins';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/Poppins-Medium.woff?v=1.9.0') format('woff')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:600 700;font-display:swap;src:url('fonts/Poppins-Bold.woff?v=1.9.0') format('woff')}
-@font-face{font-family:'DM Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url('fonts/DMSans-Variable.woff?v=1.9.0') format('woff')}
+/* NexGuard · shared brand layer for the public site and the login page (fonts: fonts.css). */
 :root{
   --bg:#0b1024; --bg-2:#12152e; --text:#eef1ff; --text-2:#c7cdf0; --muted:#97a0d2; --faint:#6f78ad;
   --glass:rgba(40,48,108,.40); --card:rgba(30,38,92,.62); --field:rgba(14,19,52,.72);

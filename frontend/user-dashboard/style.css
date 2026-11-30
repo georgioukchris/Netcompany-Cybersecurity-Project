@@ -1,7 +1,4 @@
-/* Fonts are bundled (SIL OFL, see fonts/OFL.txt): no request ever leaves for a third-party CDN. */
-@font-face{font-family:'Poppins';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/Poppins-Medium.woff?v=1.9.0') format('woff')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:600 700;font-display:swap;src:url('fonts/Poppins-Bold.woff?v=1.9.0') format('woff')}
-@font-face{font-family:'DM Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url('fonts/DMSans-Variable.woff?v=1.9.0') format('woff')}
+/* Fonts: /assets/fonts.css (linked by index.html). */
 
 /* ============ AI Shield · User dashboard · glass theme ============ */
 :root{
@@ -88,7 +85,7 @@ select option{background:#1e2453;color:var(--text)}
 /* messages */
 .chat-messages{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:6px 4px 10px;scrollbar-width:thin;scrollbar-color:rgba(170,176,255,.25) transparent}
 .chat-empty{margin:auto;text-align:center;max-width:380px;padding:30px 0}
-.empty-orb{width:150px;height:88px;margin:0 auto 14px;background:url("img/nexguard-emblem.png?v=1.9.0") center/contain no-repeat;
+.empty-orb{width:150px;height:88px;margin:0 auto 14px;background:url("/assets/img/nexguard-emblem.webp?v=2.2.0") center/contain no-repeat;
   filter:drop-shadow(0 0 22px rgba(70,150,255,.45))}
 .chat-empty h4{font:600 18px var(--head);margin:0 0 6px}
 .chat-empty p{color:var(--muted);font-size:12.5px;margin:0}

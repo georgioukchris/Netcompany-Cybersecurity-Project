@@ -133,14 +133,15 @@ async def require_login_for_dashboards(request, call_next):
     return await call_next(request)
 
 
-# Content-Security-Policy for the dashboards. Every script is an external file served
-# by this backend (no inline <script>, no on*= attributes, no eval), so script-src is
-# 'self' only. Inline style attributes are used for chart colours, hence 'unsafe-inline'
-# for styles. Fonts are bundled locally: no third-party origin is allowed anywhere.
+# Content-Security-Policy for the dashboards. Every script and stylesheet is an external file
+# served by this backend (no inline <script>/<style>, no style= or on*= attributes, no eval),
+# so script-src and style-src are 'self' only; chart colours use CSS classes and sizes are set
+# through the CSSOM. Fonts are bundled locally: no third-party origin is allowed anywhere.
+# backend/tests/security/test_frontend_static.py fails if inline styles or scripts come back.
 DASHBOARD_CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self'",
     "font-src 'self'",
     "img-src 'self' data:",
     "connect-src 'self'",

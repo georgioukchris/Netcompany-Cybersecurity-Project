@@ -4,8 +4,9 @@
     python scripts/set_version.py 2.3.0      (or: make version VERSION=2.3.0)
 
 VERSION (repo root) is the single source. This writes it, then the copies that cannot read it
-at runtime: backend/version.py and the manifest.json of both extension builds. It also turns
-the "## Unreleased" heading of CHANGELOG.md into "## <version> — <date>".
+at runtime: backend/version.py, the manifest.json of both extension builds and the `?v=` cache
+keys of the front-end (frontend/**/*.html and *.css). It also turns the "## Unreleased" heading
+of CHANGELOG.md into "## <version> — <date>".
 backend/tests/security/test_version.py fails if any copy disagrees with VERSION.
 """
 import datetime
@@ -15,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFESTS = [ROOT / "browser-extension" / b / "manifest.json" for b in ("chrome", "firefox")]
+FRONTEND_CACHE_KEY = re.compile(r"\?v=\d+\.\d+\.\d+")
 
 
 def main(argv: list[str]) -> int:
@@ -34,6 +36,12 @@ def main(argv: list[str]) -> int:
             print(f"no version field in {manifest}")
             return 1
         manifest.write_text(new, encoding="utf-8")
+    pages = [p for ext in ("html", "css") for p in (ROOT / "frontend").rglob(f"*.{ext}")]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        new = FRONTEND_CACHE_KEY.sub(f"?v={version}", text)
+        if new != text:
+            page.write_text(new, encoding="utf-8")
     changelog = ROOT / "CHANGELOG.md"
     text = changelog.read_text(encoding="utf-8")
     heading = re.search(r"^## Unreleased.*$", text, flags=re.M)
@@ -41,7 +49,7 @@ def main(argv: list[str]) -> int:
         title = heading.group(0)[len("## Unreleased"):].strip(" —-")
         line = f"## {version} — {datetime.date.today().isoformat()}" + (f" — {title}" if title else "")
         changelog.write_text(text[:heading.start()] + line + text[heading.end():], encoding="utf-8")
-    print(f"version {version}: VERSION, backend/version.py, {len(MANIFESTS)} manifests"
+    print(f"version {version}: VERSION, backend/version.py, {len(MANIFESTS)} manifests, front-end cache keys"
           + (", CHANGELOG.md" if heading else ""))
     return 0
 
