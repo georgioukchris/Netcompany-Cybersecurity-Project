@@ -1,5 +1,10 @@
 # Final Security Report — NexGuard v2.0 hardening
 
+> **Status update (2026-11-30).** The CI workflow (`.github/workflows/security.yml`) now runs on every push to
+> `main` and is green: gitleaks (full history), pip-audit, bandit, 375 pytest tests with real FastAPI, including
+> HTTP smoke tests and integration tests against a real PostgreSQL 16, 9 Node extension tests, Docker build + trivy.
+> The sandbox limitations below describe the original 2026-11-29 run. Still open: tests on the live AI sites.
+
 Base: commit `deffa41` (audited 2026-11-29). Result: branch `security-hardening`.
 Detailed test evidence: `SECURITY_TEST_RESULTS.md`. Checklist: `REMEDIATION_PLAN.md`. Controls and limitations: `SECURITY.md`.
 

@@ -96,7 +96,7 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 - [x] ✅ **File upload memory.** The size is checked on the encoded length; decoding happens only inside a file slot.
 - [x] ✅ **CI findings fixed (no checks relaxed):** Pillow raised to >=13.0.0 (pip-audit: 42 CVEs in 12.x). SQL queries are now literal strings (bandit B608; no SQL is assembled at run time).
 - [x] ✅ **Session cookie behind a TLS proxy.** The cookie is also Secure when `PUBLIC_BASE_URL` is https.
-- [ ] 👤 **CI (gitleaks):** fails on the synthetic secrets in the scanner's test fixtures, so the rest of the pipeline never runs. Needs the owner's decision (allow-list the test folders, or build the fixtures at run time).
+- [x] ✅ **CI (gitleaks):** the owner approved allow-listing the synthetic fixtures by path (`.gitleaks.toml`); the full pipeline runs and is green.
 - [ ] 👤 **PR #1 still references the pre-purge commits** (including the leaked key). Only GitHub Support can remove them.
 
 ## Fixes completed (summary)
@@ -127,8 +127,8 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 
 1. **Revoke the leaked Gemini key now** (account owner), then purge it from git history and force-push.
 2. Turn on GitHub **secret scanning + push protection**.
-3. **Merge this branch.** It was prepared locally; this environment cannot push to the repository. The ZIP/patch delivered with this work contains it.
-4. Run CI (`.github/workflows/security.yml`) on a machine with network access. This executes the same tests with real FastAPI/PostgreSQL, plus `pip-audit`, `bandit`, `gitleaks` and `trivy`, none of which could run here.
+3. ~~Merge this branch.~~ Done: the work is on `main`.
+4. ~~Run CI.~~ Done: it runs on every push (real FastAPI and PostgreSQL, `pip-audit`, `bandit`, `gitleaks`, `trivy`) and is green.
 5. On a networked machine:
    - generate a hashed lock file: `pip-compile --generate-hashes -o backend/requirements.lock backend/requirements.txt`, then install it with `--require-hashes`;
    - pin `python:3.12-slim` and `postgres:16` by digest.
@@ -142,4 +142,4 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
    - push `apiBase` and `enrollmentCode` through managed storage;
    - block unmanaged browsers and native AI apps with network egress controls (SWG/CASB).
 9. Production: HTTPS reverse proxy, `COOKIE_SECURE=true`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`; keep `DEBUG=false`.
-10. Verify the schema upgrade on a copy of the existing PostgreSQL volume. `init.sql` is idempotent, but it was not run against a real database here.
+10. Verify the schema upgrade on a copy of the existing PostgreSQL volume. CI applies `init.sql` twice to a fresh PostgreSQL 16 (idempotency); an upgrade of an old production volume is still untested.
