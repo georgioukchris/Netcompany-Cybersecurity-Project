@@ -1,0 +1,253 @@
+"""Browser-extension DLP endpoints: Shadow AI events, prompt / file scanning, policy preview."""
+import base64
+import binascii
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+
+import access
+import file_scan
+import limits
+import safe_rewrite
+import security_log
+from api.deps import enforce_rate, require_extension
+from api.schemas import (
+    POLICY_RULES_REDACTABLE,
+    SUPPORTED_AI_PROVIDERS,
+    ShadowEventRequest,
+    ShadowPromptScanRequest,
+)
+from api.services import guarded_scan, policy_check, record_event, redact_entities
+from database import (
+    confirm_warning_incident,
+    get_shadow_catalog,
+    record_shadow_event,
+)
+from policy import CATEGORY_LABELS, POLICY_TABLE, evaluate_policy
+from scanner import TOKEN_PREFIX
+
+logger = logging.getLogger("ai_shield")
+router = APIRouter()
+
+
+# --------------------------- AI Shadow Radar ---------------------------
+
+@router.get("/api/shadow/catalog")
+def shadow_catalog():
+    """Minimal domain catalog consumed by the opt-in browser extension."""
+    try:
+        return {"tools": get_shadow_catalog()}
+    except Exception as exc:
+        logger.exception("Could not load Shadow AI catalog")
+        raise HTTPException(status_code=503, detail="Shadow AI catalog unavailable") from exc
+
+
+@router.post("/api/shadow/events")
+def ingest_shadow_event(request: ShadowEventRequest, http_request: Request,
+                        client: access.Client = Depends(require_extension)):
+    enforce_rate(limits.scan_rate, client, http_request)
+    try:
+        result = record_shadow_event(request.domain, f"install-{client.install_id}", client.team)
+        if result is None:
+            return {"recorded": False, "recognized": False, "message": "Domain is not in the AI tool catalog"}
+        return {"recognized": True, **result}
+    except Exception as exc:
+        logger.exception("Could not record Shadow AI event")
+        raise HTTPException(status_code=503, detail="Shadow AI event could not be recorded") from exc
+
+
+def _redact_token_types() -> list[str]:
+    return sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE})
+
+
+@router.post("/api/shadow/scan-prompt")
+def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
+                       client: access.Client = Depends(require_extension)):
+    """Inspect a prompt before an AI website sends it to its provider.
+
+    The raw prompt is processed in memory only. The incident audit stores provider,
+    team (bound to the install server-side), policy action/risk and finding types/counts,
+    never prompt text or matches.
+    """
+    enforce_rate(limits.scan_rate, client, http_request)
+    scan_result, policy, allowed, safe_prompt, incident = policy_check(
+        request.prompt,
+        user_id=client.audit_id,
+        provider=request.provider_key,
+        confirm_warning=request.confirm_warning,
+        vault_matches=request.vault_matches,
+        warn_incident_id=request.warn_incident_id,
+        offer_rewrite=True,
+    )
+    return {
+        "incident_id": incident["id"],
+        "provider": request.provider_key,
+        "team_label": client.team,
+        "action": policy["action"],
+        "risk": policy["risk"],
+        "reason": policy["reason"],
+        "rules": policy["rules"],
+        "block_types": policy["block_types"], "warn_types": policy["warn_types"],
+        "redact_types": policy["redact_types"],
+        # Pseudonym prefixes the extension may apply from its vault (e.g. AFM, IBAN).
+        "redact_token_types": _redact_token_types(),
+        "findings": scan_result["findings"],
+        "forward_allowed": allowed,
+        "safe_prompt": safe_prompt if allowed else None,
+        # Positions only (code-point offsets + token type) of values whose DLP rule is
+        # REDACT / WARN_REDACT. The extension replaces them with [AFM_001]-style tokens.
+        "entities": scan_result["entities"] if allowed else [],
+        # BLOCK only: the same prompt without the forbidden values (re-scanned, never sent automatically).
+        "safe_rewrite": scan_result["safe_rewrite"],
+        "credential_rotate": client.rotate,
+    }
+
+
+class ShadowFileScanRequest(BaseModel):
+    """A file the user is attaching on an AI website. Sent base64-encoded by the extension
+    to this backend; processed in memory (isolated worker), never stored or logged."""
+    content_base64: str = Field(min_length=4, max_length=(file_scan.MAX_FILE_BYTES * 4) // 3 + 4096)
+    # Used only to detect a disguised file (extension vs real content). Never stored or logged.
+    filename: str | None = Field(default=None, max_length=255)
+    provider_key: str = Field(min_length=2, max_length=80)
+    team_label: str = Field(default="Unassigned", max_length=40)     # legacy, ignored
+    confirm_warning: bool = False
+    warn_incident_id: int | None = None
+
+    @field_validator("provider_key")
+    @classmethod
+    def valid_file_provider(cls, value):
+        value = value.lower().strip()
+        if value not in SUPPORTED_AI_PROVIDERS:
+            raise ValueError("Μη υποστηριζόμενος AI provider.")
+        return value
+
+
+def incident_content_type(kind: str) -> str:
+    if kind == "pdf":
+        return "pdf"
+    if kind in file_scan.IMAGE_KINDS:
+        return "image"
+    if kind in file_scan.OOXML_KINDS or kind in {"xls", "doc"}:
+        return "office"
+    if kind in file_scan.TEXT_KINDS:
+        return "data"
+    return "file"
+
+
+@router.post("/api/shadow/scan-file")
+def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
+                     client: access.Client = Depends(require_extension)):
+    """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
+
+    The REAL type is detected from the content (not the name). Supported: PDF, DOCX, XLSX,
+    PPTX, XLS, CSV, TXT, JSON, XML, PNG, JPEG, WEBP (images via local OCR).
+    upload_original=True  -> the original file may be attached (ALLOW, or WARN confirmed with
+                             nothing to pseudonymize).
+    text + entities       -> REDACT-type data inside: the file must NOT be attached; the extension
+                             pseudonymizes this text locally and puts it in the message instead.
+    Anything that cannot be inspected completely is blocked and logged (NO SCAN - NO SEND).
+    """
+    enforce_rate(limits.file_rate, client, http_request)
+    # Size check on the encoded length first (no allocation), then decode only while holding a
+    # file slot, so concurrent large uploads cannot multiply memory use.
+    if len(request.content_base64) > (file_scan.MAX_FILE_BYTES * 4) // 3 + 4:
+        raise HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+    base = {"provider": request.provider_key, "team_label": client.team, "incident_id": None,
+            "findings": [], "entities": [], "text": None, "rules": [], "block_types": [],
+            "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None}
+    data = b""
+    try:
+        with limits.file_gate.slot():
+            try:
+                data = base64.b64decode(request.content_base64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).") from exc
+            if len(data) > file_scan.MAX_FILE_BYTES:
+                raise HTTPException(status_code=413,
+                                    detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+            extracted = file_scan.inspect_file(data, request.filename)
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
+    except file_scan.FileInspectionError as exc:
+        findings = [{"type": "UNINSPECTABLE_FILE", "severity": "high", "count": 1}]
+        incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file")
+        security_log.event("file_blocked", client=client.audit_id, provider=request.provider_key,
+                           reason=exc.code, size=len(data), incident=incident["id"])
+        return {**base, "inspection": exc.code, "action": "BLOCK", "risk": "HIGH", "findings": findings,
+                "incident_id": incident["id"], "reason": f"{exc.message} Για ασφάλεια δεν αποστέλλεται.",
+                "forward_allowed": False, "upload_original": False}
+    finally:
+        del data
+    kind, text = extracted["kind"], extracted.get("text") or ""
+    content_type = incident_content_type(kind)
+    if not text.strip():
+        # Inspected, but there is no text at all (e.g. a photo, or a scan where OCR found nothing).
+        findings = [{"type": "NO_TEXT_CONTENT", "severity": "medium", "count": 1}]
+        incident = None
+        if request.confirm_warning and request.warn_incident_id:
+            incident = confirm_warning_incident(request.warn_incident_id, client.audit_id, request.provider_key)
+        if incident is None:
+            incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type)
+            if request.confirm_warning:
+                incident = confirm_warning_incident(incident["id"], client.audit_id, request.provider_key) or incident
+        return {**base, "kind": kind, "inspection": "no_text", "pages": extracted.get("pages"), "action": "WARN",
+                "risk": "MEDIUM", "findings": findings, "incident_id": incident["id"],
+                "reason": "Το αρχείο δεν περιέχει αναγνώσιμο κείμενο, οπότε το περιεχόμενό του (π.χ. φωτογραφία) "
+                          "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
+                "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
+    is_image = kind in file_scan.IMAGE_KINDS
+    scan_result, policy, allowed, _, incident = policy_check(
+        text, user_id=client.audit_id, provider=request.provider_key,
+        confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
+        content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image)
+    entities = scan_result["entities"] if allowed else []
+    return {
+        **base,
+        "kind": kind,
+        "inspection": "ocr" if extracted.get("ocr") else "ok",
+        "pages": extracted.get("pages"),
+        "chars": len(text),
+        "incident_id": incident["id"],
+        "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
+        "rules": policy["rules"], "block_types": policy["block_types"],
+        "warn_types": policy["warn_types"], "redact_types": policy["redact_types"],
+        "redact_token_types": _redact_token_types(),
+        "findings": scan_result["findings"],
+        "forward_allowed": allowed,
+        "upload_original": allowed and not entities,
+        # Only when values must be pseudonymized: the text goes back to the user's own browser.
+        "text": text if (entities and not is_image) else None,
+        "entities": entities if not is_image else [],
+    }
+
+
+class PolicyPreviewRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=5000)
+
+
+@router.get("/api/shadow/policy")
+def shadow_policy(client: access.Client = Depends(require_extension)):
+    """DLP matrix for the extension's settings page."""
+    return {"rows": [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]}
+                     for row in POLICY_TABLE]}
+
+
+@router.post("/api/shadow/policy-preview")
+def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
+                          client: access.Client = Depends(require_extension)):
+    """Dry run from the extension's settings page: what would the DLP policy do with this text?
+    Nothing is stored (no incident) and nothing is sent to any AI provider."""
+    enforce_rate(limits.scan_rate, client, http_request)
+    scan = guarded_scan(request.prompt)
+    policy = evaluate_policy(scan["findings"])
+    entities = redact_entities(scan["entities"]) if policy["action"] != "BLOCK" else []
+    rewrite = (safe_rewrite.build_safe_rewrite(request.prompt, scan["entities"], guarded_scan)
+               if policy["action"] == "BLOCK" else None)
+    return {
+        "safe_rewrite": rewrite,
+        "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
+        "rules": [{**r, "label": CATEGORY_LABELS.get(r["type"], r["type"])} for r in policy["rules"]],
+        "findings": scan["findings"], "entities": entities, "stored": False,
+    }

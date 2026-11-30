@@ -5,9 +5,22 @@
 > (PDF, DOCX, XLSX, PPTX, XLS, CSV, TXT, JSON, XML, PNG/JPEG/WEBP with local OCR), mandatory server-driven
 > Prompt Guard, per-install revocable extension credentials (no shared token), real values never written into
 > the AI site's page, request-size limits / rate limiting / concurrency limits, start-up rejection of weak secrets.
-> See `SECURITY.md`, `REMEDIATION_PLAN.md` and `SECURITY_REPORT.md`.
+> See `SECURITY.md`, `docs/security/REMEDIATION_PLAN.md` and `docs/security/SECURITY_REPORT.md`.
 
 AI Shield is a FastAPI + PostgreSQL gateway. The user dashboard sends prompts to the backend; the backend scans the complete conversation context, applies the existing policy, redacts configured personal data, and only then calls the selected AI provider. Provider responses are scanned before being returned.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `backend/` | FastAPI service: `main.py` wires the app, `api/` holds the routers, the DLP engine is in `scanner.py`, `policy.py`, `file_scan.py` … |
+| `browser-extension/` | Chrome and Firefox (MV3) builds of the extension |
+| `config/providers.json` | The list of guarded AI services |
+| `database/init.sql` | Schema and catalog seed |
+| `frontend/` | Website, login, user and technical dashboards |
+| `docs/` | [Architecture & how to extend](docs/architecture.md), extension guide, security reports |
+
+Shortcuts: `make up`, `make test`, `make help`. Contribution rules: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## 1. Configure
 
@@ -274,7 +287,7 @@ NexGuard is a security-first DLP prototype, **not a certified DLP product**. Pat
 Audit records store metadata/findings only, not raw prompts, replies, file contents, file names or API keys. Shadow Radar stores AI domain, event time, team label (bound to the install), install id, source, and the policy status at the time of the event.
 
 ## Shadow Radar Prompt Guard (v1.1)
-See `browser-extension/README.md` for setup. Domain discovery is separate from optional pre-send prompt scanning.
+See `docs/browser-extension.md` for setup. Domain discovery is separate from optional pre-send prompt scanning.
 
 
 ## Troubleshooting: API CONNECTION / CORS
@@ -286,7 +299,7 @@ After updating, rebuild/recreate the backend with `sudo docker compose up --buil
 
 ## Firefox Prompt Guard — local-only mode
 
-For the single-user Docker setup, the Prompt Guard sends the prompt only to the local backend at `http://localhost:8000/api/shadow/scan-prompt`. It does not call the OpenAI API and does not need an OpenAI API key. The user continues using their normal ChatGPT.com login/session. Follow `browser-extension/README.md` for the Firefox install and policy behavior.
+For the single-user Docker setup, the Prompt Guard sends the prompt only to the local backend at `http://localhost:8000/api/shadow/scan-prompt`. It does not call the OpenAI API and does not need an OpenAI API key. The user continues using their normal ChatGPT.com login/session. Follow `docs/browser-extension.md` for the Firefox install and policy behavior.
 
 The Docker host port is bound to `127.0.0.1:8000` so this local demo is not exposed to the LAN. Each extension install authenticates with its own enrolled credential; it is not a provider API key. If the scanner is unavailable, nothing is sent (there is no "send unscanned" option).
 

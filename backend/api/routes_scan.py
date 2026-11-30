@@ -1,0 +1,138 @@
+"""Health, providers, /api/scan and the Secure AI Chat."""
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+import access
+import limits
+import safe_rewrite
+import security_log
+from ai.gateway import SUPPORTED_PROVIDERS
+from ai.gateway import chat as ai_chat
+from api.deps import enforce_rate, require_scan_client, require_user, session_user_from
+from api.schemas import ChatRequest, ScanRequest
+from api.services import guarded_scan, mask_text, policy_check, redact_entities
+from api.settings import DEBUG as _DEBUG
+from policy import evaluate_policy
+from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
+
+logger = logging.getLogger("ai_shield")
+router = APIRouter()
+
+
+@router.get("/health")
+def health():
+    return {"status":"ok","service":"AI Shield","version":"2.1.0"}
+
+@router.get("/api/providers")
+def providers():
+    return {"providers": SUPPORTED_PROVIDERS}
+
+@router.post("/api/scan")
+def scan(request: ScanRequest, http_request: Request, client: access.Client = Depends(require_scan_client)):
+    """Authenticated scan (signed-in user or enrolled extension). The audit identity comes
+    from the session / credential; a user_id in the body is ignored."""
+    enforce_rate(limits.scan_rate, client, http_request)
+    scan_result, policy, allowed, safe_prompt, incident = policy_check(
+        request.prompt, client.audit_id, request.tool_name,
+        request.confirm_warning, warn_incident_id=request.warn_incident_id, offer_rewrite=True)
+    return {
+        "incident_id": incident["id"], "action": policy["action"],
+        "risk": policy["risk"], "reason": policy["reason"],
+        "rules": policy["rules"], "redact_types": policy["redact_types"],
+        "findings": scan_result["findings"], "forward_allowed": allowed,
+        "safe_prompt": safe_prompt if allowed else None,
+        "entities": scan_result["entities"] if allowed else [],
+        "safe_rewrite": scan_result["safe_rewrite"],
+    }
+
+
+def chat_safe_rewrite(messages: list, all_entities: list[dict]) -> dict | None:
+    """Safe version of the LAST message only (the one the user can still edit). Offered only if
+    no earlier message contains a blocked value; the re-scan covers the whole context."""
+    per = split_entities(all_entities, [len(m.content) for m in messages])
+    if any(evaluate_policy([{"type": e["type"]} for e in local])["action"] == "BLOCK" for local in per[:-1]):
+        return None
+    prefix = "".join(m.content + CHAT_SEPARATOR for m in messages[:-1])
+
+    def scan_in_context(last_text: str) -> dict:
+        result = guarded_scan(prefix + last_text)
+        shift = len(prefix)
+        return {**result, "entities": [{**e, "start": e["start"] - shift, "end": e["end"] - shift}
+                                       for e in result["entities"] if e["start"] >= shift]}
+
+    return safe_rewrite.build_safe_rewrite(messages[-1].content, per[-1], scan_in_context)
+
+
+@router.post("/api/chat", dependencies=[Depends(require_user)])
+def chat(request: ChatRequest, http_request: Request):
+    user = session_user_from(http_request)
+    client = access.client_from_session(user)
+    if client is None:
+        raise HTTPException(status_code=401, detail="Απαιτείται σύνδεση.")
+    enforce_rate(limits.scan_rate, client, http_request)
+    provider = request.provider.lower().strip()
+    if provider not in SUPPORTED_PROVIDERS:
+        raise HTTPException(status_code=400, detail="Μη υποστηριζόμενος AI provider.")
+    # Scan the entire context that will be forwarded, not only the latest turn.
+    combined = CHAT_SEPARATOR.join(m.content for m in request.messages)
+    scan_result, policy, allowed, _, incident = policy_check(
+        combined, client.audit_id, provider, request.confirm_warning,
+        warn_incident_id=request.warn_incident_id)
+    action = policy["action"]
+    if not allowed:
+        return {
+            "status": "blocked" if action == "BLOCK" else "confirmation_required",
+            "incident_id": incident["id"], "action": action,
+            "risk": policy["risk"], "reason": policy["reason"],
+            "findings": scan_result["findings"], "reply": None,
+            "safe_rewrite": chat_safe_rewrite(request.messages, scan_result["all_entities"]) if action == "BLOCK" else None,
+        }
+
+    # Reversible pseudonymization: one in-memory vault for the whole request, so the
+    # same person/AFM/account gets the same token in every message of the context.
+    vault = Vault()
+    per_message = split_entities(scan_result["entities"], [len(m.content) for m in request.messages])
+    outgoing = []
+    for message, local in zip(request.messages, per_message, strict=True):
+        content = pseudonymize(message.content, local, vault) if local else message.content
+        outgoing.append({"role": message.role, "content": content})
+    # NO SCAN - NO SEND: verify that no value that had to be hidden is still in the outgoing text.
+    for message, local, out in zip(request.messages, per_message, outgoing, strict=True):
+        for e in local:
+            value = message.content[e["start"]:e["end"]].strip()
+            if len(value) >= 4 and value in out["content"]:
+                security_log.event("pseudonymization_failed", client=client.audit_id, type=e["type"])
+                return {"status": "blocked", "incident_id": incident["id"], "action": "BLOCK", "risk": "HIGH",
+                        "reason": "Η ψευδωνυμοποίηση δεν ολοκληρώθηκε με ασφάλεια. Το μήνυμα δεν στάλθηκε.",
+                        "findings": scan_result["findings"], "reply": None}
+
+    try:
+        answer = ai_chat(provider, request.model, outgoing)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("AI provider request failed")
+        message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
+        raise HTTPException(status_code=502, detail=message) from exc
+
+    # Scan provider output (still containing tokens) for NEW sensitive data the model
+    # produced itself; mask that irreversibly. Then restore the user's own values
+    # (this is the gateway's own page, not a third-party AI site).
+    response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
+    response_policy = evaluate_policy(response_scan["findings"])
+    if response_policy["action"] == "BLOCK":
+        answer = "Η απάντηση αποκλείστηκε από το AI Shield επειδή περιείχε ευαίσθητα δεδομένα."
+    else:
+        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"]))
+    answer = restore(answer, vault)
+
+    return {
+        "status":"ok", "incident_id":incident["id"],
+        "action":action, "risk":policy["risk"],
+        "reason":policy["reason"], "findings":scan_result["findings"],
+        "rules":policy["rules"],
+        "reply":answer,
+        "pseudonymized_count":len(vault),
+        "response_findings":response_scan["findings"],
+    }

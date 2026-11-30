@@ -7,3 +7,6 @@ browser-extension/options.js
 browser-extension/options.html
 browser-extension/options.css
 browser-extension/shared-background.js
+docs
+.github
+config

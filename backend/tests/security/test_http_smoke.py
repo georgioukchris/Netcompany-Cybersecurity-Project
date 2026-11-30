@@ -1,0 +1,50 @@
+"""End-to-end HTTP checks through the real FastAPI stack (middlewares, routing, dependencies).
+Skipped where FastAPI / httpx are not installed (offline sandbox); they run in CI.
+No database is needed: every request here is rejected or answered before any query."""
+import os
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+os.environ.setdefault("DATABASE_URL", "postgresql://unused")
+from fastapi.testclient import TestClient  # noqa: E402
+
+import main  # noqa: E402
+
+# No "with": the lifespan (config check + database) is not run.
+client = TestClient(main.app, base_url="http://localhost")
+
+
+def test_health_and_security_headers():
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json()["status"] == "ok"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/api/scan", {"prompt": "γεια"}),
+    ("post", "/api/shadow/scan-prompt", {"prompt": "γεια", "provider_key": "chatgpt"}),
+    ("get", "/api/shadow/policy", None),
+    ("get", "/api/admin/incidents", None),
+    ("get", "/api/admin/users", None),
+    ("post", "/api/chat", {"messages": [{"role": "user", "content": "γεια"}]}),
+])
+def test_unauthenticated_requests_are_rejected(method, path, body):
+    r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
+    assert r.status_code == 401
+
+
+def test_unknown_host_is_rejected():
+    assert TestClient(main.app, base_url="http://evil.example").get("/health").status_code == 400
+
+
+def test_dashboards_redirect_to_login():
+    r = client.get("/admin/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login/")
+
+
+def test_api_docs_hidden_outside_debug():
+    if os.getenv("DEBUG", "false").lower() != "true":
+        assert client.get("/docs").status_code == 404

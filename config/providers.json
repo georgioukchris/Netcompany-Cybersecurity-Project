@@ -1,0 +1,97 @@
+{
+  "_comment": [
+    "Single list of the AI services NexGuard guards. Adding or removing a provider starts here:",
+    "backend/tests/security/test_provider_registry.py fails until the backend, database/init.sql and both",
+    "extension manifests + prompt-guard.js agree with this file, and names the place that differs.",
+    "status = default catalog status (APPROVED / REVIEW / UNAPPROVED); admins can change it at runtime."
+  ],
+  "providers": [
+    {
+      "key": "chatgpt",
+      "name": "ChatGPT",
+      "category": "General-purpose assistant",
+      "default_status": "APPROVED",
+      "catalog_domains": [
+        "chatgpt.com",
+        "chat.openai.com"
+      ],
+      "extension_matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*"
+      ]
+    },
+    {
+      "key": "gemini",
+      "name": "Google Gemini",
+      "category": "General-purpose assistant",
+      "default_status": "APPROVED",
+      "catalog_domains": [
+        "gemini.google.com"
+      ],
+      "extension_matches": [
+        "https://gemini.google.com/*"
+      ]
+    },
+    {
+      "key": "claude",
+      "name": "Claude",
+      "category": "General-purpose assistant",
+      "default_status": "REVIEW",
+      "catalog_domains": [
+        "claude.ai"
+      ],
+      "extension_matches": [
+        "https://claude.ai/*"
+      ]
+    },
+    {
+      "key": "copilot",
+      "name": "Microsoft Copilot",
+      "category": "General-purpose assistant",
+      "default_status": "UNAPPROVED",
+      "catalog_domains": [
+        "copilot.microsoft.com"
+      ],
+      "extension_matches": [
+        "https://copilot.microsoft.com/*"
+      ]
+    },
+    {
+      "key": "perplexity",
+      "name": "Perplexity",
+      "category": "AI search assistant",
+      "default_status": "UNAPPROVED",
+      "catalog_domains": [
+        "perplexity.ai"
+      ],
+      "extension_matches": [
+        "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*"
+      ]
+    },
+    {
+      "key": "deepseek",
+      "name": "DeepSeek",
+      "category": "General-purpose assistant",
+      "default_status": "UNAPPROVED",
+      "catalog_domains": [
+        "chat.deepseek.com"
+      ],
+      "extension_matches": [
+        "https://chat.deepseek.com/*"
+      ]
+    },
+    {
+      "key": "mistral",
+      "name": "Mistral Le Chat",
+      "category": "General-purpose assistant",
+      "default_status": "UNAPPROVED",
+      "catalog_domains": [
+        "chat.mistral.ai"
+      ],
+      "extension_matches": [
+        "https://chat.mistral.ai/*"
+      ]
+    }
+  ]
+}

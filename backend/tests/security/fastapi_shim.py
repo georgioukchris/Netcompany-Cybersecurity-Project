@@ -29,6 +29,8 @@ def install():
     class FastAPI:
         def __init__(self, *a, **k):
             self.routes = []
+            self.middlewares = []
+            self.mounts = []
 
         def _route(self, method):
             def deco_factory(path, **kw):
@@ -38,6 +40,9 @@ def install():
                 return deco
             return deco_factory
 
+        def include_router(self, router, **kw):
+            self.routes.extend(router.routes)
+
         def __getattr__(self, name):
             if name in ("get", "post", "patch", "delete", "put"):
                 return self._route(name.upper())
@@ -46,20 +51,26 @@ def install():
         def exception_handler(self, *_):
             return lambda fn: fn
 
-        def middleware(self, *_):
-            return lambda fn: fn
+        def middleware(self, kind):
+            def deco(fn):
+                self.middlewares.append(("http", fn.__name__))
+                return fn
+            return deco
 
-        def add_middleware(self, *a, **k):
-            pass
+        def add_middleware(self, cls, *a, **k):
+            self.middlewares.append(("class", cls.__name__))
 
-        def mount(self, *a, **k):
-            pass
+        def mount(self, path, *a, **k):
+            self.mounts.append((path, k.get("name")))
 
     class _Marker:
         def __init__(self, dependency=None, **kw):
             self.dependency = dependency
 
-    fa.FastAPI, fa.HTTPException, fa.Request = FastAPI, HTTPException, Request
+    class APIRouter(FastAPI):
+        """Records routes like FastAPI; include_router copies them into the app."""
+
+    fa.FastAPI, fa.APIRouter, fa.HTTPException, fa.Request = FastAPI, APIRouter, HTTPException, Request
     fa.Depends = lambda dep=None: _Marker(dep)
     fa.Header = lambda default=None, **kw: default
     sub = {

@@ -1,0 +1,37 @@
+# Developer shortcuts. Run from the repository root.
+PY ?= python3
+
+.PHONY: help setup env up down logs test test-backend test-extension lint audit
+
+help:            ## List the targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
+
+setup:           ## Install backend dev dependencies into the current Python environment
+	$(PY) -m pip install -r backend/requirements-dev.txt
+
+env:             ## Create .env from the example (never overwrites an existing one)
+	@test -f .env && echo ".env already exists" || (cp .env.example .env && echo "Created .env: set strong secrets before 'make up'")
+
+up:              ## Build and start the stack (db + backend)
+	docker compose up -d --build
+
+down:            ## Stop the stack (data volume is kept)
+	docker compose down
+
+logs:            ## Follow backend logs
+	docker compose logs -f backend
+
+test: test-backend test-extension  ## All tests
+
+test-backend:    ## Backend tests (pytest)
+	cd backend && $(PY) -m pytest -q tests
+
+test-extension:  ## Browser-extension tests (node --test)
+	node --test browser-extension/tests/background.test.js
+
+lint:            ## Static checks (same as CI: bandit; ruff if installed)
+	cd backend && $(PY) -m bandit -q -r . -x ./tests -ll
+	@command -v ruff >/dev/null && ruff check --select F,E9 backend || echo "ruff not installed: skipped"
+
+audit:           ## Dependency vulnerabilities (same as CI)
+	$(PY) -m pip_audit -r backend/requirements.txt --strict
