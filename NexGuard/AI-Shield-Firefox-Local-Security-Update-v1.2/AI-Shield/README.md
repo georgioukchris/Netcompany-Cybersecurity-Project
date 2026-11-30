@@ -85,6 +85,18 @@ Example chat request:
 }
 ```
 
+## 4b. Smart BLOCK — safe rewrite (v2.1)
+
+A BLOCK is no longer a dead end. When a prompt is blocked (API keys, passwords, private keys,
+connection strings, card data), AI Shield also returns a **safe version**: the same text with each
+forbidden value replaced by an irreversible placeholder such as `[REMOVED_API_SECRET]`.
+
+- The safe version is **scanned again** and is offered only if it is no longer BLOCK.
+- It is **never sent automatically**. In the extension the user sees it in the BLOCK dialog; in the Secure AI Chat it appears under the decision with a *«Χρήση ασφαλούς εκδοχής»* button. Either way it goes into the input box, and pressing Send runs the full check again. Remaining personal data (ΑΦΜ, IBAN …) is then pseudonymized as usual.
+- Removed values are never stored or restored. The rewritten text is never logged; the log only records that an offer was made.
+- Files are not rewritten (a blocked file stays blocked). In a chat, only the last message is rewritten, and only if no earlier message contains a blocked value.
+- `safe_rewrite` is returned by `/api/scan`, `/api/shadow/scan-prompt`, `/api/shadow/policy-preview` and blocked `/api/chat` responses, as `{text, removed: [{type, label, count}], action_after, reason_after}` or `null`.
+
 ## 5. Policy behavior
 
 - `ALLOW`: forwards the message.

@@ -21,6 +21,7 @@ Do not open a public issue. Email the maintainers privately (repository owners `
 | Layer | Control | Where |
 |---|---|---|
 | Detection | Normalisation: invisible/format characters removed, look-alike letters mapped to Latin, every character mapped back to the original text. Multi-view linear-time detectors: cased, Latin, joined lines, reversed, digit runs with Luhn / ΑΦΜ / ΑΜΚΑ checks, IBAN mod-97, base64 decoding. Obfuscation signal. | `backend/scanner.py` |
+| Smart BLOCK | Safe rewrite: blocked values replaced with irreversible placeholders, the result re-scanned and offered only if not BLOCK; never auto-sent, never logged. | `backend/safe_rewrite.py` |
 | Policy | One central matrix (BLOCK > WARN > REDACT > ALLOW). Unknown types map to WARN; uninspectable files map to BLOCK. | `backend/policy.py` |
 | Files | Real-type detection; text extraction in an isolated `python -I` worker with CPU, memory and time limits; OCR (Tesseract); zip-bomb, XXE / DTD and JSON-depth limits; 10 MB / 100k-character ceilings. | `backend/file_scan.py` |
 | Pseudonymisation | Reversible tokens (`[AFM_001]`). For the gateway chat, the vault lives in request memory. For the extension, it lives in the background worker's memory / `storage.session` (trusted contexts). Real values are never written into the AI site's page. | `backend/pseudonymizer.py`, `browser-extension/*/background.js` |

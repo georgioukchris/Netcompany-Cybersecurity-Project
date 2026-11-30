@@ -307,3 +307,52 @@ def test_no_endpoint_returns_secrets():
     text = repr(main.auth_config()) + repr(main.health()) + repr(main.providers())
     for word in ("GEMINI_API_KEY", "ADMIN_API_TOKEN", "POSTGRES_PASSWORD", "secret"):
         assert word not in text
+
+
+# ------------------------------------------------------------------ smart BLOCK (safe rewrite)
+def test_blocked_extension_prompt_offers_safe_rewrite(db):
+    """A blocked prompt from the extension comes back with a re-scanned safe version, still not forwarded.
+    Expected: BLOCK, forward_allowed False, safe_rewrite without the key"""
+    client = main.require_extension(req(headers={"Authorization": db.credential()}))
+    body = main.ShadowPromptScanRequest(prompt="Γιατί αποτυγχάνει με key sk-proj-abcdefghijklmnop1234567890;", provider_key="chatgpt")
+    out = main.shadow_scan_prompt(body, req(), client)
+    assert out["action"] == "BLOCK" and out["forward_allowed"] is False
+    assert out["safe_rewrite"] and "sk-proj" not in out["safe_rewrite"]["text"]
+
+
+def test_allowed_prompt_has_no_safe_rewrite(db):
+    """Only BLOCK decisions carry a safe rewrite.
+    Expected: safe_rewrite None"""
+    client = main.require_scan_client(req(cookie="good-session"))
+    assert main.scan(main.ScanRequest(prompt="γεια σου"), req(cookie="good-session"), client)["safe_rewrite"] is None
+
+
+def test_safe_rewrite_is_not_logged(db, caplog):
+    """The security log records only that an offer was made, never the rewritten text.
+    Expected: no prompt text in logs"""
+    import logging
+    caplog.set_level(logging.INFO, logger="nexguard.security")
+    client = main.require_scan_client(req(cookie="good-session"))
+    main.scan(main.ScanRequest(prompt="ερώτηση για το key sk-proj-abcdefghijklmnop1234567890"), req(cookie="good-session"), client)
+    assert "ερώτηση" not in caplog.text and "sk-proj" not in caplog.text and '"safe_rewrite": true' in caplog.text
+
+
+def test_chat_blocked_offers_rewrite_of_last_message(db, monkeypatch):
+    """/api/chat: a blocked last message gets a safe version; the provider is never called.
+    Expected: status blocked, rewrite without the key, AI not called"""
+    called = []
+    monkeypatch.setattr(main, "ai_chat", lambda *a: called.append(a) or "x")
+    body = main.ChatRequest(messages=[{"role": "user", "content": "Γεια"},
+                                      {"role": "user", "content": "Δες το key sk-proj-abcdefghijklmnop1234567890"}])
+    out = main.chat(body, req(path="/api/chat", cookie="good-session"))
+    assert out["status"] == "blocked" and not called
+    assert out["safe_rewrite"]["text"] == "Δες το key [REMOVED_API_SECRET]"
+
+
+def test_chat_no_rewrite_when_secret_is_in_earlier_message(db, monkeypatch):
+    """If the blocked value is in an earlier (non-editable) message, no rewrite is offered.
+    Expected: safe_rewrite None"""
+    monkeypatch.setattr(main, "ai_chat", lambda *a: "x")
+    body = main.ChatRequest(messages=[{"role": "user", "content": "key sk-proj-abcdefghijklmnop1234567890"},
+                                      {"role": "user", "content": "τι λες;"}])
+    assert main.chat(body, req(path="/api/chat", cookie="good-session"))["safe_rewrite"] is None

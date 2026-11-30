@@ -674,6 +674,9 @@ _JOIN_RE = re.compile(
     r"(?<=[" + _TOKEN_CHARS + r"./+=])(?:[ ]*\\?\n[ \n]*|[\"'][ ]*\+?[ \n]*\+?[ ]*[\"'])(?=[" + _TOKEN_CHARS + r"./+=])")
 
 
+_PLACEHOLDER_RE = re.compile(r"\[(?:REMOVED_[A-Z_]{2,40}|[A-Z_]{2,40}_\d{3,4})\][.,;:!?)]*")
+
+
 def _build_views(cased: str, index_map: list[int]) -> dict[str, tuple[str, list[int]]]:
     """Detection views. Each is (text, map) where map[i] is the ORIGINAL-text index of text[i]."""
     latin = latin_view(cased)
@@ -784,7 +787,8 @@ def _collect_spans(cased: str, skeleton: str, index_map: list[int],
                     if _generic_question(skeleton[start:end]):
                         continue
                 value = value_text[start:end]
-                if not value.strip():
+                if not value.strip() or _PLACEHOLDER_RE.fullmatch(value.strip()):
+                    # Our own placeholders ([REMOVED_PASSWORD], [AFM_001]) are not sensitive values.
                     continue
                 if validator and not validator(value):
                     continue
