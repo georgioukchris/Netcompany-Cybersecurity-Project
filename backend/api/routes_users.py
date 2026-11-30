@@ -91,7 +91,7 @@ def user_view(u: dict) -> dict:
 
 @router.get("/api/admin/users", dependencies=[Depends(require_admin)])
 def admin_users(request: Request):
-    actor, me_id = admin_actor(request)
+    _, me_id = admin_actor(request)
     return {"users": [user_view(u) for u in auth.list_users()], "activity": auth.recent_activity(30),
             "me": me_id, "mail_configured": auth.mail_configured(), "invite_hours": auth.INVITE_HOURS}
 

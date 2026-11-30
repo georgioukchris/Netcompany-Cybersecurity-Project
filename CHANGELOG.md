@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — robustness
+
+- Database: connection pool (`psycopg-pool`) instead of a new PostgreSQL connection per query;
+  size / timeout via `DB_POOL_*`. Pool timeouts are handled like "database unavailable" (503).
+- Sessions and extension installs write "last seen" at most once per `LAST_SEEN_RESOLUTION_S`
+  (default 60 s) instead of on every request.
+- File inspection worker: if its memory/CPU limits cannot be applied, files are blocked
+  (`no_isolation`) and the reason is logged, instead of being parsed without limits.
+  `FILE_SCAN_ALLOW_UNLIMITED=true` exists for development only.
+- CI: PostgreSQL service + integration tests (`backend/tests/integration`).
+- Cleanup: unused `X-Admin-Token` parameters on admin endpoints (auth unchanged, still in
+  `require_admin`), narrower exception handling in `auth.py`, unused OAuth constant.
+
 ## 2.2.0 — 2026-11-30 — consistency fixes
 
 - One release version: `VERSION` file; `make version VERSION=x.y.z` updates the backend and both

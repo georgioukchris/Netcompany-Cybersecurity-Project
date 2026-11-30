@@ -22,7 +22,7 @@ import threading
 import time
 from email.message import EmailMessage
 
-from database import get_connection
+from database import LAST_SEEN_RESOLUTION_S, get_connection
 
 logger = logging.getLogger("nexguard.auth")
 
@@ -31,7 +31,6 @@ SESSION_HOURS = 8
 REMEMBER_DAYS = 14
 RESET_MINUTES = 30
 INVITE_HOURS = 72
-OAUTH_STATE_MINUTES = 10
 PASSWORD_MIN = 12
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,63}$")
 
@@ -96,7 +95,7 @@ def verify_password(password: str, stored: str | None) -> bool:
             return False
         calc = hashlib.scrypt(password.encode(), salt=_unb64(salt), n=int(n), r=int(r), p=int(p), dklen=32)
         return hmac.compare_digest(calc, _unb64(dk)) and stored is not None
-    except Exception:
+    except (ValueError, TypeError):          # malformed stored hash (binascii.Error is a ValueError)
         return False
 
 
@@ -170,12 +169,12 @@ def bootstrap_users() -> None:
                 continue
             create_user(email, os.getenv(f"{prefix}_NAME", "") or email.split("@")[0], role, password)
             logger.info("Created %s account %s", role, email)
-        except Exception as exc:
-            logger.warning("Could not create %s account from .env: %s", role, exc)
+        except Exception as exc:     # start-up must continue; the traceback says what to fix
+            logger.warning("Could not create %s account from .env: %s", role, exc, exc_info=True)
     try:
         ensure_first_admin()
-    except Exception as exc:
-        logger.warning("Could not set the first admin from ADMIN_EMAIL: %s", exc)
+    except Exception as exc:         # start-up must continue; the traceback says what to fix
+        logger.warning("Could not set the first admin from ADMIN_EMAIL: %s", exc, exc_info=True)
 
 
 def ensure_first_admin() -> None:
@@ -207,21 +206,30 @@ def create_session(user_id: int, remember: bool) -> tuple[str, int]:
     with get_connection() as conn:
         conn.execute("""INSERT INTO user_sessions (token_hash, user_id, expires_at)
                         VALUES (%s, %s, NOW() + make_interval(secs => %s))""", (token_hash(token), user_id, max_age))
-        # housekeeping: drop expired sessions / resets / oauth states
+        # housekeeping: drop expired sessions
         conn.execute("DELETE FROM user_sessions WHERE expires_at < NOW()")
     touch_login(user_id)
     return token, max_age
 
 
 def session_user(token: str | None) -> dict | None:
+    """The signed-in user for a session cookie, or None. Read-only on most requests: last_seen_at
+    is refreshed only when older than LAST_SEEN_RESOLUTION_S."""
     if not token or len(token) > 100:
         return None
+    digest = token_hash(token)
     with get_connection() as conn:
-        return conn.execute(
-            """UPDATE user_sessions s SET last_seen_at = NOW()
-                FROM app_users u
-                WHERE s.token_hash = %s AND s.user_id = u.id AND s.expires_at > NOW() AND NOT u.disabled
-                RETURNING u.id, u.email, u.display_name, u.role""", (token_hash(token),)).fetchone()
+        row = conn.execute(
+            """SELECT u.id, u.email, u.display_name, u.role,
+                      s.last_seen_at < NOW() - make_interval(secs => %s) AS stale
+                 FROM user_sessions s JOIN app_users u ON u.id = s.user_id
+                WHERE s.token_hash = %s AND s.expires_at > NOW() AND NOT u.disabled""",
+            (LAST_SEEN_RESOLUTION_S, digest)).fetchone()
+        if row is None:
+            return None
+        if row.pop("stale"):
+            conn.execute("UPDATE user_sessions SET last_seen_at = NOW() WHERE token_hash = %s", (digest,))
+        return row
 
 
 def delete_session(token: str | None) -> None:
@@ -363,6 +371,6 @@ def send_mail(to: str, subject: str, body: str) -> bool:
                 server.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
             server.send_message(msg)
         return True
-    except Exception as exc:
+    except (smtplib.SMTPException, OSError) as exc:     # OSError: DNS, refused, TLS, timeout
         logger.warning("Password reset email could not be sent: %s", type(exc).__name__)
         return False

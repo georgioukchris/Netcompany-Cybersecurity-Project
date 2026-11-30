@@ -47,6 +47,8 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 | `tests/security/test_api_surface.py` + `api_surface.json` | a route is added, removed or loses its auth dependency; middleware order or static mounts change |
 | `tests/security/test_http_smoke.py` (CI, real FastAPI) | unauthenticated calls stop returning 401, host check / security headers / login redirect break |
 | `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests or `prompt-guard.js` disagree with `config/providers.json` |
+| `tests/integration/test_database.py` (CI, real PostgreSQL) | the pool, transactions, session / install "last seen" throttling or incident storage break against a real database |
+| `tests/security/test_runtime_hardening.py` | the file worker would parse without memory/CPU limits, or "last seen" writes stop being throttled |
 | `tests/security/test_version.py` | backend or a manifest carries a different version than `VERSION` |
 | `tests/security/test_schemas.py` | provider / team validation drifts, or a removed field starts breaking old extensions |
 | `tests/security/test_extension_static.py` | the Chrome and Firefox builds drift apart, or unsafe extension patterns appear |
@@ -68,6 +70,13 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
    (`api/schemas.py` `SUPPORTED_AI_PROVIDERS`, the three lists and the catalog rows in `database/init.sql`,
    `manifest.json` and `prompt-guard.js` in **both** extension builds).
 3. Check the site's composer with the extension (selectors in `prompt-guard.js`).
+
+## Database access
+
+Always `with get_connection() as conn:` (from `database.py`): a pooled connection that commits on success and
+rolls back on error. Pool size and wait time come from `DB_POOL_*` (see `.env.example`). Add a test under
+`tests/integration/` for new SQL; CI runs it against a real PostgreSQL. Frequently refreshed timestamps follow
+the `LAST_SEEN_RESOLUTION_S` pattern (write only when stale) instead of an UPDATE per request.
 
 ## Release a new version
 

@@ -3,21 +3,72 @@ import os
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import random
+import threading
 import time
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+try:
+    from psycopg_pool import ConnectionPool
+except ImportError:          # offline unit-test sandbox only; the Docker image always has it
+    ConnectionPool = None
+
 # No built-in default credentials: DATABASE_URL must be provided (docker-compose builds it
 # from POSTGRES_PASSWORD, which the API validates at start-up).
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
+# Connection pool: connections are opened once and reused instead of one new PostgreSQL connection
+# per query. Size it to the expected concurrency (uvicorn runs sync endpoints in a thread pool).
+DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
+DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
+DB_POOL_TIMEOUT_S = float(os.getenv("DB_POOL_TIMEOUT_S", "5"))
+# "last seen" timestamps (sessions, extension installs) are written at most once per this many
+# seconds per row, not on every request: a dashboard / extension makes many calls per minute.
+LAST_SEEN_RESOLUTION_S = int(os.getenv("LAST_SEEN_RESOLUTION_S", "60"))
+_CONNECT_KWARGS = {"row_factory": dict_row, "connect_timeout": 5}
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _get_pool():
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ConnectionPool(
+                    DATABASE_URL, min_size=DB_POOL_MIN_SIZE, max_size=DB_POOL_MAX_SIZE,
+                    timeout=DB_POOL_TIMEOUT_S, kwargs=_CONNECT_KWARGS, name="nexguard",
+                    # A connection broken while idle (database restart) is replaced, not handed out.
+                    check=ConnectionPool.check_connection, open=True)
+    return _pool
+
 
 def get_connection():
+    """`with get_connection() as conn:` gives a connection that commits on success and rolls back
+    on error, then goes back to the pool (same contract as psycopg.connect as a context manager).
+    If no connection is available within DB_POOL_TIMEOUT_S, psycopg_pool.PoolTimeout is raised:
+    it is a psycopg.OperationalError, so callers handle it like "database unavailable"."""
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not set")
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5)
+    if ConnectionPool is None or os.getenv("DB_POOL_DISABLED", "").lower() == "true":
+        return psycopg.connect(DATABASE_URL, **_CONNECT_KWARGS)
+    return _get_pool().connection()
+
+
+def pool_stats() -> dict:
+    """Pool counters for diagnostics/tests (empty when no pool is in use)."""
+    return _pool.get_stats() if _pool is not None else {}
+
+
+def close_pool() -> None:
+    """Close every pooled connection (application shutdown)."""
+    global _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
 
 
 SCHEMA_PATH_CANDIDATES = [

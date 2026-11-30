@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import re
 import shutil
 import zipfile
+
+logger = logging.getLogger("ai_shield")
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_TEXT_CHARS = 100_000                 # scanner is linear: 100k chars ~ 0.5 s
@@ -426,17 +429,42 @@ def extract_in_process(kind: str, data: bytes) -> dict:
 
 
 # ------------------------------------------------------------------ isolation
-def _child_main() -> None:
-    """Entry point of the isolated worker: kind on the first line of stdin, then the bytes.
-    Answers one JSON object on stdout."""
-    import sys
+def apply_worker_limits() -> str | None:
+    """Memory (RLIMIT_AS) and CPU (RLIMIT_CPU) limits for the extraction worker.
+    Returns None when both are in force, otherwise why they could not be set."""
     try:
         import resource
+    except ImportError:
+        return "the resource module is not available on this OS"
+    try:
         resource.setrlimit(resource.RLIMIT_AS, (EXTRACT_MEMORY_BYTES, EXTRACT_MEMORY_BYTES))
         resource.setrlimit(resource.RLIMIT_CPU, (EXTRACT_TIMEOUT_S, EXTRACT_TIMEOUT_S + 1))
-    except Exception:
-        pass
+    except (ValueError, OSError) as exc:
+        return f"setrlimit failed: {exc}"
+    return None
+
+
+def unlimited_worker_allowed() -> bool:
+    """FILE_SCAN_ALLOW_UNLIMITED=true lets files be inspected WITHOUT memory/CPU limits (development
+    on an OS without them, e.g. Windows without Docker). Never set it in production."""
+    return os.getenv("FILE_SCAN_ALLOW_UNLIMITED", "").lower() == "true"
+
+
+NO_ISOLATION_MESSAGE = ("Ο ασφαλής έλεγχος αρχείων (όρια μνήμης/CPU) δεν είναι διαθέσιμος σε αυτόν τον server, "
+                        "οπότε το αρχείο δεν μπορεί να ελεγχθεί.")
+
+
+def _child_main() -> None:
+    """Entry point of the isolated worker: kind on the first line of stdin, then the bytes.
+    Answers one JSON object on stdout. Without its resource limits the worker refuses to parse
+    anything (NO SCAN - NO SEND), unless FILE_SCAN_ALLOW_UNLIMITED=true."""
+    import sys
+    problem = apply_worker_limits()
     raw = sys.stdin.buffer.read()
+    if problem and not unlimited_worker_allowed():
+        out = {"ok": False, "code": "no_isolation", "message": NO_ISOLATION_MESSAGE, "detail": problem}
+        sys.stdout.write(json.dumps(out, ensure_ascii=True))
+        return
     kind, _, data = raw.partition(b"\n")
     try:
         out = {"ok": True, **extract_in_process(kind.decode("ascii"), data)}
@@ -444,7 +472,7 @@ def _child_main() -> None:
         out = {"ok": False, "code": exc.code, "message": exc.message}
     except MemoryError:
         out = {"ok": False, "code": "too_large", "message": "Το αρχείο χρειάζεται υπερβολική μνήμη για έλεγχο."}
-    except Exception:
+    except Exception:   # any parser failure on hostile input => unreadable => BLOCK
         out = {"ok": False, "code": "unreadable", "message": "Το αρχείο δεν μπορεί να διαβαστεί."}
     sys.stdout.write(json.dumps(out, ensure_ascii=True))
 
@@ -467,6 +495,9 @@ def extract_isolated(kind: str, data: bytes, timeout: float = EXTRACT_TIMEOUT_S)
     if "ok" not in result:
         raise FileInspectionError("unreadable", "Ο έλεγχος του αρχείου διακόπηκε (όριο μνήμης/CPU).")
     if not result.pop("ok"):
+        if result.get("code") == "no_isolation":
+            logger.error("File inspection refused: worker limits unavailable (%s). Run in the Docker image, or set "
+                         "FILE_SCAN_ALLOW_UNLIMITED=true for development only.", result.get("detail"))
         raise FileInspectionError(result.get("code", "unreadable"), result.get("message", "Το αρχείο δεν μπορεί να διαβαστεί."))
     return result
 

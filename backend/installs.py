@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import credentials as cred
-from database import get_connection
+from database import LAST_SEEN_RESOLUTION_S, get_connection
 
 INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
     created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version"""
@@ -54,11 +54,19 @@ def get_install_by_uid(uid: str) -> dict | None:
 
 
 def touch_install(install_id: int, guard_state: str | None = None, version: str | None = None) -> None:
+    """Heartbeat of an extension install. Written only when something changed or last_seen_at is
+    older than LAST_SEEN_RESOLUTION_S: an UPDATE that matches no row writes nothing."""
+    version = (version or "")[:20] or None
     with get_connection() as conn:
         conn.execute("""UPDATE extension_installs SET last_seen_at = NOW(),
                             guard_state = COALESCE(%s, guard_state),
                             extension_version = COALESCE(%s, extension_version)
-                        WHERE id = %s""", (guard_state, (version or "")[:20] or None, install_id))
+                        WHERE id = %s
+                          AND (last_seen_at IS NULL
+                               OR last_seen_at < NOW() - make_interval(secs => %s)
+                               OR guard_state IS DISTINCT FROM COALESCE(%s, guard_state)
+                               OR extension_version IS DISTINCT FROM COALESCE(%s, extension_version))""",
+                     (guard_state, version, install_id, LAST_SEEN_RESOLUTION_S, guard_state, version))
 
 
 def rotate(install_id: int, current_hash: str) -> tuple[str, datetime] | None:

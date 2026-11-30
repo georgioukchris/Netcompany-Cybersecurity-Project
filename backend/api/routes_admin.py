@@ -37,8 +37,7 @@ def with_categories(incident: dict) -> dict:
 
 
 @router.get("/api/admin/incidents", dependencies=[Depends(require_admin)])
-def admin_incidents(limit: int = 100, include_auto_closed: bool = False,
-                    x_admin_token: str | None = Header(default=None)):
+def admin_incidents(limit: int = 100, include_auto_closed: bool = False):
     try:
         rows = get_recent_incidents(max(1, min(limit, 500)), include_auto_closed)
         return {"incidents": [with_categories(r) for r in rows],
@@ -49,7 +48,7 @@ def admin_incidents(limit: int = 100, include_auto_closed: bool = False,
 
 
 @router.get("/api/admin/incidents/{incident_id}", dependencies=[Depends(require_admin)])
-def admin_incident_detail(incident_id: int, x_admin_token: str | None = Header(default=None)):
+def admin_incident_detail(incident_id: int):
     """Full technical analysis for INVESTIGATE. Metadata only: no prompt, no values."""
     try:
         incident = get_incident(incident_id)
@@ -102,14 +101,14 @@ INTEL_WINDOWS = {1: 300, 24: 3600, 168: 86400}   # 1 h -> 5 min, 24 h -> 1 h, 7 
 
 
 @router.get("/api/admin/policy", dependencies=[Depends(require_admin)])
-def admin_policy(x_admin_token: str | None = Header(default=None)):
+def admin_policy():
     """The DLP matrix in force (category -> types -> action), for the dashboard."""
     return {"rows": [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]}
                      for row in POLICY_TABLE]}
 
 
 @router.get("/api/admin/intelligence", dependencies=[Depends(require_admin)])
-def admin_intelligence(hours: int = 24, x_admin_token: str | None = Header(default=None)):
+def admin_intelligence(hours: int = 24):
     """Sensitive Data Intelligence: finding counts per category. Never values or prompts.
     hours: 1, 24 or 168 (7 days)."""
     if hours not in INTEL_WINDOWS:
@@ -128,7 +127,7 @@ def admin_security_audit(limit: int = 100):
 
 
 @router.get("/api/admin/shadow/inventory", dependencies=[Depends(require_admin)])
-def admin_shadow_inventory(x_admin_token: str | None = Header(default=None)):
+def admin_shadow_inventory():
     try:
         return {"tools": get_shadow_inventory()}
     except Exception as exc:
@@ -137,7 +136,7 @@ def admin_shadow_inventory(x_admin_token: str | None = Header(default=None)):
 
 
 @router.get("/api/admin/shadow/events", dependencies=[Depends(require_admin)])
-def admin_shadow_events(limit: int = 100, x_admin_token: str | None = Header(default=None)):
+def admin_shadow_events(limit: int = 100):
     try:
         return {"events": get_shadow_events(max(1, min(limit, 500)))}
     except Exception as exc:
@@ -161,7 +160,7 @@ def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, htt
 
 
 @router.post("/api/admin/shadow/demo-seed", dependencies=[Depends(require_admin)])
-def admin_seed_shadow_demo(x_admin_token: str | None = Header(default=None)):
+def admin_seed_shadow_demo():
     try:
         count = seed_demo_shadow_events()
         return {"inserted": count, "source": "synthetic-demo"}

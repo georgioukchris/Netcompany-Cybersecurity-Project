@@ -31,7 +31,7 @@ from api import (
 )
 from api.deps import session_user_from
 from api.settings import DEBUG
-from database import init_db
+from database import close_pool, init_db
 from version import __version__
 
 logger = logging.getLogger("ai_shield")
@@ -62,6 +62,7 @@ async def lifespan(_: FastAPI):
     config_check.enforce()
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
     yield
+    await run_in_threadpool(close_pool)
 
 _DEBUG = DEBUG
 app = FastAPI(title="AI Shield API", version=__version__,
