@@ -123,3 +123,21 @@ def test_enrollment_code_single_use_and_expiry():
     assert cred.code_is_usable({"used_at": None, "expires_at": NOW + timedelta(hours=1)}, now=NOW)
     assert not cred.code_is_usable({"used_at": NOW, "expires_at": NOW + timedelta(hours=1)}, now=NOW)
     assert not cred.code_is_usable({"used_at": None, "expires_at": NOW - timedelta(seconds=1)}, now=NOW)
+
+
+def test_old_secret_accepted_briefly_after_rotation():
+    """Requests already in flight during a rotation are not mistaken for theft.
+    Expected: ok within the grace window"""
+    old, new = cred.new_secret(), cred.new_secret()
+    row = install_row(new, previous_secret_hash=cred.sha256(old), rotated_at=NOW - timedelta(seconds=30))
+    assert cred.check_install(row, old, now=NOW) == "ok"
+
+
+def test_old_secret_after_grace_window_is_reuse():
+    """After the grace window the rotated-away secret is treated as stolen.
+    Expected: CredentialError reused"""
+    old, new = cred.new_secret(), cred.new_secret()
+    row = install_row(new, previous_secret_hash=cred.sha256(old), rotated_at=NOW - timedelta(seconds=cred.ROTATION_GRACE_SECONDS + 1))
+    with pytest.raises(cred.CredentialError) as e:
+        cred.check_install(row, old, now=NOW)
+    assert e.value.code == "reused"

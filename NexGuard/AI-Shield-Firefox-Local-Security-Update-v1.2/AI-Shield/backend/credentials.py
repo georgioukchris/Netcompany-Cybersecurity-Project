@@ -25,6 +25,9 @@ PREFIX = "ngx1"
 CREDENTIAL_DAYS = 30
 ROTATE_BEFORE_DAYS = 7
 ENROLL_CODE_HOURS = 24
+# Requests already in flight when the extension rotates its credential still carry the old
+# secret. They are accepted for this short window; after it, the old secret means theft.
+ROTATION_GRACE_SECONDS = 120
 UID_RE = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
 SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
 CODE_RE = re.compile(r"^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$")
@@ -103,6 +106,10 @@ def check_install(row: dict | None, secret: str, now: datetime | None = None) ->
         return "ok"
     previous = row.get("previous_secret_hash")
     if previous and hmac.compare_digest(presented, previous):
+        rotated_at = row.get("rotated_at")
+        if (rotated_at is not None and timedelta(0) <= now - rotated_at <= timedelta(seconds=ROTATION_GRACE_SECONDS)
+                and row["expires_at"] > now):
+            return "ok"                       # in-flight request from just before the rotation
         raise CredentialError("reused")
     raise CredentialError("invalid")
 

@@ -356,3 +356,36 @@ def test_chat_no_rewrite_when_secret_is_in_earlier_message(db, monkeypatch):
     body = main.ChatRequest(messages=[{"role": "user", "content": "key sk-proj-abcdefghijklmnop1234567890"},
                                       {"role": "user", "content": "τι λες;"}])
     assert main.chat(body, req(path="/api/chat", cookie="good-session"))["safe_rewrite"] is None
+
+
+def test_oversized_file_rejected_before_decoding(db, monkeypatch):
+    """An over-limit file is refused from its encoded length, before any decoding/allocation.
+    Expected: 413 and base64 decoder never called"""
+    import base64 as b64mod
+    calls = []
+    monkeypatch.setattr(main.base64, "b64decode", lambda *a, **k: calls.append(1) or b64mod.b64decode(*a, **k))
+    client = main.require_extension(req(headers={"Authorization": db.credential()}))
+    big = main.ShadowFileScanRequest.model_construct(content_base64="A" * ((main.file_scan.MAX_FILE_BYTES * 4) // 3 + 8),
+                                                     filename="a.txt", provider_key="chatgpt",
+                                                     confirm_warning=False, warn_incident_id=None)
+    expect_status(lambda: main.shadow_scan_file(big, req(), client), 413)
+    assert calls == []
+
+
+@pytest.mark.parametrize("case", [{"p": p, "desc": p} for p in ("copilot", "perplexity", "deepseek", "mistral")])
+def test_additional_ai_sites_are_guarded(db, case):
+    """Prompts from the newly covered AI sites are scanned and audited like the others.
+    Expected: BLOCK for a key, incident recorded with that provider"""
+    client = main.require_extension(req(headers={"Authorization": db.credential()}))
+    body = main.ShadowPromptScanRequest(prompt="key sk-proj-abcdefghijklmnop1234567890", provider_key=case["p"])
+    out = main.shadow_scan_prompt(body, req(), client)
+    assert out["action"] == "BLOCK" and db.incidents[-1]["tool_name"] == case["p"]
+
+
+def test_cookie_secure_when_public_url_is_https(db, monkeypatch):
+    """Behind a TLS-terminating proxy the session cookie is still Secure.
+    Expected: Secure flag set"""
+    from starlette.responses import JSONResponse
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://nexguard.example.com")
+    resp = main.with_session(JSONResponse({}), req(path="/api/auth/login"), "tok", 3600)
+    assert "secure" in resp.headers.get("set-cookie", "").lower()

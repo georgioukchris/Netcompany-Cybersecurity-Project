@@ -85,20 +85,24 @@ CREATE INDEX IF NOT EXISTS idx_shadow_ai_events_install ON shadow_ai_events(inst
 
 -- Starter catalog for the hackathon demo. Adjust these statuses to match the
 -- organisation's actual AI policy before any real deployment.
--- Supported AI services: ChatGPT, Gemini, Claude only.
+-- Supported AI services: ChatGPT, Gemini, Claude (+ Copilot, Perplexity, DeepSeek, Mistral as UNAPPROVED shadow AI).
 -- Upgrade existing volumes: remove any other provider (and its discovery events) first.
 DELETE FROM shadow_ai_events WHERE tool_id IN
-    (SELECT id FROM shadow_ai_tools WHERE provider_key NOT IN ('chatgpt', 'gemini', 'claude'));
-DELETE FROM shadow_ai_tools WHERE provider_key NOT IN ('chatgpt', 'gemini', 'claude');
+    (SELECT id FROM shadow_ai_tools WHERE provider_key NOT IN ('chatgpt', 'gemini', 'claude', 'copilot', 'perplexity', 'deepseek', 'mistral'));
+DELETE FROM shadow_ai_tools WHERE provider_key NOT IN ('chatgpt', 'gemini', 'claude', 'copilot', 'perplexity', 'deepseek', 'mistral');
 ALTER TABLE shadow_ai_tools DROP CONSTRAINT IF EXISTS shadow_ai_tools_provider_check;
 ALTER TABLE shadow_ai_tools ADD CONSTRAINT shadow_ai_tools_provider_check
-    CHECK (provider_key IN ('chatgpt', 'gemini', 'claude'));
+    CHECK (provider_key IN ('chatgpt', 'gemini', 'claude', 'copilot', 'perplexity', 'deepseek', 'mistral'));
 
 INSERT INTO shadow_ai_tools (provider_key, provider_name, domain, category, status) VALUES
  ('chatgpt', 'ChatGPT', 'chatgpt.com', 'General-purpose assistant', 'APPROVED'),
  ('chatgpt', 'ChatGPT', 'chat.openai.com', 'General-purpose assistant', 'APPROVED'),
  ('gemini', 'Google Gemini', 'gemini.google.com', 'General-purpose assistant', 'APPROVED'),
- ('claude', 'Claude', 'claude.ai', 'General-purpose assistant', 'REVIEW')
+ ('claude', 'Claude', 'claude.ai', 'General-purpose assistant', 'REVIEW'),
+ ('copilot', 'Microsoft Copilot', 'copilot.microsoft.com', 'General-purpose assistant', 'UNAPPROVED'),
+ ('perplexity', 'Perplexity', 'perplexity.ai', 'AI search assistant', 'UNAPPROVED'),
+ ('deepseek', 'DeepSeek', 'chat.deepseek.com', 'General-purpose assistant', 'UNAPPROVED'),
+ ('mistral', 'Mistral Le Chat', 'chat.mistral.ai', 'General-purpose assistant', 'UNAPPROVED')
 ON CONFLICT (domain) DO NOTHING;
 
 -- ============================ NexGuard accounts ============================
@@ -201,6 +205,8 @@ CREATE TABLE IF NOT EXISTS extension_installs (
     extension_version     VARCHAR(20)
 );
 CREATE INDEX IF NOT EXISTS idx_extension_installs_team ON extension_installs (team_label);
+-- When the secret was last rotated (short grace window for requests already in flight).
+ALTER TABLE extension_installs ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMPTZ;
 
 -- Every change of security policy / credentials: who, what, when. Never values or prompts.
 CREATE TABLE IF NOT EXISTS security_policy_audit (

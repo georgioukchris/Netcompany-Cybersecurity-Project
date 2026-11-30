@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import credentials as cred
 from database import get_connection
 
-INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, team_label, label, created_by,
+INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
     created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version"""
 
 
@@ -65,7 +65,7 @@ def rotate(install_id: int, current_hash: str) -> tuple[str, datetime] | None:
     expires = cred.credential_expiry()
     with get_connection() as conn:
         row = conn.execute("""UPDATE extension_installs
-                              SET previous_secret_hash = secret_hash, secret_hash = %s, expires_at = %s
+                              SET previous_secret_hash = secret_hash, secret_hash = %s, expires_at = %s, rotated_at = NOW()
                               WHERE id = %s AND secret_hash = %s AND revoked_at IS NULL
                               RETURNING install_uid""", (cred.sha256(secret), expires, install_id, current_hash)).fetchone()
     if row is None:

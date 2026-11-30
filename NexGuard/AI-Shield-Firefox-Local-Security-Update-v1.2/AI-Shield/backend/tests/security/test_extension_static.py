@@ -89,3 +89,22 @@ def test_safe_rewrite_is_offered_never_auto_sent(case):
     body = js[js.index("async function offerSafeRewrite"):js.index("function setComposerText")]
     assert "await offerSafeRewrite(result, composer)" in js
     assert "sendAgain" not in body and "innerHTML" not in body
+
+
+@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
+def test_click_bypass_flag_cannot_outlive_replay(case):
+    """The 'our own click' flag is cleared right after the replayed click (no later unchecked click).
+    Expected: bypassButton reset in the finally block"""
+    assert "finally { bypassSubmitForm = null; bypassButton = null; }" in src(case["b"], "prompt-guard.js")
+
+
+@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
+def test_additional_ai_sites_covered(case):
+    """The guard also runs on Copilot, Perplexity, DeepSeek and Mistral.
+    Expected: content script matches and provider keys present"""
+    m = json.loads(src(case["b"], "manifest.json"))
+    matches = m["content_scripts"][0]["matches"]
+    for site in ("copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com", "chat.mistral.ai"):
+        assert any(site in x for x in matches), site
+    js = src(case["b"], "prompt-guard.js")
+    assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))

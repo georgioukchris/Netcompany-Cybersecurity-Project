@@ -51,7 +51,7 @@ Do not open a public issue. Email the maintainers privately (repository owners `
 
 1. **The browser extension is not a network enforcement boundary.** Prompt Guard cannot be switched off from the extension, but a user can uninstall the extension, use another browser, profile or device, or a native AI app. Real enforcement needs a force-installed extension through enterprise policy plus egress controls (SWG/CASB) that allow AI domains only from managed browsers.
 2. **Pattern-based detection is not exhaustive.** Paraphrased, translated or creatively encoded data (hex, ROT13, custom ciphers, data spread over many prompts) can still pass. Image OCR depends on image quality and on the installed Tesseract languages.
-3. **Detection follows DOM heuristics on third-party sites.** Sites change their markup. Edit-and-resend, regenerate, voice and connectors must be checked after every site update.
+3. **Guarded sites:** ChatGPT, Gemini and Claude have site-specific selectors. Copilot, Perplexity, DeepSeek and Mistral use the generic composer/send detection (best effort, not verified on the live sites). Any other AI site is not covered. **Detection follows DOM heuristics on third-party sites.** Sites change their markup. Edit-and-resend, regenerate, voice and connectors must be checked after every site update.
 4. **No in-page de-anonymisation.** AI answers show pseudonyms on the AI site. Real values are visible only in the extension's Restore view. This is a deliberate privacy-over-convenience choice.
 5. **Single-process limits.** Rate limits and login throttling live in memory per worker. Use a shared store when running several workers or replicas.
 6. **WARN relies on the user.** Confirmation is not proof that disclosure is acceptable.

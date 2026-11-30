@@ -262,7 +262,9 @@ SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
 # The only AI services AI Shield supports (catalog, extension and Prompt Guard).
-SUPPORTED_AI_PROVIDERS = {"chatgpt", "gemini", "claude"}
+# Guarded AI sites. The last four are protected by the extension's generic composer/send
+# detection (best effort) and are catalogued as UNAPPROVED so Shadow Radar reports their use.
+SUPPORTED_AI_PROVIDERS = {"chatgpt", "gemini", "claude", "copilot", "perplexity", "deepseek", "mistral"}
 
 
 class ShadowPromptScanRequest(BaseModel):
@@ -874,17 +876,23 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
     Anything that cannot be inspected completely is blocked and logged (NO SCAN - NO SEND).
     """
     enforce_rate(limits.file_rate, client, http_request)
-    try:
-        data = base64.b64decode(request.content_base64, validate=True)
-    except (binascii.Error, ValueError):
-        raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).")
-    if len(data) > file_scan.MAX_FILE_BYTES:
+    # Size check on the encoded length first (no allocation), then decode only while holding a
+    # file slot, so concurrent large uploads cannot multiply memory use.
+    if len(request.content_base64) > (file_scan.MAX_FILE_BYTES * 4) // 3 + 4:
         raise HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
     base = {"provider": request.provider_key, "team_label": client.team, "incident_id": None,
             "findings": [], "entities": [], "text": None, "rules": [], "block_types": [],
             "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None}
+    data = b""
     try:
         with limits.file_gate.slot():
+            try:
+                data = base64.b64decode(request.content_base64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).") from exc
+            if len(data) > file_scan.MAX_FILE_BYTES:
+                raise HTTPException(status_code=413,
+                                    detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
             extracted = file_scan.inspect_file(data, request.filename)
     except limits.Busy as exc:
         raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
@@ -1208,7 +1216,10 @@ def client_ip(request: Request) -> str:
 
 
 def with_session(response: Response, request: Request, token: str, max_age: int) -> Response:
-    secure = request.url.scheme == "https" or os.getenv("COOKIE_SECURE", "").lower() == "true"
+    # Secure when served over HTTPS, when forced, or when the public URL is HTTPS (TLS terminated
+    # by a reverse proxy whose X-Forwarded-Proto is not trusted by uvicorn).
+    secure = (request.url.scheme == "https" or os.getenv("COOKIE_SECURE", "").lower() == "true"
+              or os.getenv("PUBLIC_BASE_URL", "").lower().startswith("https://"))
     response.set_cookie(auth.SESSION_COOKIE, token, max_age=max_age, httponly=True,
                         samesite="lax", secure=secure, path="/")
     return response

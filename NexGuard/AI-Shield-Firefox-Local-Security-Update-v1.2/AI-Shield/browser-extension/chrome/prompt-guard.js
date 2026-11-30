@@ -16,6 +16,10 @@
   const provider = host.includes("chatgpt.com") || host === "chat.openai.com" ? "chatgpt"
     : host === "claude.ai" || host.endsWith(".claude.ai") ? "claude"
     : host === "gemini.google.com" ? "gemini"
+    : host === "copilot.microsoft.com" ? "copilot"
+    : host === "perplexity.ai" || host === "www.perplexity.ai" ? "perplexity"
+    : host === "chat.deepseek.com" ? "deepseek"
+    : host === "chat.mistral.ai" ? "mistral"
     : "unknown-ai";
 
   const selectors = [
@@ -194,7 +198,10 @@
         bypassButton = btn;
         // The native submit triggered synchronously by this click is ours: let it through once.
         bypassSubmitForm = btn.closest("form");
-        try { btn.click(); } finally { bypassSubmitForm = null; }
+        // click() dispatches synchronously. Clear both flags afterwards in every case, so a
+        // flag that was not consumed (re-rendered button, inner target) can never let a later
+        // real user click through unchecked.
+        try { btn.click(); } finally { bypassSubmitForm = null; bypassButton = null; }
         return true;
       }
       await new Promise(r => setTimeout(r, 50));

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Shield — Shadow Radar",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Mandatory DLP for AI sites: every prompt and file is checked by your AI Shield backend before it is sent (NO SCAN — NO SEND). Sensitive values leave only as pseudonyms ([PERSON_001]); real values are shown only inside the extension.",
   "permissions": [
     "tabs",
@@ -13,7 +13,12 @@
     "https://chatgpt.com/*",
     "https://chat.openai.com/*",
     "https://claude.ai/*",
-    "https://gemini.google.com/*"
+    "https://gemini.google.com/*",
+    "https://copilot.microsoft.com/*",
+    "https://www.perplexity.ai/*",
+    "https://perplexity.ai/*",
+    "https://chat.deepseek.com/*",
+    "https://chat.mistral.ai/*"
   ],
   "background": {
     "scripts": [
@@ -34,7 +39,12 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://claude.ai/*",
-        "https://gemini.google.com/*"
+        "https://gemini.google.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://chat.mistral.ai/*"
       ],
       "js": [
         "pseudonym-core.js",

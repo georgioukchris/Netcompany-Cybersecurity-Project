@@ -178,7 +178,7 @@ Use **Demo data** in the Shadow Radar panel to insert synthetic events for sever
 
 Each install has its own revocable, expiring, rotating credential; only SHA-256 hashes are stored on the server. The team label is bound server-side at enrolment, so users cannot attribute events to other teams. Real values from the pseudonym vault are never written into the AI website; they are shown only in the extension's own **Restore** view (toolbar icon). The extension is still a browser-side control: see `SECURITY.md` → *Known limitations*.
 
-Supported AI services: ChatGPT, Gemini and Claude only. The catalog is fixed in `database/init.sql`
+Supported AI services: ChatGPT, Gemini and Claude (site-specific guard), plus Copilot, Perplexity, DeepSeek and Mistral Le Chat (generic guard, catalogued as UNAPPROVED shadow AI). The catalog is fixed in `database/init.sql`
 (a database constraint rejects any other provider; existing volumes are cleaned on start) and the
 admin "register a tool" form/endpoint has been removed. Admins can still change each tool's status.
 

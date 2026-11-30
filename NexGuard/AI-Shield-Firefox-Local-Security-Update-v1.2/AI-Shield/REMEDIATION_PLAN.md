@@ -88,6 +88,16 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
   - 22 new tests (unit, API, static).
   - Still to verify 👤: the dialog on the live ChatGPT / Gemini / Claude pages.
 
+## Post-merge review fixes (v2.1.1)
+
+- [x] ✅ **Credential-rotation race.** In-flight requests carrying the old secret revoked the install (false "theft"). There is now a 120 s grace window (`rotated_at`); after it, reuse still revokes.
+- [x] ✅ **Replayed-click flag could outlive the replay.** It is now always cleared, so a later real click can never pass unchecked.
+- [x] ✅ **Other AI sites neither guarded nor catalogued.** Copilot, Perplexity, DeepSeek and Mistral Le Chat are now covered by the generic guard (best effort, 👤 verify on the live sites) and catalogued as UNAPPROVED in Shadow Radar.
+- [x] ✅ **File upload memory.** The size is checked on the encoded length; decoding happens only inside a file slot.
+- [x] ✅ **Session cookie behind a TLS proxy.** The cookie is also Secure when `PUBLIC_BASE_URL` is https.
+- [ ] 👤 **CI (gitleaks):** fails on the synthetic secrets in the scanner's test fixtures, so the rest of the pipeline never runs. Needs the owner's decision (allow-list the test folders, or build the fixtures at run time).
+- [ ] 👤 **PR #1 still references the pre-purge commits** (including the leaked key). Only GitHub Support can remove them.
+
 ## Fixes completed (summary)
 
 - **Scanner:**
