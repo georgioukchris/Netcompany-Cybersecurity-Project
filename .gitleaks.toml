@@ -1,0 +1,15 @@
+# gitleaks configuration for NexGuard (approved by the repository owner, 2026-11-30).
+# The DLP scanner's test-suites deliberately contain SYNTHETIC secrets (test card numbers,
+# fake API keys, sample JWT/private-key blocks) to prove that they are detected. Only those
+# test folders are allow-listed; everything else is scanned with the default rules.
+title = "NexGuard gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures of the DLP scanner"
+paths = [
+  '''(^|/)backend/tests/''',
+  '''(^|/)browser-extension/tests/''',
+]
