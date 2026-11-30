@@ -132,6 +132,34 @@
     lastToast = el;
     setTimeout(() => { if (lastToast === el) lastToast = null; el.remove(); }, 6500);
   }
+  /** Returns true if a safe version was offered (accepted or declined), false if none exists. */
+  async function offerSafeRewrite(result, composer) {
+    const rw = result && result.safe_rewrite;
+    if (!rw || typeof rw.text !== "string" || !rw.text.trim() || !composer) return false;
+    const removed = (Array.isArray(rw.removed) ? rw.removed : [])
+      .map(r => `${r.label || r.type}${r.count > 1 ? ` ×${r.count}` : ""}`).join(", ");
+    const preview = rw.text.length > 700 ? `${rw.text.slice(0, 700)}…` : rw.text;
+    const after = String(rw.action_after || "").toUpperCase() === "REDACT"
+      ? "\n(Όσα προσωπικά στοιχεία μένουν θα σταλούν ως ψευδώνυμα.)"
+      : String(rw.action_after || "").toUpperCase() === "WARN" ? "\n(Θα χρειαστεί και επιβεβαίωση για το υπόλοιπο περιεχόμενο.)" : "";
+    const use = window.confirm(
+      `🛑 AI Shield · BLOCK\n\n${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."}` +
+      `\n\n💡 Ασφαλής εκδοχή — αφαιρέθηκαν: ${removed || "τα απαγορευμένα στοιχεία"}${after}\n\n${preview}` +
+      `\n\nΝα μπει αυτή στο μήνυμα; Θα την ελέγξεις και θα πατήσεις ξανά Αποστολή.`);
+    if (!use) {
+      toast("🛑 BLOCK · Το μήνυμα ΔΕΝ στάλθηκε. Αφαίρεσε τα απαγορευμένα στοιχεία ή χρησιμοποίησε την ασφαλή εκδοχή.", "danger");
+      return true;
+    }
+    setComposerText(composer, rw.text);
+    await settleEditor();
+    if (normalize(readText(composer)) !== normalize(rw.text)) {
+      toast("Δεν ήταν δυνατή η αντικατάσταση του κειμένου. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+      return true;
+    }
+    toast(`💡 Μπήκε η ασφαλής εκδοχή (αφαιρέθηκαν: ${removed}). Έλεγξέ τη και πάτα Αποστολή — θα ελεγχθεί ξανά.`, "success");
+    return true;
+  }
+
   function setComposerText(el, value) {
     el.focus();
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
@@ -248,6 +276,9 @@
       const action = String(result.action || "BLOCK").toUpperCase();
 
       if (action === "BLOCK") {
+        // Smart BLOCK: offer the same prompt without the forbidden values. It is never sent
+        // automatically; the user reviews it and presses Send, which runs the full guard again.
+        if (await offerSafeRewrite(result, composer)) return;
         toast(`🛑 BLOCK · ${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."} Το μήνυμα ΔΕΝ στάλθηκε.`, "danger");
         return;
       }

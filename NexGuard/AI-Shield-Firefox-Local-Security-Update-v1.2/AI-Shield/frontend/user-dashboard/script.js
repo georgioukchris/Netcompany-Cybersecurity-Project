@@ -96,7 +96,9 @@ async function sendMessage(confirmWarning=false) {
     if(data.status==="blocked") {
       setStatus(`🛑 BLOCK · ${data.reason || "Το μήνυμα μπλοκαρίστηκε."} Δεν στάλθηκε στο AI.`,"error"); bump("blocked");
       markLastUser("blocked", "🛑 ΔΕΝ ΣΤΑΛΘΗΚΕ");
-      history.pop(); return;
+      history.pop();
+      offerSafeRewrite(data.safe_rewrite);
+      return;
     }
     if(data.status==="confirmation_required") {
       pendingWarning=true; warnIncidentId=data.incident_id ?? null;
@@ -181,3 +183,29 @@ loadExtensionInfo();
       setStatus("🔒 Το Admin Console είναι διαθέσιμο μόνο σε διαχειριστές.", "warn");
   } catch { /* opened without the backend */ }
 })();
+
+
+// Smart BLOCK: show the same message without the forbidden values. It is put back in the
+// input box (never sent automatically); sending it runs the full server check again.
+function offerSafeRewrite(rw) {
+  if (!rw || typeof rw.text !== "string" || !rw.text.trim()) return;
+  const panel = $("decisionPanel");
+  const box = document.createElement("div"); box.className = "safe-rewrite";
+  const title = document.createElement("b");
+  title.textContent = "💡 Ασφαλής εκδοχή";
+  const removed = document.createElement("p");
+  removed.textContent = "Αφαιρέθηκαν: " + (rw.removed || []).map(r => `${r.label || r.type}${r.count > 1 ? " ×" + r.count : ""}`).join(", ")
+    + (rw.action_after === "REDACT" ? " · τα υπόλοιπα προσωπικά στοιχεία θα σταλούν ως ψευδώνυμα." : "");
+  const pre = document.createElement("pre"); pre.textContent = rw.text;     // textContent: never HTML
+  const btn = document.createElement("button"); btn.className = "btn btn-primary"; btn.type = "button";
+  btn.textContent = "Χρήση ασφαλούς εκδοχής";
+  btn.addEventListener("click", () => {
+    $("messageInput").value = rw.text;
+    $("messageInput").dispatchEvent(new Event("input"));
+    $("messageInput").focus();
+    setStatus("💡 Η ασφαλής εκδοχή μπήκε στο πεδίο. Έλεγξέ τη και πάτα Αποστολή — θα ελεγχθεί ξανά.", "warn");
+    box.remove();
+  });
+  box.append(title, removed, pre, btn);
+  panel.append(box);
+}

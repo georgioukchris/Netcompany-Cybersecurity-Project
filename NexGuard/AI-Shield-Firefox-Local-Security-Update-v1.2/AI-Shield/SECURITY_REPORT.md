@@ -49,7 +49,7 @@ Code part fixed; human action still required: **NG-01** (key removed from the fi
 
 ## 5. Tests
 
-- **286 security tests executed: 286 passed, 0 failed, 0 skipped** (277 pytest + 9 Node).
+- **308 security tests executed: 308 passed, 0 failed, 0 skipped** (299 pytest + 9 Node), including 22 for the v2.1 safe-rewrite feature.
 - Coverage areas, all from the requested list: Unicode evasion, zero-width characters, split API keys, cards with separators, Greek personal data, all supported file types, malformed documents, oversized payloads, regex performance, authentication bypass, authorization bypass, session abuse, Prompt Guard bypass, DOM data exposure, pseudonymisation failures, fail-closed behaviour.
 - **Negative control:** the same 114 detection tests fail 48 times on the original code.
 - **Tests that failed: none** in the final run. Failures during development were fixed in the code, not in the tests:

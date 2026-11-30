@@ -6,9 +6,9 @@ Executed on 2026-11-29 in an isolated sandbox (Python 3.13.18, pytest 9.1.1, Nod
 
 | Suite | Tests | Passed | Failed | Skipped |
 |---|---|---|---|---|
-| Backend (pytest) | 277 | 277 | 0 | 0 |
+| Backend (pytest) | 299 | 299 | 0 | 0 |
 | Browser extension (node --test) | 9 | 9 | 0 | 0 |
-| **Total** | **286** | **286** | **0** | **0** |
+| **Total** | **308** | **308** | **0** | **0** |
 
 **Commands:** `cd backend && AI_SHIELD_TEST_REPORT=report.json python -m pytest -q tests` · `node --test browser-extension/tests/background.test.js`
 
@@ -92,7 +92,7 @@ Concurrency: the API allows 8 concurrent text scans and 2 concurrent file inspec
 | 22 | Enrolment codes must match the strict one-time-code format. — symbols | accepted only in the XXXX-XXXX-XXXX-XXXX form | ✅ passed |
 | 23 | A used or expired enrolment code cannot be reused. | unusable | ✅ passed |
 
-### API endpoints: auth/authz bypass, session abuse, fail-closed, file & chat flows (27)
+### API endpoints: auth/authz bypass, session abuse, fail-closed, file & chat flows (32)
 
 | # | What it checks | Expected | Result |
 |---|---|---|---|
@@ -123,6 +123,11 @@ Concurrency: the API allows 8 concurrent text scans and 2 concurrent file inspec
 | 25 | The Secure AI Chat requires a signed-in user. | 401 | ✅ passed |
 | 26 | The server policy given to every extension makes Prompt Guard mandatory and fail-closed. | required, not user-disableable, no in-page restore | ✅ passed |
 | 27 | Public configuration endpoints expose no secrets. | no key / token / password in the responses | ✅ passed |
+| 28 | A blocked prompt from the extension comes back with a re-scanned safe version, still not forwarded. | BLOCK, forward_allowed False, safe_rewrite without the key | ✅ passed |
+| 29 | Only BLOCK decisions carry a safe rewrite. | safe_rewrite None | ✅ passed |
+| 30 | The security log records only that an offer was made, never the rewritten text. | no prompt text in logs | ✅ passed |
+| 31 | /api/chat: a blocked last message gets a safe version; the provider is never called. | status blocked, rewrite without the key, AI not called | ✅ passed |
+| 32 | If the blocked value is in an earlier (non-editable) message, no rewrite is offered. | safe_rewrite None | ✅ passed |
 
 ### Cards, split & encoded secrets, Greek PII, false positives (67)
 
@@ -196,7 +201,7 @@ Concurrency: the API allows 8 concurrent text scans and 2 concurrent file inspec
 | 66 | Ordinary prompts are not blocked (false-positive control). — ordinary English | ALLOW | ✅ passed |
 | 67 | Ordinary prompts are not blocked (false-positive control). — date and room | ALLOW | ✅ passed |
 
-### Extension: DOM exposure, mandatory guard (static) (13)
+### Extension: DOM exposure, mandatory guard (static) (15)
 
 | # | What it checks | Expected | Result |
 |---|---|---|---|
@@ -213,6 +218,8 @@ Concurrency: the API allows 8 concurrent text scans and 2 concurrent file inspec
 | 11 | Chrome and Firefox builds ship the same security code. | identical files | ✅ passed |
 | 12 | The Restore view renders real values with textContent (no innerHTML). | no innerHTML in restore.js | ✅ passed |
 | 13 | Extension pages have a strict CSP and the manifest requests no extra permissions. | script-src 'self'; only tabs/storage | ✅ passed |
+| 14 | On BLOCK the extension offers the safe version for review; it does not send it by itself. — chrome | offer function used, no sendAgain inside it | ✅ passed |
+| 15 | On BLOCK the extension offers the safe version for review; it does not send it by itself. — firefox | offer function used, no sendAgain inside it | ✅ passed |
 
 ### File inspection (all types, malformed, malicious) (37)
 
@@ -338,6 +345,26 @@ Concurrency: the API allows 8 concurrent text scans and 2 concurrent file inspec
 | 5 | NO SCAN - NO SEND: an uninspectable file always maps to BLOCK. | BLOCK | ✅ passed |
 | 6 | Evasion signals require user confirmation. | WARN | ✅ passed |
 | 7 | A finding type the policy does not know is warned, never allowed. | WARN | ✅ passed |
+
+### Smart BLOCK — safe rewrite (v2.1) (15)
+
+| # | What it checks | Expected | Result |
+|---|---|---|---|
+| 1 | A blocked prompt gets a safe version without the secret, verified by a new scan. — API key in a debugging question | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 2 | A blocked prompt gets a safe version without the secret, verified by a new scan. — password with label | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 3 | A blocked prompt gets a safe version without the secret, verified by a new scan. — private key block | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 4 | A blocked prompt gets a safe version without the secret, verified by a new scan. — connection string | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 5 | A blocked prompt gets a safe version without the secret, verified by a new scan. — card number with slashes | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 6 | A blocked prompt gets a safe version without the secret, verified by a new scan. — card hidden with invisible separators | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 7 | A blocked prompt gets a safe version without the secret, verified by a new scan. — two different secrets | offer exists, secret absent, re-scan not BLOCK | ✅ passed |
+| 8 | The rest of the user's text is preserved so the AI can still help. | question text intact, placeholder in place of the key | ✅ passed |
+| 9 | Card + ΑΦΜ: the card is removed, the ΑΦΜ stays and will be pseudonymized at send. | action_after REDACT, card gone, ΑΦΜ present | ✅ passed |
+| 10 | The offer says what was removed (labels and counts, never values). | label + count for each type | ✅ passed |
+| 11 | Our placeholders after a label are not themselves treated as passwords. | ALLOW | ✅ passed |
+| 12 | A real secret glued to a placeholder is still detected. | BLOCK | ✅ passed |
+| 13 | Nothing to rewrite when nothing is blocked. | None | ✅ passed |
+| 14 | If the re-scan would still BLOCK, no offer is made (NO SCAN - NO SEND). | None | ✅ passed |
+| 15 | Overlapping blocked spans are merged, so text is not corrupted. | one placeholder, surrounding text intact | ✅ passed |
 
 ### Unicode / zero-width / homoglyph evasion (47)
 

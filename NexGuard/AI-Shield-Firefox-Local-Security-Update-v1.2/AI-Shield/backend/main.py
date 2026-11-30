@@ -25,6 +25,7 @@ import config_check
 import file_scan
 import installs
 import limits
+import safe_rewrite
 import security_log
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
@@ -509,8 +510,9 @@ def guarded_scan(text: str, max_chars: int = limits.MAX_SCAN_REQUEST_CHARS) -> d
 def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
                  content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
-                 image: bool = False):
+                 image: bool = False, offer_rewrite: bool = False):
     scan = guarded_scan(text, max_chars)
+    all_entities = scan["entities"]
     if vault_matches:
         scan["findings"] = merge_vault_findings(scan["findings"], vault_matches)
     policy = evaluate_policy(scan["findings"])
@@ -522,6 +524,11 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
     action = policy["action"]
     # BLOCK is never forwarded; WARN only after the user confirmed.
     allowed = action in {"ALLOW", "REDACT"} or (action == "WARN" and confirm_warning)
+    scan["safe_rewrite"] = None
+    if action == "BLOCK" and offer_rewrite:
+        # Instead of a dead end: the same text without the forbidden values, re-scanned.
+        scan["safe_rewrite"] = safe_rewrite.build_safe_rewrite(text, all_entities, lambda t: guarded_scan(t, max_chars))
+    scan["all_entities"] = all_entities
     scan["entities"] = redact_entities(scan["entities"])
     safe_text = mask_text(text, scan["entities"])
     incident = None
@@ -539,7 +546,7 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                 logger.exception("Could not record WARN confirmation")
     security_log.event("scan", client=user_id, provider=provider, action=action, risk=policy["risk"],
                        types=[f["type"] for f in scan["findings"]], chars=len(text), content_type=content_type,
-                       incident=incident["id"])
+                       incident=incident["id"], safe_rewrite=bool(scan["safe_rewrite"]))
     return scan, policy, allowed, safe_text, incident
 
 @app.get("/health")
@@ -557,7 +564,7 @@ def scan(request: ScanRequest, http_request: Request, client: access.Client = De
     enforce_rate(limits.scan_rate, client, http_request)
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
         request.prompt, client.audit_id, request.tool_name,
-        request.confirm_warning, warn_incident_id=request.warn_incident_id)
+        request.confirm_warning, warn_incident_id=request.warn_incident_id, offer_rewrite=True)
     return {
         "incident_id": incident["id"], "action": policy["action"],
         "risk": policy["risk"], "reason": policy["reason"],
@@ -565,7 +572,25 @@ def scan(request: ScanRequest, http_request: Request, client: access.Client = De
         "findings": scan_result["findings"], "forward_allowed": allowed,
         "safe_prompt": safe_prompt if allowed else None,
         "entities": scan_result["entities"] if allowed else [],
+        "safe_rewrite": scan_result["safe_rewrite"],
     }
+
+
+def chat_safe_rewrite(messages: list, all_entities: list[dict]) -> dict | None:
+    """Safe version of the LAST message only (the one the user can still edit). Offered only if
+    no earlier message contains a blocked value; the re-scan covers the whole context."""
+    per = split_entities(all_entities, [len(m.content) for m in messages])
+    if any(evaluate_policy([{"type": e["type"]} for e in local])["action"] == "BLOCK" for local in per[:-1]):
+        return None
+    prefix = "".join(m.content + CHAT_SEPARATOR for m in messages[:-1])
+
+    def scan_in_context(last_text: str) -> dict:
+        result = guarded_scan(prefix + last_text)
+        shift = len(prefix)
+        return {**result, "entities": [{**e, "start": e["start"] - shift, "end": e["end"] - shift}
+                                       for e in result["entities"] if e["start"] >= shift]}
+
+    return safe_rewrite.build_safe_rewrite(messages[-1].content, per[-1], scan_in_context)
 
 
 @app.post("/api/chat", dependencies=[Depends(require_user)])
@@ -590,6 +615,7 @@ def chat(request: ChatRequest, http_request: Request):
             "incident_id": incident["id"], "action": action,
             "risk": policy["risk"], "reason": policy["reason"],
             "findings": scan_result["findings"], "reply": None,
+            "safe_rewrite": chat_safe_rewrite(request.messages, scan_result["all_entities"]) if action == "BLOCK" else None,
         }
 
     # Reversible pseudonymization: one in-memory vault for the whole request, so the
@@ -776,6 +802,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         confirm_warning=request.confirm_warning,
         vault_matches=request.vault_matches,
         warn_incident_id=request.warn_incident_id,
+        offer_rewrite=True,
     )
     return {
         "incident_id": incident["id"],
@@ -795,6 +822,8 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         # Positions only (code-point offsets + token type) of values whose DLP rule is
         # REDACT / WARN_REDACT. The extension replaces them with [AFM_001]-style tokens.
         "entities": scan_result["entities"] if allowed else [],
+        # BLOCK only: the same prompt without the forbidden values (re-scanned, never sent automatically).
+        "safe_rewrite": scan_result["safe_rewrite"],
         "credential_rotate": client.rotate,
     }
 
@@ -932,7 +961,10 @@ def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
     scan = guarded_scan(request.prompt)
     policy = evaluate_policy(scan["findings"])
     entities = redact_entities(scan["entities"]) if policy["action"] != "BLOCK" else []
+    rewrite = (safe_rewrite.build_safe_rewrite(request.prompt, scan["entities"], guarded_scan)
+               if policy["action"] == "BLOCK" else None)
     return {
+        "safe_rewrite": rewrite,
         "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
         "rules": [{**r, "label": CATEGORY_LABELS.get(r["type"], r["type"])} for r in policy["rules"]],
         "findings": scan["findings"], "entities": entities, "stored": False,

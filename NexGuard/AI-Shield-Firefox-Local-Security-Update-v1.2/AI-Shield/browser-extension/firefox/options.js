@@ -126,7 +126,9 @@ $("previewBtn").onclick = async () => {
     const pre = $("pvSent"); pre.classList.toggle("blocked", d.action === "BLOCK");
     if (d.action === "BLOCK") {
       $("pvSentLabel").textContent = "Το AI θα λάμβανε";
-      pre.textContent = "Τίποτα — η αποστολή μπλοκάρεται.";
+      const rw = d.safe_rewrite;
+      pre.textContent = "Τίποτα — η αποστολή μπλοκάρεται."
+        + (rw && rw.text ? `\n\n💡 Ασφαλής εκδοχή που θα προταθεί (αφαιρέθηκαν: ${(rw.removed || []).map(r => r.label).join(", ")}):\n${rw.text}` : "");
     } else {
       // Same engine as the real send, on a throwaway vault (nothing is stored).
       const p = globalThis.AIShieldPseudo.pseudonymize(globalThis.AIShieldPseudo.newVault(), text, d.entities || []);

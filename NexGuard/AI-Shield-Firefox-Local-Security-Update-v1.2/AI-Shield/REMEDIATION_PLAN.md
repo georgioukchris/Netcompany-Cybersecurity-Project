@@ -77,8 +77,16 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 - [x] ✅ **NG-19:** `DEBUG` cannot be enabled on an HTTPS deployment, and `/docs` is off by default.
 - [x] ✅ **NG-20:** extension ZIPs are cached per version.
 - [x] 🟡 **NG-21: accuracy.** Added `AQ.` keys and English clinical terms; CSV values are now detected. Remaining ⏳: the unlabelled 9-digit ΑΦΜ detector still has no checksum (kept conservative on purpose). The lower password heuristic (8 characters) may add false positives.
-- [x] ✅ **NG-22: tests.** The suite is now pytest-runnable: 286 security tests, all passing (277 pytest + 9 Node).
+- [x] ✅ **NG-22: tests.** The suite is now pytest-runnable: 308 security tests, all passing (299 pytest + 9 Node).
 - [x] ✅ **NG-23:** stale duplicate extension files deleted.
+
+## New feature (v2.1)
+
+- [x] ✅ **Smart BLOCK / safe rewrite.**
+  - A blocked prompt comes back with a version without the forbidden values. It is re-scanned and offered only if no longer BLOCK, and never sent automatically.
+  - Available in the extension dialog, the Secure AI Chat and the policy preview.
+  - 22 new tests (unit, API, static).
+  - Still to verify 👤: the dialog on the live ChatGPT / Gemini / Claude pages.
 
 ## Fixes completed (summary)
 

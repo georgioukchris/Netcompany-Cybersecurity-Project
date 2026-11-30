@@ -79,3 +79,13 @@ def test_manifest_csp_and_permissions():
     m = json.loads(src("chrome", "manifest.json"))
     assert "script-src 'self'" in m["content_security_policy"]["extension_pages"]
     assert set(m["permissions"]) == {"tabs", "storage"}
+
+
+@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
+def test_safe_rewrite_is_offered_never_auto_sent(case):
+    """On BLOCK the extension offers the safe version for review; it does not send it by itself.
+    Expected: offer function used, no sendAgain inside it"""
+    js = src(case["b"], "prompt-guard.js")
+    body = js[js.index("async function offerSafeRewrite"):js.index("function setComposerText")]
+    assert "await offerSafeRewrite(result, composer)" in js
+    assert "sendAgain" not in body and "innerHTML" not in body
