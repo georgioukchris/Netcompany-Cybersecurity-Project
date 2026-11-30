@@ -28,17 +28,23 @@ def surface():
         return routes, [list(m) for m in app.middlewares], [list(m) for m in app.mounts]
     from starlette.middleware.base import BaseHTTPMiddleware
     from starlette.routing import Mount
-    routes, mounts = [], []
+    routes, mounts, seen = [], [], set()
 
     def walk(items):
         for r in items:
+            if id(r) in seen:
+                continue
+            seen.add(id(r))
             if isinstance(r, Mount):
                 mounts.append([r.path or "/", r.name])
             elif getattr(r, "methods", None) and hasattr(r, "dependant"):     # FastAPI APIRoute
                 routes.extend([m, r.path, _dep_names(getattr(r, "dependencies", []))] for m in r.methods)
-            else:   # newer FastAPI keeps included routers as one wrapper entry: look inside
-                inner = getattr(r, "routes", None) or getattr(getattr(r, "router", None), "routes", None)
-                walk(inner or [])
+            else:   # newer FastAPI keeps each included router as one wrapper entry: look inside it
+                for value in getattr(r, "__dict__", {}).values():
+                    if isinstance(value, (list, tuple)):
+                        walk(value)
+                    elif isinstance(getattr(value, "routes", None), list):
+                        walk(value.routes)
 
     walk(app.routes)
     middlewares = []
@@ -52,8 +58,8 @@ def surface():
 
 def test_routes_and_their_auth_dependencies_are_unchanged():
     routes, _, _ = surface()
-    kinds = sorted({type(r).__module__ + "." + type(r).__name__ for r in main.app.routes})
-    assert sorted(routes) == EXPECTED["routes"], kinds
+    shape = sorted({f"{type(r).__name__}:{sorted(getattr(r, '__dict__', {}))}" for r in main.app.routes})
+    assert sorted(routes) == EXPECTED["routes"], shape
 
 
 def test_every_admin_route_requires_admin():
