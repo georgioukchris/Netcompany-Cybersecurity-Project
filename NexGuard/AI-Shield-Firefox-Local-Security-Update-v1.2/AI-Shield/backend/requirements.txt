@@ -10,5 +10,5 @@ google-genai>=1.0,<2.0
 pypdf>=6.21.2,<7.0              # many 2026 DoS CVEs fixed up to 6.21.2
 defusedxml==0.7.1               # safe XML parsing for DOCX/XLSX/PPTX/XML (no DTD / entities)
 xlrd==2.0.2                     # legacy .xls (BIFF) reading only
-pillow>=12.3.0,<13.0            # image decoding for OCR
+pillow>=13.0.0,<14.0            # image decoding for OCR (42 CVEs fixed in 13.0.0, found by pip-audit in CI)
 pytesseract==0.3.13             # local OCR (needs the tesseract binary, installed in the Dockerfile)
