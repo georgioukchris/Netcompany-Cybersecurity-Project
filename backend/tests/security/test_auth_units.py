@@ -140,3 +140,36 @@ def test_send_mail_without_smtp_or_on_failure(monkeypatch):
 
     monkeypatch.setattr(auth.smtplib, "SMTP", down)
     assert auth.send_mail("u@example.com", "s", "b") is False
+
+
+# ---- audit finding AUTH-01 (docs/security/AUDIT_2026-12.md): scrypt cost raised to an OWASP setting
+# OWASP Password Storage Cheat Sheet, scrypt: N=2^17 r=8 p=1, or an equal-cost trade of memory for
+# CPU: N=2^16 p=2, N=2^15 p=3, N=2^14 p=5, N=2^13 p=10 (all r=8). NexGuard keeps 16 MiB per hash.
+OWASP_SCRYPT = {(2 ** 17, 8, 1), (2 ** 16, 8, 2), (2 ** 15, 8, 3), (2 ** 14, 8, 5), (2 ** 13, 8, 10)}
+LEGACY = "scrypt$16384$8$1$"           # hashes written before this change (N=2^14 r=8 p=1)
+
+
+def _params(stored):
+    _, n, r, p, *_ = stored.split("$")
+    return int(n), int(r), int(p)
+
+
+def test_new_hashes_use_an_owasp_scrypt_setting(stored):
+    """Expected: the parameters of a new hash are one of the OWASP scrypt settings"""
+    assert _params(stored) in OWASP_SCRYPT
+
+
+def test_legacy_hashes_still_verify_and_are_flagged_for_upgrade():
+    """A hash written with the old cost keeps working and is marked for re-hashing; a current one is not.
+    Expected: legacy verifies, needs_rehash True; new hash needs_rehash False"""
+    import base64
+    import hashlib
+    import os
+    salt = os.urandom(16)
+    dk = hashlib.scrypt(PASSWORD.encode(), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+    legacy = f"{LEGACY}{b64(salt)}${b64(dk)}"
+    assert auth.verify_password(PASSWORD, legacy) is True
+    assert auth.needs_rehash(legacy) is True
+    assert auth.needs_rehash(auth.hash_password(PASSWORD)) is False
+    assert auth.needs_rehash(None) is False and auth.needs_rehash("garbage") is False

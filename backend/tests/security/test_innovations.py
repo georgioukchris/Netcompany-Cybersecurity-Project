@@ -350,3 +350,20 @@ def test_file_handoff_refused_when_not_offered_or_too_long(db, unapproved, memor
     out = scan_file_on(db, "deepseek", "offer", monkeypatch, data=b"word " * (schemas.HANDOFF_MAX_CHARS // 5 + 10),
                        handoff=True)
     assert out["action"] == "BLOCK" and out["handoff_url"] is None and memory_handoffs == []
+
+
+def test_handoff_store_refuses_beyond_the_pending_limit(db, memory_handoffs, monkeypatch):
+    """Audit finding RES-01: MAX_PENDING was declared but never enforced, so with STATE_BACKEND=postgres
+    nothing capped the encrypted prompts kept for Safe Redirect. Beyond the limit a new hand-off is
+    refused (503, nothing stored) instead of growing the store or evicting other users' links.
+    Expected: the first MAX_PENDING succeed, the next one is 503 and adds nothing"""
+    monkeypatch.setattr(handoffs, "MAX_PENDING", 3)
+    monkeypatch.setattr(routes_redirect, "UNAPPROVED_AI_MODE", "offer")
+    client = deps.require_extension(req(headers={"Authorization": db.credential()}))
+    body = schemas.HandoffCreateRequest(prompt="Ανάλυσε τα έξοδα Q3", provider_key="deepseek")
+    for _ in range(3):
+        routes_redirect.create_handoff(body, req(), client)
+    expect_status(lambda: routes_redirect.create_handoff(body, req(), client), 503)
+    assert handoffs.pending_count() == 3
+    with pytest.raises(handoffs.HandoffsFull):
+        handoffs.create("x", "deepseek", "Finance", 11)

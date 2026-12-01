@@ -1,7 +1,9 @@
 """NexGuard accounts: password login, sessions, password reset / invitation by email.
 
 Security notes
-- Passwords: scrypt (N=2^14, r=8, p=1) with a per-user salt; compared in constant time.
+- Passwords: scrypt (N=2^14, r=8, p=5: an OWASP setting, equal in cost to N=2^17 p=1 with 16 MiB
+  instead of 128 MiB per sign-in) with a per-user salt; compared in constant time. Hashes written
+  with an older cost (p=1 before 2.7.x) still verify and are re-hashed at the next sign-in.
 - Session / reset tokens: 256-bit random; only their SHA-256 is stored.
 - Session cookie: HttpOnly, SameSite=Lax, Secure on HTTPS. Sessions are revoked on logout
   and on password reset.
@@ -88,7 +90,9 @@ COMMON_PASSWORDS = {
 
 
 # ------------------------------------------------------------------ passwords
-_N, _R, _P = 2 ** 14, 8, 1
+# OWASP Password Storage Cheat Sheet (scrypt): N=2^17 r=8 p=1, or the same cost as N=2^14 r=8 p=5.
+# p=5 keeps memory at 16 MiB per hash (128*N*r), so concurrent sign-ins cannot exhaust the container.
+_N, _R, _P = 2 ** 14, 8, 5
 
 
 def hash_password(password: str) -> str:
@@ -105,6 +109,17 @@ def verify_password(password: str, stored: str | None) -> bool:
         calc = hashlib.scrypt(password.encode(), salt=_unb64(salt), n=int(n), r=int(r), p=int(p), dklen=32)
         return hmac.compare_digest(calc, _unb64(dk)) and stored is not None
     except (ValueError, TypeError):          # malformed stored hash (binascii.Error is a ValueError)
+        return False
+
+
+def needs_rehash(stored: str | None) -> bool:
+    """True for a valid scrypt hash written with other parameters than the current ones (e.g. the
+    pre-2.7.x p=1): the caller re-hashes it right after a successful sign-in. False for anything
+    it cannot read (never touch what was not verified)."""
+    try:
+        scheme, n, r, p, _salt, _dk = (stored or "").split("$")
+        return scheme == "scrypt" and (int(n), int(r), int(p)) != (_N, _R, _P)
+    except ValueError:
         return False
 
 

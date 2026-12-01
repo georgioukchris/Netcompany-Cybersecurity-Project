@@ -176,3 +176,17 @@ def test_several_workers_need_the_shared_state(case):
                                                   "DATA_ENCRYPTION_KEY": "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG",
                                                   "WEB_CONCURRENCY": case["v"], "STATE_BACKEND": case["state"]})
     assert (not problems) == case["ok"], problems
+
+
+def test_sign_in_upgrades_a_legacy_password_hash(accounts, monkeypatch):
+    """Audit finding AUTH-01: an account whose hash has the old scrypt cost gets a new hash at its next
+    successful sign-in (the password is only known then). A wrong password changes nothing.
+    Expected: set_password called once, with the same password, only after a correct sign-in"""
+    monkeypatch.setattr(auth, "verify_password", lambda pw, h: pw == GOOD_PW)
+    monkeypatch.setattr(auth, "needs_rehash", lambda h: True)
+    upgraded = []
+    monkeypatch.setattr(auth, "set_password", lambda uid, pw: upgraded.append((uid, pw)))
+    expect_status(lambda: login("10.0.0.5", GOOD_PW + "x"), 401)
+    assert upgraded == []
+    login("10.0.0.5", GOOD_PW)
+    assert upgraded == [(1, GOOD_PW)]

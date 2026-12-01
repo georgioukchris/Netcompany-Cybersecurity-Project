@@ -43,8 +43,8 @@ Do not open a public issue. Email the maintainers privately (repository owners `
 
 ## Dependency notes
 
-- `pypdf>=6.21.2`: a series of 2026 denial-of-service CVEs in PDF parsing were fixed up to 6.21.2. Parsing also runs in the isolated worker.
-- `starlette>=0.49.1`: CVE-2025-62727 (Range header DoS in `StaticFiles`).
+- `pypdf>=6.21.4,<7.0`: a series of 2026 denial-of-service CVEs in PDF parsing, the last of them CVE-2026-119207 (6.21.3). Parsing also runs in the isolated worker.
+- `starlette>=1.3.0` (with `fastapi>=0.140`): CVE-2026-48710 "BadHost" (an unvalidated Host header such as `localhost:8000/x?` passes `TrustedHostMiddleware`, which compares only the part before `:`, and poisons `request.url`; the dashboard middlewares now decide on the routed `scope["path"]` regardless), CVE-2026-48817, CVE-2026-54282, and the older CVE-2025-62727 (Range header DoS in `StaticFiles`).
 - `defusedxml` is used for every XML part (OOXML, XML files).
 - A hashed lock file must be generated on a networked machine (see `docs/security/REMEDIATION_PLAN.md`).
 
@@ -57,7 +57,7 @@ Do not open a public issue. Email the maintainers privately (repository owners `
 ## Known limitations (read before production use)
 
 1. **The browser extension is not a network enforcement boundary.** Prompt Guard cannot be switched off from the extension, but a user can uninstall the extension, use another browser, profile or device, or a native AI app. Real enforcement needs a force-installed extension through enterprise policy plus egress controls (SWG/CASB) that allow AI domains only from managed browsers.
-2. **Pattern-based detection is not exhaustive.** Paraphrased, translated or creatively encoded data (hex, ROT13, custom ciphers, data spread over many prompts) can still pass. `tests/regression/data/evasion_baseline.json` records, per data type and evasion technique, the measured detection rate (it may only go up); known gaps today: most values split over two lines (except e-mail, URI, IBAN, card), digits written one by one for ID-card and phone numbers, look-alike letters in account numbers. Image OCR depends on image quality and on the installed Tesseract languages.
+2. **Pattern-based detection is not exhaustive.** Paraphrased, translated or creatively encoded data (ROT13, custom ciphers, data spread over many prompts) can still pass; base64 and hex blobs are decoded, but only checked for credentials, card data and IBAN. `tests/regression/data/evasion_baseline.json` records, per data type and evasion technique, the measured detection rate (it may only go up); known gaps today: most values split over two lines (except e-mail, URI, IBAN, card), digits written one by one for ID-card and phone numbers, look-alike letters in account numbers. Image OCR depends on image quality and on the installed Tesseract languages.
 3. **Guarded sites:** ChatGPT, Gemini and Claude have site-specific selectors. Copilot, Perplexity, DeepSeek and Mistral use the generic composer/send detection (best effort, not verified on the live sites). Any other AI site is not covered. **Detection follows DOM heuristics on third-party sites.** Sites change their markup. Edit-and-resend, regenerate, voice and connectors must be checked after every site update.
 4. **No in-page de-anonymisation.** AI answers show pseudonyms on the AI site. Real values are visible only in the extension's Restore view. This is a deliberate privacy-over-convenience choice.
 5. **Shared state.** With `STATE_BACKEND=memory` rate limits, login throttling, pending MFA sign-ins, Safe Redirect hand-offs and queued alerts live in one process and are lost on restart. Several workers or replicas need `STATE_BACKEND=postgres` (enforced at start-up for `WEB_CONCURRENCY>1`).

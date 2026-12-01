@@ -133,12 +133,21 @@ async def unexpected_error(request: Request, exc: Exception):
 
 
 cors_origins = [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if o.strip()]
+
+
+def routed_path(request) -> str:
+    """The path the router serves (ASGI scope). Security decisions never use request.url: it is rebuilt
+    from the Host header, which some Starlette versions did not validate (CVE-2026-48710 "BadHost",
+    CVE-2026-54282; audit finding WEB-01)."""
+    return request.scope.get("path", "")
+
+
 @app.middleware("http")
 async def revalidate_dashboards(request, call_next):
     """Dashboards must never be served stale from the browser cache after an upgrade
     (new index.html + old style.css = broken page). "no-cache" = always revalidate (ETag)."""
     response = await call_next(request)
-    if not request.url.path.startswith(("/api", "/downloads", "/health")):
+    if not routed_path(request).startswith(("/api", "/downloads", "/health")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -150,7 +159,7 @@ def _is_page(path: str, prefix: str) -> bool:
 @app.middleware("http")
 async def require_login_for_dashboards(request, call_next):
     """/app (users) and /admin (admins) are served only to a signed-in session; others go to /login."""
-    path = request.url.path
+    path = routed_path(request)
     if _is_page(path, "/app") or _is_page(path, "/admin"):
         user = await run_in_threadpool(session_user_from, request)
         if user is None:
@@ -190,7 +199,7 @@ async def security_headers(request, call_next):
     h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     if HTTPS or request.url.scheme == "https":
         h.setdefault("Strict-Transport-Security", HSTS_VALUE)
-    if not request.url.path.startswith(("/api", "/downloads", "/health", "/.well-known")):
+    if not routed_path(request).startswith(("/api", "/downloads", "/health", "/.well-known")):
         h["Content-Security-Policy"] = DASHBOARD_CSP
     return response
 

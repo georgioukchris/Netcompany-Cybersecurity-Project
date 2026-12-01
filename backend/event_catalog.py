@@ -31,6 +31,7 @@ EVENTS: dict[str, Event] = {
     "mfa_secret_unreadable": E("iam", "error", "failure", "Μυστικό MFA που δεν αποκρυπτογραφείται"),
     "password_changed": E("iam", "change", "success", "Αλλαγή κωδικού"),
     "reset_requested": E("iam", "info", "success", "Αίτημα νέου κωδικού"),
+    "password_rehashed": E("iam", "change", "success", "Αναβάθμιση hash κωδικού (νέες παράμετροι scrypt)"),
     "reset_throttled": E("iam", "denied", "failure", "Αίτημα νέου κωδικού μπλοκαρίστηκε (όριο)"),
     "user_deleted": E("iam", "deletion", "success", "Διαγραφή χρήστη (GDPR)"),
     "user_data_exported": E("iam", "access", "success", "Εξαγωγή δεδομένων χρήστη (GDPR)"),

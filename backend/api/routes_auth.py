@@ -1,4 +1,5 @@
 """Sign-in, sign-out, password reset / invitation acceptance."""
+import logging
 import os
 
 from fastapi import APIRouter, HTTPException, Request
@@ -10,6 +11,7 @@ import mfa
 import security_log
 from api.deps import base_url, check_same_origin, client_ip, session_user_from
 
+logger = logging.getLogger("ai_shield")
 router = APIRouter()
 
 
@@ -69,6 +71,7 @@ def auth_login(body: LoginRequest, request: Request):
         security_log.event("login_failed", user=email, ip=ip)
         # Same message whether the email exists, the password is wrong or the account is disabled.
         raise HTTPException(status_code=401, detail="Λάθος email ή κωδικός.")
+    upgrade_password_hash(user, body.password)
     # Second step: users with MFA, and every admin when ADMIN_MFA=required (set-up at sign-in).
     enabled = mfa.is_enabled(user["id"])
     if enabled or (user["role"] == "admin" and mfa.admin_mfa_required()):
@@ -80,6 +83,18 @@ def auth_login(body: LoginRequest, request: Request):
         return {"mfa": "setup", "mfa_token": challenge, "secret": secret,
                 "otpauth_uri": mfa.otpauth_uri(secret, user["email"])}
     return finish_login(request, user, body.remember, body.next)
+
+
+def upgrade_password_hash(user: dict, password: str) -> None:
+    """A verified password whose hash has an older scrypt cost is re-hashed with the current one
+    (the plain password exists only now). A failure is logged; the sign-in itself goes on."""
+    if not auth.needs_rehash(user.get("password_hash")):
+        return
+    try:
+        auth.set_password(user["id"], password)
+        security_log.event("password_rehashed", user=user["email"])
+    except Exception:
+        logger.exception("Could not upgrade the password hash")
 
 
 def finish_login(request: Request, user: dict, remember: bool, next_path: str | None, mfa_passed: bool = False,

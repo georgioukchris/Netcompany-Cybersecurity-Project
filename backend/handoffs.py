@@ -24,11 +24,15 @@ import state
 from database import get_connection, one
 
 HANDOFF_TTL_SECONDS = 120
-MAX_PENDING = 2000
+MAX_PENDING = 2000              # unredeemed links kept at once (any store); beyond it create() refuses
 STATUS_RANK = {"APPROVED": 0, "REVIEW": 1, "UNAPPROVED": 2}
 
 HANDOFF_NS = "handoff"
 _lock = threading.Lock()
+
+
+class HandoffsFull(RuntimeError):
+    """MAX_PENDING links are waiting: no new one until some are redeemed or expire."""
 
 
 def _digest(token: str) -> str:
@@ -38,7 +42,10 @@ def _digest(token: str) -> str:
 def create(prompt: str, provider_key: str, team_label: str | None, install_id: int | None) -> str:
     """Keeps the prompt for HANDOFF_TTL_SECONDS in the shared state store (state.py), encrypted with
     DATA_ENCRYPTION_KEY and bound to the token, and returns the one-time token. The database row holds
-    metadata only."""
+    metadata only. Raises HandoffsFull (nothing stored) while MAX_PENDING links are waiting, so the
+    store of encrypted prompts stays bounded whatever the state backend (audit finding RES-01)."""
+    if pending_count() >= MAX_PENDING:
+        raise HandoffsFull(f"{MAX_PENDING} hand-offs pending")
     with get_connection() as conn:
         row = one(conn.execute(
             "INSERT INTO safe_handoffs (provider_key, team_label, install_id) VALUES (%s, %s, %s) RETURNING id",
