@@ -1,0 +1,6 @@
+# hadolint (CI). One rule is not applied, with the maintainer's approval:
+# DL3008 (pin apt package versions): the base image is pinned by digest and Dependabot moves it; pinning
+# Debian package versions on top would break the build whenever Debian ships a security update (old
+# versions leave the mirror), and the image must take those updates (apt-get upgrade, trivy gate).
+ignored:
+  - DL3008
