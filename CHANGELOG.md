@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased — whole-repo static checks
+## Unreleased — whole-repo static checks, security audit (December 2026)
+
+Security audit (full report: `docs/security/AUDIT_2026-12.md`; every fix has a test that failed before it):
+- **Extension: the guard now runs before the page (High).** The content script was injected at `document_idle`
+  and listened on `document`, so a site sending from a `window` capture listener, or a user pressing Enter while
+  the page was still loading, sent the prompt unchecked. Now `run_at: document_start`, `all_frames: true`, and
+  every listener is a capture listener on `window`. Proven in Chromium (`tests/e2e/test_prompt_guard.py`).
+- **One policy for the whole request.** The safe version after a BLOCK, the check of the AI's answer in the
+  Secure AI Chat, the chat rewrite, the extension's policy preview and its vault pseudonym types used the
+  built-in defaults instead of the published policy version (canary / team overrides). They now use the rules
+  that decided the request.
+- **Dashboards decide on the routed path.** The sign-in redirect and the CSP read `request.url`, which Starlette
+  < 1.3 rebuilt from an unvalidated Host header (CVE-2026-48710 "BadHost", CVE-2026-54282). Middlewares use
+  `scope["path"]`; `starlette>=1.3.0`, `fastapi>=0.140`.
+- **Password hashing** raised to an OWASP scrypt setting (N=2^14, r=8, p=5; same memory). Existing hashes keep
+  working and are upgraded at the next sign-in (`password_rehashed` event).
+- **Hex-encoded secrets** (`3431…`, `0x…`, `34 31 …`) are decoded and checked like base64 ones.
+- **Safe Redirect store is bounded** (`MAX_PENDING` was declared but not enforced).
+- `pypdf>=6.21.4` (CVE-2026-119207). Dead constants removed (`policy.ACTION_RANK`, `scanner.SEP`).
+  `docs/architecture.md` extension layout corrected.
 
 Fixes found by the new checks:
 - **Admin "demo seed" crashed (500).** It called `executemany` on the connection; in psycopg 3 that is a cursor

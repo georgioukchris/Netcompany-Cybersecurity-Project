@@ -33,7 +33,8 @@
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
 │                             PDF, intelligence cases), integration/ (real PostgreSQL), e2e/ (real browser)
 ├── browser-extension/
-│   ├── chrome/, firefox/     MV3 builds (same code; only manifest.json differs)
+│   ├── src/                  the one source tree (background.js, prompt-guard.js, pseudonym-core.js, pages)
+│   ├── manifests/            chrome.json, firefox.json (MV3; the only per-browser difference)
 │   └── tests/                node --test
 ├── config/providers.json     single list of guarded AI services
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
