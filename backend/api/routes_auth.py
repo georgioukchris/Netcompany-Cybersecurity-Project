@@ -184,12 +184,11 @@ def auth_reset(body: ResetRequest, request: Request):
     check_same_origin(request)
     if (problem := auth.password_problem(body.password)):
         raise HTTPException(status_code=422, detail=problem)
-    link = auth.consume_reset(body.token)
+    # Link used, password set and every session ended: all or nothing.
+    link = auth.reset_password(body.token, body.password)
     if link is None:
         raise HTTPException(status_code=400, detail="Ο σύνδεσμος δεν είναι έγκυρος ή έχει λήξει. Ζήτησε νέο.")
     user_id = link["user_id"]
-    auth.set_password(user_id, body.password)
-    auth.delete_user_sessions(user_id)          # sign out everywhere
     if link["purpose"] == "invite":
         user = auth.get_user(user_id)
         if user:

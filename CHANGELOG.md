@@ -19,6 +19,24 @@ Fixes found by the new checks:
   `pytest.raises(Exception)` narrowed; `zip(strict=True)`.
 - Dead code removed (unused chart helper, unused content-script binding).
 
+Accounts, installs, admin console (review of auth.py / installs.py / routes_admin.py):
+- **"At least one active admin" is enforced by the database**, with the admin rows locked: two admins
+  demoting each other at the same moment can no longer leave none (the route check alone could).
+- **The sign-in rate limiter has bounded memory.** Checking an unknown e-mail stored an empty entry, so
+  attempts with random e-mails grew it forever; now only failures are stored, expired keys are dropped
+  and the total is capped.
+- **A reset / invitation link is used in one transaction** (link consumed, password set, sessions ended).
+- **Admin routes no longer turn every error into "database unavailable".** Database errors go through the
+  one handler in main.py (503, schema upgrade when needed); a bug stays a logged 500. New routes need no
+  try/except.
+- One column list per table query (`USER_COLS`, `INSTALL_COLS` / `PUBLIC_INSTALL_COLS`); console answers
+  never carry install secret hashes.
+- `ADMIN_EMAIL` can promote an existing account when `.env` has no password for it (a weak one still
+  blocks it).
+- Tests: real password hashing (never faked), sign-in / lock-out / reset / invitation over HTTP, admin
+  console and extension installs against PostgreSQL, the concurrent-demotion race, start-up accounts.
+  Shared integration fixtures in `tests/integration/conftest.py`.
+
 Checks (CI, all must pass): ruff with bug + security rules for the whole repo (`ruff.toml`), pyright on the
 backend, ESLint core rules incl. no-eval for front end and extension (`eslint.config.mjs`), actionlint, hadolint.
 

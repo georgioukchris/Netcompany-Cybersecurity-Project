@@ -21,14 +21,8 @@ import installs  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
-def real_database():
-    old = database.DATABASE_URL
-    database.close_pool()
-    database.DATABASE_URL = URL
-    database.init_db(attempts=10)
-    yield
-    database.close_pool()
-    database.DATABASE_URL = old
+def _owner(real_database):
+    """Every test here runs against the real database (fixture: tests/integration/conftest.py)."""
 
 
 def scalar(sql, params=()):

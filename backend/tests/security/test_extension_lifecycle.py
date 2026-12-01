@@ -97,7 +97,9 @@ def test_invalid_transition_and_missing_incident(monkeypatch):
     expect_status(lambda: action(monkeypatch, {"action": "ACKNOWLEDGE", "analyst": "ab"},
                                  error=TransitionError("RESOLVED is final")), 409)
     expect_status(lambda: action(monkeypatch, {"action": "ACKNOWLEDGE", "analyst": "ab"}, result=None), 404)
-    expect_status(lambda: action(monkeypatch, {"action": "ACKNOWLEDGE", "analyst": "ab"}, error=OSError("db")), 503)
+    # A database error is not turned into an HTTP error here: main.py's handler does that for every route.
+    with pytest.raises(OSError):
+        action(monkeypatch, {"action": "ACKNOWLEDGE", "analyst": "ab"}, error=OSError("db"))
 
 
 def test_incident_detail_includes_the_reporting_install(monkeypatch):

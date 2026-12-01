@@ -21,7 +21,7 @@ import ssl
 import threading
 import time
 from email.message import EmailMessage
-from typing import LiteralString
+from typing import Final, LiteralString
 
 import mfa
 
@@ -110,7 +110,8 @@ _DUMMY_HASH = hash_password(secrets.token_hex(8))  # same work when the user doe
 
 
 # ------------------------------------------------------------------ users
-USER_COLS = "id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password"
+# The account fields every query returns (one list: a new column is added here once).
+USER_COLS: Final = "id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password"
 
 
 def public_user(u: dict) -> dict:
@@ -119,7 +120,7 @@ def public_user(u: dict) -> dict:
 
 def get_user_by_email(email: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password, password_hash FROM app_users WHERE email = %s",
+        return conn.execute(f"SELECT {USER_COLS}, password_hash FROM app_users WHERE email = %s",  # noqa: S608  # nosec B608 - constant column list
                             (normalize_email(email),)).fetchone()
 
 
@@ -136,8 +137,8 @@ def create_user(email: str, name: str, role: str = "user", password: str | None 
         raise ValueError(msg)
     with get_connection() as conn:
         return one(conn.execute(
-            """INSERT INTO app_users (email, display_name, role, password_hash)
-                VALUES (%s, %s, %s, %s) RETURNING id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password""",
+            f"""INSERT INTO app_users (email, display_name, role, password_hash)
+                VALUES (%s, %s, %s, %s) RETURNING {USER_COLS}""",  # noqa: S608  # nosec B608 - constant column list
             (email, (name or email.split("@")[0])[:80], role,
              hash_password(password) if password else None)))
 
@@ -197,8 +198,10 @@ def ensure_first_admin() -> None:
     if active_admins_except(user["id"]) > 0:
         return
     # Never promote an account whose configured password is weak (e.g. the old test/test demo user).
+    # No password in .env = the account keeps its own, which was set under the policy.
     for prefix in ("ADMIN", "DEMO_USER"):
-        if normalize_email(os.getenv(f"{prefix}_EMAIL", "")) == email and password_problem(os.getenv(f"{prefix}_PASSWORD", "")):
+        configured = os.getenv(f"{prefix}_PASSWORD", "")
+        if normalize_email(os.getenv(f"{prefix}_EMAIL", "")) == email and configured and password_problem(configured):
             logger.error("Account %s was NOT made admin: its configured password does not meet the policy.", email)
             return
     update_user(user["id"], role="admin")
@@ -295,17 +298,35 @@ def create_reset(user_id: int, purpose: str = "reset") -> str:
     return token
 
 
-def consume_reset(token: str) -> dict | None:
-    """Single use: atomically marks the token used; returns {user_id, purpose} or None."""
+def reset_password(token: str, password: str) -> dict | None:
+    """Uses a reset / invitation link: in ONE transaction the link is consumed, the password set and
+    every session of the account ended. Returns {user_id, purpose}, or None for an invalid link
+    (then nothing changes). The caller checks the password policy first."""
     if not token or len(token) > 100:
         return None
-    with get_connection() as conn:
-        return conn.execute("""UPDATE password_resets SET used_at = NOW()
+    with get_connection() as conn, conn.transaction():
+        link = conn.execute("""UPDATE password_resets SET used_at = NOW()
                                WHERE token_hash = %s AND used_at IS NULL AND expires_at > NOW()
                                RETURNING user_id, purpose""", (token_hash(token),)).fetchone()
+        if link is None:
+            return None
+        conn.execute("UPDATE app_users SET password_hash = %s WHERE id = %s", (hash_password(password), link["user_id"]))
+        conn.execute("DELETE FROM user_sessions WHERE user_id = %s", (link["user_id"],))
+    return link
 
 
 # ------------------------------------------------------------------ user management (Admin Console)
+class LastAdminError(ValueError):
+    """The change would leave no active administrator."""
+
+
+def _keep_an_admin(conn, user_id: int) -> None:
+    """Inside a transaction: refuse if `user_id` is the only active admin. The active admins are
+    locked (FOR UPDATE), so two admins demoting each other at the same moment cannot both succeed."""
+    admins = conn.execute("SELECT id FROM app_users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE").fetchall()
+    if not any(a["id"] != user_id for a in admins):
+        raise LastAdminError("Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
+
 def log_activity(actor: str, action: str, target_email: str, detail: str | None = None) -> None:
     with get_connection() as conn:
         conn.execute("INSERT INTO account_activity (actor, action, target_email, detail) VALUES (%s, %s, %s, %s)",
@@ -332,7 +353,7 @@ def recent_activity(limit: int = 30) -> list[dict]:
 
 def get_user(user_id: int) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("SELECT id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password FROM app_users WHERE id = %s", (user_id,)).fetchone()
+        return conn.execute(f"SELECT {USER_COLS} FROM app_users WHERE id = %s", (user_id,)).fetchone()  # noqa: S608  # nosec B608 - constant column list
 
 
 def active_admins_except(user_id: int) -> int:
@@ -342,7 +363,13 @@ def active_admins_except(user_id: int) -> int:
 
 
 def update_user(user_id: int, role: str | None = None, disabled: bool | None = None, name: str | None = None) -> None:
-    with get_connection() as conn:
+    """Changes what is given. Raises LastAdminError (and changes nothing) if the last active admin
+    would lose admin access."""
+    with get_connection() as conn, conn.transaction():
+        current = conn.execute("SELECT role, disabled FROM app_users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
+        if current and current["role"] == "admin" and not current["disabled"] and (
+                (role is not None and role != "admin") or disabled is True):
+            _keep_an_admin(conn, user_id)
         if role is not None:
             conn.execute("UPDATE app_users SET role = %s WHERE id = %s", (role, user_id))
         if disabled is not None:
@@ -375,11 +402,15 @@ _ERASE_SQL: dict[tuple[str, str], LiteralString] = {(t, c): f"UPDATE {t} SET {c}
 
 def delete_user(user_id: int) -> str | None:
     """Deletes the account and anonymises its e-mail everywhere else, in one transaction.
-    Returns the label that replaced the e-mail (None if the user did not exist)."""
-    with get_connection() as conn:
-        row = conn.execute("SELECT email, display_name FROM app_users WHERE id = %s", (user_id,)).fetchone()
+    Returns the label that replaced the e-mail (None if the user did not exist). Raises
+    LastAdminError for the last active admin."""
+    with get_connection() as conn, conn.transaction():
+        row = conn.execute("SELECT email, display_name, role, disabled FROM app_users WHERE id = %s FOR UPDATE",
+                           (user_id,)).fetchone()
         if row is None:
             return None
+        if row["role"] == "admin" and not row["disabled"]:
+            _keep_an_admin(conn, user_id)
         label = erased_label(row["email"])
         for key in EMAIL_COLUMNS:
             conn.execute(_ERASE_SQL[key], (label, row["email"]))
@@ -416,21 +447,42 @@ def export_user_data(user_id: int) -> dict | None:
 
 # ------------------------------------------------------------------ rate limiting (per process)
 class RateLimiter:
-    def __init__(self, limit: int, window_s: int):
-        self.limit, self.window, self.hits, self.lock = limit, window_s, {}, threading.Lock()
+    """At most `limit` hits per key in a sliding window of `window_s` seconds, in memory.
 
-    def _recent(self, key):
-        now = time.monotonic()
-        self.hits[key] = [t for t in self.hits.get(key, []) if now - t < self.window]
-        return self.hits[key]
+    Memory is bounded: only hit() stores a key (checking an unknown key stores nothing), a key whose
+    hits have all expired is dropped, and above `max_keys` keys the expired ones are swept and then the
+    least recently hit are dropped. Otherwise sign-in attempts with random e-mails would grow it forever."""
 
-    def blocked(self, key) -> bool:
+    def __init__(self, limit: int, window_s: int, max_keys: int = 100_000):
+        self.limit, self.window, self.max_keys = limit, window_s, max_keys
+        self.hits: dict[str, list[float]] = {}
+        self.lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        hits = [t for t in self.hits.get(key, ()) if now - t < self.window]
+        if hits:
+            self.hits[key] = hits
+        else:
+            self.hits.pop(key, None)
+        return hits
+
+    def _sweep(self, now: float) -> None:
+        for key in [k for k, v in self.hits.items() if now - v[-1] >= self.window]:
+            del self.hits[key]
+        if len(self.hits) > self.max_keys:          # still too many: keep the most recently hit
+            keep = sorted(self.hits, key=lambda k: self.hits[k][-1])[-(self.max_keys * 9 // 10):]
+            self.hits = {k: self.hits[k] for k in keep}
+
+    def blocked(self, key: str) -> bool:
         with self.lock:
-            return len(self._recent(key)) >= self.limit
+            return len(self._recent(key, time.monotonic())) >= self.limit
 
-    def hit(self, key) -> None:
+    def hit(self, key: str) -> None:
         with self.lock:
-            self._recent(key).append(time.monotonic())
+            now = time.monotonic()
+            self.hits[key] = [*self._recent(key, now), now]
+            if len(self.hits) > self.max_keys:
+                self._sweep(now)
 
     def clear(self, key) -> None:
         with self.lock:
@@ -457,6 +509,8 @@ def login_failed(email: str, ip: str) -> None:
 
 def login_succeeded(email: str, ip: str) -> None:
     login_by_pair.clear(f"{email}|{ip}")
+
+
 reset_by_email = RateLimiter(3, 60 * 60)   # forgot-password e-mails per account / hour
 reset_by_ip = RateLimiter(20, 15 * 60)
 
@@ -488,5 +542,5 @@ def send_mail(to: str, subject: str, body: str) -> bool:
             server.send_message(msg)
         return True
     except (smtplib.SMTPException, OSError) as exc:     # OSError: DNS, refused, TLS, timeout
-        logger.warning("Password reset email could not be sent: %s", type(exc).__name__)
+        logger.warning("E-mail (reset / invitation) could not be sent: %s", type(exc).__name__)
         return False

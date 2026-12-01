@@ -3,12 +3,16 @@ The decision logic lives in credentials.py (pure, unit-tested)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, UTC
+from typing import Final
 
 import credentials as cred
 from database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
-INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
-    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version"""
+# One column list per use (a new column is added in one place):
+# INSTALL_COLS: everything, for credential checks; PUBLIC_INSTALL_COLS: no secret hashes, for the console.
+PUBLIC_INSTALL_COLS: Final = """id, install_uid, team_label, label, created_by, created_at, last_seen_at,
+    expires_at, revoked_at, revoked_reason, guard_state, extension_version"""
+INSTALL_COLS: Final = "secret_hash, previous_secret_hash, rotated_at, " + PUBLIC_INSTALL_COLS
 
 
 def create_enrollment_code(team_label: str, created_by: str) -> tuple[str, datetime]:
@@ -34,10 +38,9 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
         if row is None:
             return None
         install = one(conn.execute(
-            """INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
+            f"""INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
                     expires_at, extension_version)
-                VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
-    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""",
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING {PUBLIC_INSTALL_COLS}""",  # noqa: S608  # nosec B608 - constant column list
             (uid, cred.sha256(secret), row["team_label"], row["created_by"], cred.credential_expiry(),
              (extension_version or "")[:20] or None)))
         conn.execute("UPDATE enrollment_codes SET install_id = %s WHERE code_hash = %s",
@@ -47,8 +50,7 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
 
 def get_install_by_uid(uid: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("""SELECT id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
-    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version FROM extension_installs WHERE install_uid = %s""",
+        return conn.execute(f"SELECT {INSTALL_COLS} FROM extension_installs WHERE install_uid = %s",  # noqa: S608  # nosec B608 - constant column list
                             (uid,)).fetchone()
 
 
@@ -91,17 +93,15 @@ def rotate(install_id: int, current_hash: str) -> tuple[str, datetime] | None:
 
 def revoke(install_id: int, reason: str) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("""UPDATE extension_installs SET revoked_at = COALESCE(revoked_at, NOW()),
+        # Public columns only: the result goes back to the console.
+        return conn.execute(f"""UPDATE extension_installs SET revoked_at = COALESCE(revoked_at, NOW()),
                                     revoked_reason = COALESCE(revoked_reason, %s)
-                                WHERE id = %s RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
-    created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""", (reason[:120], install_id)).fetchone()
+                                WHERE id = %s RETURNING {PUBLIC_INSTALL_COLS}""", (reason[:120], install_id)).fetchone()  # noqa: S608  # nosec B608 - constant column list
 
 
 def list_installs() -> list[dict]:
     with get_connection() as conn:
-        return conn.execute("""SELECT id, install_uid, team_label, label, created_by, created_at, last_seen_at,
-                                      expires_at, revoked_at, revoked_reason, guard_state, extension_version
-                               FROM extension_installs ORDER BY created_at DESC LIMIT 500""").fetchall()
+        return conn.execute(f"SELECT {PUBLIC_INSTALL_COLS} FROM extension_installs ORDER BY created_at DESC LIMIT 500").fetchall()  # noqa: S608  # nosec B608 - constant column list
 
 
 def audit(actor: str, action: str, target: str, detail: str | None = None) -> None:

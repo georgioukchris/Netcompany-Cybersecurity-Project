@@ -1,7 +1,10 @@
-"""Admin console: incidents, DLP policy, intelligence, Shadow AI inventory."""
+"""Admin console: incidents, DLP policy, intelligence, Shadow AI inventory.
+
+Database errors are not caught here: main.py answers every psycopg error the same way (503, and a
+schema upgrade when tables/columns are missing), and a programming error stays a logged 500 instead
+of looking like an outage. A new route needs no try/except of its own."""
 import csv
 import io
-import logging
 from datetime import datetime, UTC
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -37,7 +40,6 @@ from intelligence import (
 )
 from policy import policy_rows
 
-logger = logging.getLogger("ai_shield")
 router = APIRouter()
 
 
@@ -53,13 +55,9 @@ def admin_incidents(status: str | None = None, risk: str | None = None, provider
     in triage order (highest risk, then longest waiting); everything else newest first.
     `stats` covers all incidents (not only this page): KPIs, MTTR, latest id (live updates)."""
     filters, triage = parse_filters(status, risk, provider, category, q, since, until)
-    try:
-        rows, total = search_incidents(filters, max(1, min(limit, 200)), max(0, min(offset, 100_000)), triage)
-        return {"incidents": [with_categories(r) for r in rows], "total": total, "stats": incident_stats(),
-                "resolution_categories": RESOLUTION_CATEGORIES}
-    except Exception as exc:
-        logger.exception("Could not load incidents")
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    rows, total = search_incidents(filters, max(1, min(limit, 200)), max(0, min(offset, 100_000)), triage)
+    return {"incidents": [with_categories(r) for r in rows], "total": total, "stats": incident_stats(),
+            "resolution_categories": RESOLUTION_CATEGORIES}
 
 
 CSV_MAX_ROWS = 10_000
@@ -93,11 +91,7 @@ def admin_incidents_csv(request: Request, status: str | None = None, risk: str |
     """CSV of the incidents matching the same filters as the queue (metadata only, at most
     CSV_MAX_ROWS rows, newest first). Opens in Excel (UTF-8 with BOM)."""
     filters, _ = parse_filters(status, risk, provider, category, q, since, until)
-    try:
-        rows, total = search_incidents(filters, CSV_MAX_ROWS, 0, False)
-    except Exception as exc:
-        logger.exception("Could not export incidents")
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    rows, total = search_incidents(filters, CSV_MAX_ROWS, 0, False)
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(CSV_COLUMNS)
@@ -113,25 +107,19 @@ def admin_incidents_csv(request: Request, status: str | None = None, risk: str |
 @router.get("/api/admin/incidents/{incident_id}", dependencies=[Depends(require_admin)])
 def admin_incident_detail(incident_id: int):
     """Full technical analysis for INVESTIGATE. Metadata only: no prompt, no values."""
-    try:
-        incident = get_incident(incident_id)
-        if incident is None:
-            raise HTTPException(status_code=404, detail="Incident not found")
-        related, provider_status = get_incident_context(incident)
-        return {
-            "incident": with_categories(incident),
-            "analysis": analyse_incident(incident, related, provider_status),
-            "activity": get_incident_activity(incident_id),
-            # Honeytoken hits: which protected document the text came from.
-            "leak_sources": honeytokens.hits_for_incident(incident_id),
-            # The extension install that reported it (revocable from the case view), if any.
-            "install": installs.get_install(incident["install_id"]) if incident.get("install_id") else None,
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Could not load incident detail")
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    incident = get_incident(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    related, provider_status = get_incident_context(incident)
+    return {
+        "incident": with_categories(incident),
+        "analysis": analyse_incident(incident, related, provider_status),
+        "activity": get_incident_activity(incident_id),
+        # Honeytoken hits: which protected document the text came from.
+        "leak_sources": honeytokens.hits_for_incident(incident_id),
+        # The extension install that reported it (revocable from the case view), if any.
+        "install": installs.get_install(incident["install_id"]) if incident.get("install_id") else None,
+    }
 
 
 @router.post("/api/admin/incidents/{incident_id}/actions", dependencies=[Depends(require_admin)])
@@ -156,9 +144,6 @@ def admin_incident_action(incident_id: int, request: IncidentActionRequest, http
         )
     except TransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("Could not update incident status")
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return {"incident": with_categories(updated)}
@@ -181,11 +166,7 @@ def admin_intelligence(hours: int = 24):
     if hours not in INTEL_WINDOWS:
         raise HTTPException(status_code=422, detail="hours must be 1, 24 or 168")
     bucket = INTEL_WINDOWS[hours]
-    try:
-        return build_intelligence(*get_intelligence_rows(hours, bucket), hours=hours, bucket_seconds=bucket)
-    except Exception as exc:
-        logger.exception("Could not build intelligence")
-        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return build_intelligence(*get_intelligence_rows(hours, bucket), hours=hours, bucket_seconds=bucket)
 
 
 @router.get("/api/admin/security-audit", dependencies=[Depends(require_admin)])
@@ -195,33 +176,21 @@ def admin_security_audit(limit: int = 100):
 
 @router.get("/api/admin/shadow/inventory", dependencies=[Depends(require_admin)])
 def admin_shadow_inventory():
-    try:
-        return {"tools": get_shadow_inventory()}
-    except Exception as exc:
-        logger.exception("Could not load Shadow AI inventory")
-        raise HTTPException(status_code=503, detail="Shadow AI inventory unavailable") from exc
+    return {"tools": get_shadow_inventory()}
 
 
 @router.get("/api/admin/shadow/events", dependencies=[Depends(require_admin)])
 def admin_shadow_events(limit: int = 100):
-    try:
-        return {"events": get_shadow_events(max(1, min(limit, 500)))}
-    except Exception as exc:
-        logger.exception("Could not load Shadow AI events")
-        raise HTTPException(status_code=503, detail="Shadow AI events unavailable") from exc
+    return {"events": get_shadow_events(max(1, min(limit, 500)))}
 
 
 @router.patch("/api/admin/shadow/tools/{tool_id}", dependencies=[Depends(require_admin)])
 def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, http_request: Request):
     actor, _ = admin_actor(http_request)
-    try:
-        tool = update_shadow_tool_status(tool_id, request.status)
-        handoffs.invalidate_status_cache()   # Safe Redirect sees the new status at once
-        if tool is not None:
-            installs.audit(actor, "AI_TOOL_STATUS", tool["domain"], request.status)
-    except Exception as exc:
-        logger.exception("Could not update Shadow AI policy")
-        raise HTTPException(status_code=503, detail="Could not update AI tool status") from exc
+    tool = update_shadow_tool_status(tool_id, request.status)
+    handoffs.invalidate_status_cache()   # Safe Redirect sees the new status at once
+    if tool is not None:
+        installs.audit(actor, "AI_TOOL_STATUS", tool["domain"], request.status)
     if tool is None:
         raise HTTPException(status_code=404, detail="AI tool not found")
     return {"tool": tool}
@@ -229,9 +198,4 @@ def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, htt
 
 @router.post("/api/admin/shadow/demo-seed", dependencies=[Depends(require_admin)])
 def admin_seed_shadow_demo():
-    try:
-        count = seed_demo_shadow_events()
-        return {"inserted": count, "source": "synthetic-demo"}
-    except Exception as exc:
-        logger.exception("Could not seed synthetic Shadow AI events")
-        raise HTTPException(status_code=503, detail="Could not create demo events") from exc
+    return {"inserted": seed_demo_shadow_events(), "source": "synthetic-demo"}

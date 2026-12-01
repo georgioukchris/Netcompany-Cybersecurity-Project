@@ -131,7 +131,10 @@ def admin_update_user(user_id: int, body: UserUpdateRequest, request: Request):
         raise HTTPException(status_code=409, detail="Δεν μπορείς να αφαιρέσεις τη δική σου πρόσβαση διαχειριστή.")
     if loses_admin and auth.active_admins_except(user_id) == 0:
         raise HTTPException(status_code=409, detail="Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
-    auth.update_user(user_id, body.role, body.disabled, body.name)
+    try:
+        auth.update_user(user_id, body.role, body.disabled, body.name)   # the database re-checks the last admin
+    except auth.LastAdminError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if body.role is not None and body.role != user["role"]:
         auth.log_activity(actor, "ROLE", user["email"], f"{ROLE_EL[user['role']]} → {ROLE_EL[body.role]}")
         auth.delete_user_sessions(user_id)          # privilege change: sign in again with the new role
@@ -162,7 +165,10 @@ def admin_delete_user(user_id: int, request: Request):
         raise HTTPException(status_code=409, detail="Δεν μπορείς να διαγράψεις τον δικό σου λογαριασμό.")
     if user["role"] == "admin" and not user["disabled"] and auth.active_admins_except(user_id) == 0:
         raise HTTPException(status_code=409, detail="Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
-    label = auth.delete_user(user_id)
+    try:
+        label = auth.delete_user(user_id)
+    except auth.LastAdminError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     # The e-mail is gone everywhere (GDPR erasure); the history names the anonymised label.
     auth.log_activity(actor, "DELETE", label or "deleted-user", ROLE_EL[user["role"]])
     security_log.event("user_deleted", actor=actor, user=label)
