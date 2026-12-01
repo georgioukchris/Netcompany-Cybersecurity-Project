@@ -26,3 +26,6 @@ SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UP
 
 -- The migration history is read-only for the API (it checks the version; only the owner migrates).
 SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON schema_migrations FROM %I', :'app_user') \gexec
+
+-- The audit ledger is append-only for the API: it can add entries, never change or remove them.
+SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON audit_ledger, audit_checkpoints FROM %I', :'app_user') \gexec

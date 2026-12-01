@@ -358,6 +358,8 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
                    VALUES (%s, %s, %s, %s, %s, %s)""",
             (incident_id, action, analyst, row["status"], to_status, note),
         )
+        import ledger                                   # lazy: ledger -> security_log -> (no database)
+        ledger.record(conn, "incident", action, analyst, f"incident:{incident_id}")
         return updated
 
 

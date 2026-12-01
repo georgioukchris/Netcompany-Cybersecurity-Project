@@ -21,6 +21,13 @@
   ],
   [
    "GET",
+   "/api/admin/audit/verify",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
    "/api/admin/honeytokens",
    [
     "require_admin"
@@ -199,6 +206,13 @@
   [
    "POST",
    "/api/admin/alerts/test",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/audit/checkpoint",
    [
     "require_admin"
    ]

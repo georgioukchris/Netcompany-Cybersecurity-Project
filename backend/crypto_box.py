@@ -32,6 +32,16 @@ def _derive(material: str) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=_INFO).derive(material.encode())
 
 
+def subkey(purpose: str) -> bytes:
+    """A separate 256-bit key for another use (e.g. keyed pseudonyms), derived from DATA_ENCRYPTION_KEY:
+    the encryption key itself is never reused for anything else."""
+    current = os.getenv("DATA_ENCRYPTION_KEY", "")
+    if not current:
+        raise RuntimeError("DATA_ENCRYPTION_KEY is not set")
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+                info=b"nexguard-subkey:" + purpose.encode()).derive(current.encode())
+
+
 def _keys() -> list[bytes]:
     current = os.getenv("DATA_ENCRYPTION_KEY", "")
     if not current:

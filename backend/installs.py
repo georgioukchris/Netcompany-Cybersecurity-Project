@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, UTC
 from typing import Final
 
 import credentials as cred
+import ledger
 from database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
 # One column list per use (a new column is added in one place):
@@ -106,9 +107,10 @@ def list_installs() -> list[dict]:
 
 def audit(actor: str, action: str, target: str, detail: str | None = None) -> None:
     """Security-policy audit trail (enrolments, revocations, policy changes). Never values or prompts."""
-    with get_connection() as conn:
+    with get_connection() as conn, conn.transaction():
         conn.execute("""INSERT INTO security_policy_audit (actor, action, target, detail)
                         VALUES (%s, %s, %s, %s)""", (actor[:254], action[:40], target[:120], (detail or None) and detail[:300]))
+        ledger.record(conn, "policy", action, actor, target)
 
 
 def recent_audit(limit: int = 100) -> list[dict]:

@@ -13,11 +13,13 @@ from fastapi.responses import Response
 import handoffs
 import honeytokens
 import installs
+import ledger
 import security_log
 from api.deps import admin_actor, require_admin, session_user_from
 from api.incident_filters import parse_filters
 from api.schemas import IncidentActionRequest, ShadowToolStatusRequest
 from database import (
+    get_connection,
     TransitionError,
     get_incident,
     get_incident_activity,
@@ -199,3 +201,23 @@ def admin_update_shadow_tool(tool_id: int, request: ShadowToolStatusRequest, htt
 @router.post("/api/admin/shadow/demo-seed", dependencies=[Depends(require_admin)])
 def admin_seed_shadow_demo():
     return {"inserted": seed_demo_shadow_events(), "source": "synthetic-demo"}
+
+
+@router.get("/api/admin/audit/verify", dependencies=[Depends(require_admin)])
+def admin_audit_verify():
+    """Recompute the audit ledger's hash chain and check every checkpoint (see ledger.py)."""
+    with get_connection() as conn:
+        result = ledger.verify(conn)
+    return {**result, "public_key": ledger.public_key()}
+
+
+@router.post("/api/admin/audit/checkpoint", dependencies=[Depends(require_admin)])
+def admin_audit_checkpoint(request: Request):
+    """Record (and sign, with LEDGER_SIGNING_KEY) the current head of the ledger; copied to the SIEM."""
+    actor, _ = admin_actor(request)
+    with get_connection() as conn, conn.transaction():
+        cp = ledger.checkpoint(conn)
+    security_log.event("audit_checkpoint_requested", actor=actor)
+    if cp is None:
+        raise HTTPException(status_code=409, detail="Το ledger είναι κενό.")
+    return cp

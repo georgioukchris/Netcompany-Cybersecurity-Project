@@ -23,6 +23,7 @@ import time
 from email.message import EmailMessage
 from typing import Final, LiteralString
 
+import ledger
 import mfa
 
 from database import LAST_SEEN_RESOLUTION_S, get_connection, one
@@ -332,9 +333,11 @@ def _keep_an_admin(admins: set[int], user_id: int) -> None:
         raise LastAdminError("Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
 
 def log_activity(actor: str, action: str, target_email: str, detail: str | None = None) -> None:
-    with get_connection() as conn:
+    """Account history (readable, erasable) + the same action in the tamper-evident ledger, atomically."""
+    with get_connection() as conn, conn.transaction():
         conn.execute("INSERT INTO account_activity (actor, action, target_email, detail) VALUES (%s, %s, %s, %s)",
                      (actor[:254], action, target_email[:254], (detail or None) and detail[:200]))
+        ledger.record(conn, "account", action, actor, target_email)
 
 
 def list_users() -> list[dict]:
