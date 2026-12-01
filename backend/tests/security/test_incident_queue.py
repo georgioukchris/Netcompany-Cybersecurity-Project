@@ -33,9 +33,10 @@ def test_filters_are_parsed_and_validated():
     assert f["statuses"] == ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"] and triage
     assert f["risk"] == "CRITICAL" and "API_SECRET" in f["types"] and f["provider"] == "chatgpt"
     assert parse_filters(status="RESOLVED")[1] is False and "statuses" not in parse_filters()[0]
-    assert parse_filters(category="THREAT")[0]["types"] == ["PROMPT_INJECTION", "UNAPPROVED_AI_TOOL"]
+    threat = ["OBFUSCATED_TEXT", "PROMPT_INJECTION", "UNAPPROVED_AI_TOOL", "UNINSPECTABLE_FILE"]   # evasion included
+    assert parse_filters(category="THREAT")[0]["types"] == threat
     assert parse_filters(category="THREAT")[0]["types_path"] == \
-        '$[*] ? (@.type == "PROMPT_INJECTION" || @.type == "UNAPPROVED_AI_TOOL")'
+        "$[*] ? (" + " || ".join(f'@.type == "{t}"' for t in threat) + ")"
     for bad in ({"status": "DELETED"}, {"risk": "EXTREME"}, {"category": "X"}, {"since": "yesterday"}, {"provider": "x" * 101}):
         expect_status(lambda b=bad: parse_filters(**b), 422)
 

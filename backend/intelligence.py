@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from datatypes import TYPES
 from policy import rule_for
 
 # The five business-level categories shown in the Technical Dashboard.
@@ -16,37 +17,35 @@ CATEGORIES: dict[str, dict[str, Any]] = {
         "label": "Personal Data",
         "label_el": "Προσωπικά δεδομένα",
         "examples": "Ονόματα, email, κινητά, διευθύνσεις, ΑΦΜ, ΑΜΚΑ, Π.Α., ταυτότητες, διαβατήρια",
-        "types": ["PERSON_NAME", "EMAIL", "PHONE", "ADDRESS", "AFM", "AMKA", "PERSONAL_NUMBER", "ID_CARD", "PASSPORT"],
     },
     "FINANCIAL": {
         "label": "Financial Data",
         "label_el": "Οικονομικά δεδομένα",
         "examples": "IBAN, BIC/SWIFT, λογαριασμοί, κάρτες (PAN, λήξη, CVV), μισθοδοσίες, τιμολόγια, φορολογικά",
-        "types": ["IBAN", "BIC_SWIFT", "ACCOUNT_NUMBER", "CREDIT_CARD", "CARD_MASKED", "CARD_CVV", "CARD_EXPIRY",
-                  "FINANCIAL_SALARY", "FINANCIAL_DOCUMENT"],
     },
     "CREDENTIALS": {
         "label": "Credentials",
         "label_el": "Διαπιστευτήρια",
         "examples": "Passwords, API keys (AWS, Google Cloud, Stripe), JWT, private keys (.pem), DB connection strings",
-        "types": ["API_SECRET", "PASSWORD", "PRIVATE_KEY", "CONNECTION_STRING"],
     },
     "BUSINESS": {
         "label": "Business Data",
         "label_el": "Εταιρικά δεδομένα",
         "examples": "Συμβάσεις, NDA, M&A, εμπιστευτικά emails διοίκησης, αδημοσίευτα δελτία τύπου, κώδικας",
-        "types": ["CONFIDENTIAL", "LEGAL_DOCUMENT", "INTERNAL_COMMS", "SOURCE_CODE", "PROTECTED_DOCUMENT"],
     },
     "MEDICAL": {
         "label": "Medical Data",
         "label_el": "Ιατρικά δεδομένα",
         "examples": "Διαγνώσεις, φάρμακα, εξετάσεις, γνωματεύσεις, βιομετρικά & γενετικά (GDPR άρθρο 9)",
-        "types": ["HEALTH_DATA", "BIOMETRIC_DATA"],
     },
 }
+# The types of each category come from the catalogue (datatypes.py).
+for _key, _cat in CATEGORIES.items():
+    _cat["types"] = [t.key for t in TYPES if t.category == _key]
 CATEGORY_ORDER = ["PERSONAL", "FINANCIAL", "CREDENTIALS", "BUSINESS", "MEDICAL"]
 TYPE_TO_CATEGORY = {t: key for key, c in CATEGORIES.items() for t in c["types"]}
-THREAT_TYPES = {"PROMPT_INJECTION", "UNAPPROVED_AI_TOOL"}
+# Attack / evasion signals (prompt injection, hidden characters, unreadable files, unapproved AI).
+THREAT_TYPES = {t.key for t in TYPES if t.category == "THREAT"}
 
 SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 # Category priority when severities tie: the costliest leak first.
@@ -73,7 +72,7 @@ RECOMMENDATIONS = {
     "FINANCIAL": "Επιβεβαίωσε ότι η ομάδα έχει επιχειρησιακό λόγο να επεξεργάζεται οικονομικά στοιχεία πελατών με AI.",
     "PERSONAL": "Έλεγξε αν η επεξεργασία προσωπικών δεδομένων με AI καλύπτεται από την πολιτική και το αρχείο δραστηριοτήτων.",
     "BUSINESS": "Ενημέρωσε την ομάδα για τη χρήση εμπιστευτικών εταιρικών πληροφοριών σε εξωτερικά AI εργαλεία.",
-    "THREAT": "Πιθανή prompt injection: έλεγξε την προέλευση του περιεχομένου που επικολλήθηκε.",
+    "THREAT": "Σήμα επίθεσης ή απόκρυψης (prompt injection, αόρατοι χαρακτήρες, αρχείο που δεν ελέγχεται, μη εγκεκριμένο AI): έλεγξε την προέλευση και την πρόθεση.",
 }
 
 

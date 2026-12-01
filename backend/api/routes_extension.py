@@ -7,6 +7,7 @@ import access
 import file_scan
 import installs
 import limits
+import policy
 import security_log
 from api.deps import admin_actor, client_ip, require_admin, require_extension
 from api.schemas import EnrollCodeRequest
@@ -18,7 +19,7 @@ router = APIRouter()
 # The SERVER is the source of truth for the extension's security settings. The extension
 # cannot switch Prompt Guard off; it applies this policy and fails closed without it.
 EXTENSION_POLICY = {
-    "policy_version": "2026-11-29.1",
+    "policy_version": policy.POLICY_VERSION,      # content hash of the DLP rules in force
     "prompt_guard_required": True,
     "user_can_disable": False,
     "file_inspection_required": True,

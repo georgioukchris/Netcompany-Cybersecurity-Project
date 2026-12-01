@@ -26,6 +26,8 @@ import unicodedata
 from typing import Any
 from collections.abc import Callable
 
+from datatypes import TYPES
+
 # --------------------------------------------------------------------------
 # Normalisation
 # --------------------------------------------------------------------------
@@ -656,18 +658,8 @@ SOURCE_CODE_PATTERN = re.compile(
 
 SENSITIVE_TYPES = {d["type"] for d in DETECTORS}
 
-# Prefix used for reversible pseudonyms, e.g. PERSON_NAME -> [PERSON_001].
-TOKEN_PREFIX = {
-    "PERSON_NAME": "PERSON", "AFM": "AFM", "AMKA": "AMKA", "ID_CARD": "ID",
-    "EMAIL": "EMAIL", "PHONE": "PHONE", "ADDRESS": "ADDRESS", "IBAN": "IBAN",
-    "ACCOUNT_NUMBER": "ACCOUNT", "CREDIT_CARD": "CARD", "CARD_CVV": "CVV",
-    "CARD_EXPIRY": "CARD_EXPIRY", "FINANCIAL_SALARY": "AMOUNT", "API_SECRET": "SECRET",
-    "PASSWORD": "PASSWORD", "PRIVATE_KEY": "PRIVATE_KEY", "CONNECTION_STRING": "CONNECTION",
-    "HEALTH_DATA": "HEALTH", "CONFIDENTIAL": "CONFIDENTIAL",
-    "PASSPORT": "PASSPORT", "PERSONAL_NUMBER": "PA", "BIC_SWIFT": "BIC", "CARD_MASKED": "CARD",
-    "FINANCIAL_DOCUMENT": "FIN_DOC", "BIOMETRIC_DATA": "BIOMETRIC",
-    "LEGAL_DOCUMENT": "LEGAL", "INTERNAL_COMMS": "INTERNAL",
-}
+# Prefix used for reversible pseudonyms, e.g. PERSON_NAME -> [PERSON_001] (from the type catalogue).
+TOKEN_PREFIX = {t.key: t.prefix for t in TYPES if t.prefix}
 
 
 # --------------------------------------------------------------------------
