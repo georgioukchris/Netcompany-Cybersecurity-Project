@@ -11,6 +11,7 @@ from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 import auth
 import config_check
 import mfa
+from security.helpers import expire_state
 from api import routes_auth, routes_account
 
 RFC_SECRET = base64.b32encode(b"12345678901234567890").decode()
@@ -119,7 +120,6 @@ def flow(db, monkeypatch):
     monkeypatch.setattr(auth, "login_by_pair", auth.RateLimiter(5, 900))
     monkeypatch.setattr(auth, "login_by_email", auth.RateLimiter(50, 900))
     monkeypatch.setattr(auth, "login_by_ip", auth.RateLimiter(30, 900))
-    monkeypatch.setattr(mfa, "_challenges", {})
     monkeypatch.delenv("ADMIN_MFA", raising=False)
     return store
 
@@ -188,8 +188,7 @@ def test_users_without_mfa_and_optional_mode_sign_in_directly(flow, monkeypatch)
 def test_expired_or_unknown_challenge_is_refused(flow, monkeypatch):
     expect_status(lambda: second_step("x" * 40, "123456"), 401)
     token = login("admin@example.com")["mfa_token"]
-    for c in mfa._challenges.values():
-        c["expires"] = 0
+    expire_state()
     expect_status(lambda: second_step(token, flow.code(1)), 401)
 
 

@@ -30,3 +30,12 @@ def schema_sql() -> str:
     from pathlib import Path
     folder = Path(__file__).resolve().parents[3] / "database" / "migrations"
     return "\n".join(p.read_text(encoding="utf-8") for p in sorted(folder.glob("[0-9][0-9][0-9][0-9]_*.sql")))
+
+
+def expire_state() -> None:
+    """Let every entry of the (memory) state store expire now."""
+    import state
+    store = state.get_store()
+    for space in store._kv.values():
+        for key, (_, value) in list(space.items()):
+            space[key] = (0.0, value)

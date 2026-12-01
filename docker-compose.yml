@@ -72,6 +72,9 @@ services:
       DATABASE_URL: postgresql://${APP_DB_USER:-nexguard_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
       DB_MIGRATE: "false"
       POSTGRES_PASSWORD: ""
+      # Short-lived shared state (MFA sign-ins, Safe Redirect, rate limits, alert outbox) in PostgreSQL:
+      # survives restarts and allows WEB_CONCURRENCY > 1. "memory" = this process only.
+      STATE_BACKEND: ${STATE_BACKEND:-postgres}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

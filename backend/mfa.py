@@ -18,12 +18,12 @@ import hmac
 import os
 import secrets
 import struct
-import threading
 import time
 from urllib.parse import quote
 
 import crypto_box
 import security_log
+import state
 from database import get_connection, one
 
 ISSUER = "NexGuard"
@@ -192,8 +192,8 @@ def disable(user_id: int) -> None:
 
 
 # ------------------------------------------------------------------ pending sign-ins
-_lock = threading.Lock()
-_challenges: dict[str, dict] = {}
+# Kept in the shared state store (state.py): one worker or many, memory or PostgreSQL.
+CHALLENGE_NS = "mfa_challenge"
 
 
 def _digest(token: str) -> str:
@@ -202,28 +202,19 @@ def _digest(token: str) -> str:
 
 def new_challenge(user_id: int, remember: bool, next_path: str | None, setup: bool) -> str:
     token = secrets.token_urlsafe(32)
-    now = time.monotonic()
-    with _lock:
-        for k in [k for k, v in _challenges.items() if v["expires"] < now]:
-            del _challenges[k]
-        if len(_challenges) > 5000:
-            del _challenges[min(_challenges, key=lambda k: _challenges[k]["expires"])]
-        _challenges[_digest(token)] = {"user_id": user_id, "remember": remember, "next": next_path,
-                                       "setup": setup, "attempts": 0, "expires": now + CHALLENGE_TTL_S}
+    state.get_store().put(CHALLENGE_NS, _digest(token), {"user_id": user_id, "remember": remember, "next": next_path,
+                                                         "setup": setup, "attempts": 0}, CHALLENGE_TTL_S)
     return token
 
 
 def get_challenge(token: str) -> dict | None:
     """The pending sign-in, counting this attempt; None when unknown, expired or out of attempts."""
-    with _lock:
-        c = _challenges.get(_digest(token or ""))
-        if not c or c["expires"] < time.monotonic() or c["attempts"] >= CHALLENGE_ATTEMPTS:
-            _challenges.pop(_digest(token or ""), None)
-            return None
-        c["attempts"] += 1
-        return dict(c)
+    def count(c: dict) -> dict | None:
+        if c["attempts"] >= CHALLENGE_ATTEMPTS:
+            return None                       # out of attempts: forgotten
+        return {**c, "attempts": c["attempts"] + 1}
+    return state.get_store().update(CHALLENGE_NS, _digest(token or ""), count)
 
 
 def end_challenge(token: str) -> None:
-    with _lock:
-        _challenges.pop(_digest(token or ""), None)
+    state.get_store().delete(CHALLENGE_NS, _digest(token or ""))

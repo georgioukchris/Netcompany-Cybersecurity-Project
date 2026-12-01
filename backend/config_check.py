@@ -103,13 +103,25 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
                         "credentials μέσω enrolment code (Admin Console → Extensions)")
     if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
         problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
-    # Pending MFA sign-ins, Safe Redirect links and rate limits live in this process's memory:
-    # with several worker processes they would fail at random. One worker until a shared store exists.
+    # Pending MFA sign-ins, Safe Redirect links, rate limits and alert de-duplication live in the state
+    # store (state.py). In memory (the default) several worker processes would fail at random; with
+    # STATE_BACKEND=postgres they are shared, so several workers / containers are fine.
+    backend = (env.get("STATE_BACKEND") or "memory").strip().lower()
+    if backend not in ("memory", "postgres"):
+        problems.append("STATE_BACKEND πρέπει να είναι memory ή postgres")
     workers = (env.get("WEB_CONCURRENCY") or "1").strip()
-    if workers not in ("", "1"):
-        problems.append("WEB_CONCURRENCY πρέπει να είναι 1: οι εκκρεμείς συνδέσεις MFA, οι σύνδεσμοι Safe Redirect "
-                        "και τα όρια ρυθμού κρατιούνται στη μνήμη του process (για περισσότερη κίνηση: περισσότερα "
-                        "containers πίσω από load balancer με sticky sessions)")
+    if workers not in ("", "1") and backend != "postgres":
+        problems.append("WEB_CONCURRENCY > 1 χρειάζεται STATE_BACKEND=postgres: αλλιώς οι εκκρεμείς συνδέσεις MFA, "
+                        "οι σύνδεσμοι Safe Redirect και τα όρια ρυθμού κρατιούνται στη μνήμη κάθε process")
+    if raw := (env.get("LEDGER_SIGNING_KEY") or "").strip():
+        import base64
+        import binascii
+        try:
+            ok = len(base64.b64decode(raw, validate=True)) == 32
+        except (binascii.Error, ValueError):
+            ok = False
+        if not ok:
+            problems.append("LEDGER_SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
     problems.extend(alerts.config_problems(env))
     try:
         security_log.syslog_target(env.get("SECURITY_LOG_SYSLOG"))

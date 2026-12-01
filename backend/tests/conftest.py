@@ -14,6 +14,8 @@ import os
 import sys
 import types
 
+import pytest
+
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
 # Test-only key for encryption at rest (crypto_box.py); production keys come from .env.
@@ -73,3 +75,10 @@ def pytest_sessionfinish(session, exitstatus):
     if path:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(_RESULTS, fh, ensure_ascii=False, indent=1)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_state_store():
+    """Every test starts with an empty short-lived state store (state.py, memory backend)."""
+    import state
+    state.use(state.MemoryStore())

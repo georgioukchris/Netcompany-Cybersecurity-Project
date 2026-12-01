@@ -22,9 +22,10 @@ import os
 import threading
 import time
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, UTC
 from urllib.parse import urlparse
+
+import state
 
 logger = logging.getLogger("ai_shield")
 
@@ -111,7 +112,6 @@ CHANNELS: list = [WebhookChannel(), EmailChannel()]
 
 
 # ------------------------------------------------------------------ dispatch
-_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="alerts")
 _lock = threading.Lock()
 _recent: dict[tuple[str, str], float] = {}
 _sent_times: list[float] = []
@@ -119,6 +119,12 @@ _sent_times: list[float] = []
 
 def _allowed(event: str, key: str, now: float) -> bool:
     dedup, per_hour = _env_int("ALERT_DEDUP_SECONDS", 300), _env_int("ALERT_MAX_PER_HOUR", 30)
+    store = state.get_store()
+    if store.persistent:                # shared by every worker / container
+        if store.hits("alert_rate", "all", 3600) >= per_hour or not store.first("alert_dedup", f"{event}|{key}", dedup):
+            return False
+        store.hits("alert_rate", "all", 3600, add=True)
+        return True
     with _lock:
         for k, t in list(_recent.items()):
             if now - t > dedup:
@@ -146,14 +152,19 @@ def build(event: str, **fields) -> dict:
     return alert
 
 
-def _deliver(event: str, fields: dict) -> None:
+def _with_documents(event: str, fields: dict) -> dict:
     if event == "honeytoken_hit" and fields.get("incident_id") and "documents" not in fields:
         try:
             import honeytokens
             fields["documents"] = [h["label"] for h in honeytokens.hits_for_incident(fields["incident_id"])]
         except Exception:
             logger.exception("Alert: could not read the honeytoken labels")
-    alert = build(event, **fields)
+    return fields
+
+
+def _deliver(event: str, fields: dict) -> None:
+    """Memory backend: every configured channel, with in-process retries (RETRY_WAITS_S)."""
+    alert = build(event, **_with_documents(event, fields))
     for channel in CHANNELS:
         if not channel.configured():
             continue
@@ -179,8 +190,30 @@ def notify(event: str, key: str = "", **fields) -> bool:
         if not _allowed(event, key or str(fields.get("incident_id", "")), time.monotonic()):
             logger.info("Alert %s suppressed (duplicate or hourly limit)", event)
             return False
-        _pool.submit(_deliver, event, dict(fields))
+        store = state.get_store()
+        if store.persistent:
+            # Durable outbox: one item per channel, so a retry never re-sends to a channel that got it.
+            for channel in CHANNELS:
+                if channel.configured():
+                    store.enqueue("alert", {"event": event, "fields": dict(fields), "channel": channel.name})
+        else:
+            store.enqueue("alert", {"event": event, "fields": dict(fields)})
         return True
     except Exception:
         logger.exception("Alert could not be queued")
         return False
+
+
+def _deliver_item(item: dict) -> None:
+    """Outbox handler. With a channel: one attempt on that channel (a failure raises, the outbox retries
+    with back-off and finally gives up and reports). Without: the in-process delivery of the memory backend."""
+    if "channel" not in item:
+        _deliver(item["event"], item["fields"])
+        return
+    channel = next((c for c in CHANNELS if c.name == item["channel"]), None)
+    if channel is None or not channel.configured():
+        return                                  # channel removed since: nothing to do
+    channel.send(build(item["event"], **_with_documents(item["event"], dict(item["fields"]))))
+
+
+state.on("alert", _deliver_item)

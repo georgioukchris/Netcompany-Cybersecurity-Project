@@ -25,6 +25,7 @@ from typing import Final, LiteralString
 
 import ledger
 import mfa
+import state
 
 from database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
@@ -456,10 +457,18 @@ class RateLimiter:
     hits have all expired is dropped, and above `max_keys` keys the expired ones are swept and then the
     least recently hit are dropped. Otherwise sign-in attempts with random e-mails would grow it forever."""
 
-    def __init__(self, limit: int, window_s: int, max_keys: int = 100_000):
-        self.limit, self.window, self.max_keys = limit, window_s, max_keys
+    def __init__(self, limit: int, window_s: int, max_keys: int = 100_000, name: str | None = None):
+        self.limit, self.window, self.max_keys, self.name = limit, window_s, max_keys, name
         self.hits: dict[str, list[float]] = {}
         self.lock = threading.Lock()
+
+    def _shared(self):
+        """A named limiter counts in the shared state store when it is persistent (several workers);
+        otherwise in this process (the bounded dict below)."""
+        if self.name is None:
+            return None
+        store = state.get_store()
+        return store if store.persistent else None
 
     def _recent(self, key: str, now: float) -> list[float]:
         hits = [t for t in self.hits.get(key, ()) if now - t < self.window]
@@ -477,10 +486,15 @@ class RateLimiter:
             self.hits = {k: self.hits[k] for k in keep}
 
     def blocked(self, key: str) -> bool:
+        if shared := self._shared():
+            return shared.hits(f"rl:{self.name}", key, self.window) >= self.limit
         with self.lock:
             return len(self._recent(key, time.monotonic())) >= self.limit
 
     def hit(self, key: str) -> None:
+        if shared := self._shared():
+            shared.hits(f"rl:{self.name}", key, self.window, add=True)
+            return
         with self.lock:
             now = time.monotonic()
             self.hits[key] = [*self._recent(key, now), now]
@@ -488,6 +502,9 @@ class RateLimiter:
                 self._sweep(now)
 
     def clear(self, key) -> None:
+        if shared := self._shared():
+            shared.clear_hits(f"rl:{self.name}", key)
+            return
         with self.lock:
             self.hits.pop(key, None)
 
@@ -495,9 +512,9 @@ class RateLimiter:
 # Wrong passwords / codes. The tight limit is per account AND client IP, so somebody who knows an
 # admin's email cannot lock that admin out from elsewhere; a looser per-account limit stops
 # distributed guessing, and a per-IP limit stops one client trying many accounts.
-login_by_pair = RateLimiter(5, 15 * 60)      # 5 per (account, IP) / 15 min
-login_by_email = RateLimiter(50, 15 * 60)    # 50 per account from all IPs / 15 min
-login_by_ip = RateLimiter(30, 15 * 60)       # 30 per IP over all accounts / 15 min
+login_by_pair = RateLimiter(5, 15 * 60, name="login_pair")      # 5 per (account, IP) / 15 min
+login_by_email = RateLimiter(50, 15 * 60, name="login_email")   # 50 per account from all IPs / 15 min
+login_by_ip = RateLimiter(30, 15 * 60, name="login_ip")         # 30 per IP over all accounts / 15 min
 
 
 def login_blocked(email: str, ip: str) -> bool:
@@ -514,8 +531,8 @@ def login_succeeded(email: str, ip: str) -> None:
     login_by_pair.clear(f"{email}|{ip}")
 
 
-reset_by_email = RateLimiter(3, 60 * 60)   # forgot-password e-mails per account / hour
-reset_by_ip = RateLimiter(20, 15 * 60)
+reset_by_email = RateLimiter(3, 60 * 60, name="reset_email")   # forgot-password e-mails per account / hour
+reset_by_ip = RateLimiter(20, 15 * 60, name="reset_ip")
 
 
 # ------------------------------------------------------------------ email

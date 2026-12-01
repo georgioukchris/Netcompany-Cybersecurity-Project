@@ -24,6 +24,7 @@ import config_check
 import limits
 import retention
 import security_log
+import state
 from api import (
     routes_admin,
     routes_alerts,
@@ -76,10 +77,16 @@ async def lifespan(_: FastAPI):
         logger.info("Security events are also forwarded to the SIEM (SECURITY_LOG_SYSLOG).")
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
     purger = asyncio.create_task(retention.run_daily())   # data retention: now, then daily
+    store = state.get_store()
+    if store.persistent:
+        store.start()                                      # durable outbox worker (alerts) + housekeeping
+        logger.info("Shared state in PostgreSQL (STATE_BACKEND=postgres): several workers are supported.")
     try:
         yield
     finally:
         purger.cancel()
+        if store.persistent:
+            store.stop()
         await run_in_threadpool(close_pool)
 
 _DEBUG = DEBUG

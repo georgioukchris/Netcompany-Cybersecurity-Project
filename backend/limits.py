@@ -91,7 +91,9 @@ class TokenBucket:
     """Per-key token bucket: `rate` requests per `per` seconds, bursts up to `burst`.
     Thread-safe; idle keys are pruned so memory stays bounded."""
 
-    def __init__(self, rate: int, per: float, burst: int | None = None, max_keys: int = 50_000):
+    def __init__(self, rate: int, per: float, burst: int | None = None, max_keys: int = 50_000,
+                 name: str | None = None):
+        self.name, self.rate, self.per = name, rate, per
         self.capacity = float(burst or rate)
         self.refill = rate / per
         self.max_keys = max_keys
@@ -99,6 +101,15 @@ class TokenBucket:
         self._lock = threading.Lock()
 
     def allow(self, key: str, cost: float = 1.0, now: float | None = None) -> bool:
+        if self.name is not None and now is None:
+            import state                           # lazy: state -> database
+            store = state.get_store()
+            if store.persistent:
+                # Shared by every worker: at most `rate` requests per `per` seconds (sliding window).
+                if store.hits(f"tb:{self.name}", key, self.per) >= self.rate:
+                    return False
+                store.hits(f"tb:{self.name}", key, self.per, add=True)
+                return True
         now = time.monotonic() if now is None else now
         with self._lock:
             tokens, last = self._buckets.get(key, (self.capacity, now))
@@ -145,9 +156,9 @@ class ConcurrencyGate:
 
 
 # Shared instances used by the API.
-scan_rate = TokenBucket(rate=60, per=60, burst=20)          # text scans per client
-file_rate = TokenBucket(rate=10, per=60, burst=5)           # file scans per client
-enroll_rate = TokenBucket(rate=10, per=900, burst=5)        # enrolment attempts per IP
+scan_rate = TokenBucket(rate=60, per=60, burst=20, name="scan")        # text scans per client
+file_rate = TokenBucket(rate=10, per=60, burst=5, name="file")        # file scans per client
+enroll_rate = TokenBucket(rate=10, per=900, burst=5, name="enroll")      # enrolment attempts per IP
 text_gate = ConcurrencyGate(slots=8)
 file_gate = ConcurrencyGate(slots=2, wait_seconds=5.0)
 

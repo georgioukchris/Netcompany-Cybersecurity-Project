@@ -5,75 +5,70 @@ agrees, the extension sends the prompt here and gets a one-time link /app/#hando
 The User Dashboard redeems the token (signed-in user) and puts the prompt in its input box; it
 is never sent automatically, and sending it runs the normal scan + pseudonymisation.
 
-- The prompt is kept ONLY in this process's memory, for HANDOFF_TTL_SECONDS, and is deleted
-  when redeemed (single use). It is never written to the database or logs.
+- The prompt is kept for HANDOFF_TTL_SECONDS in the short-lived state store (state.py: this process's
+  memory, or with STATE_BACKEND=postgres an UNLOGGED table that backups skip), always encrypted with
+  DATA_ENCRYPTION_KEY and bound to its token, and deleted when redeemed (single use). It is never
+  written to the incident tables or logs.
 - The token travels in the URL fragment, which browsers do not send to servers; the dashboard
   removes it from the address bar at once, and a used or expired token is worthless.
 - The database keeps metadata only (provider, team, created / redeemed, by whom) for the
   Admin Console metrics.
-- Several backend processes would need a shared store (e.g. Redis) instead of _store.
 """
 import hashlib
 import secrets
 import threading
 import time
 
+import crypto_box
+import state
 from database import get_connection, one
 
 HANDOFF_TTL_SECONDS = 120
 MAX_PENDING = 2000
 STATUS_RANK = {"APPROVED": 0, "REVIEW": 1, "UNAPPROVED": 2}
 
+HANDOFF_NS = "handoff"
 _lock = threading.Lock()
-_store: dict[str, dict] = {}
 
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _prune(now: float) -> None:
-    for key in [k for k, v in _store.items() if v["expires"] <= now]:
-        del _store[key]
-
-
 def create(prompt: str, provider_key: str, team_label: str | None, install_id: int | None) -> str:
-    """Stores the prompt in memory and returns the one-time token."""
+    """Keeps the prompt for HANDOFF_TTL_SECONDS in the shared state store (state.py), encrypted with
+    DATA_ENCRYPTION_KEY and bound to the token, and returns the one-time token. The database row holds
+    metadata only."""
     with get_connection() as conn:
         row = one(conn.execute(
             "INSERT INTO safe_handoffs (provider_key, team_label, install_id) VALUES (%s, %s, %s) RETURNING id",
             (provider_key, team_label, install_id)))
     token = secrets.token_urlsafe(24)
-    now = time.monotonic()
-    with _lock:
-        _prune(now)
-        if len(_store) >= MAX_PENDING:                     # bounded memory: drop the oldest
-            del _store[min(_store, key=lambda k: _store[k]["expires"])]
-        _store[_digest(token)] = {"prompt": prompt, "provider_key": provider_key, "id": row["id"],
-                                  "expires": now + HANDOFF_TTL_SECONDS}
+    digest = _digest(token)
+    state.get_store().put(HANDOFF_NS, digest, {
+        "prompt": crypto_box.encrypt(prompt, f"handoff:{digest}"), "provider_key": provider_key, "id": row["id"],
+    }, HANDOFF_TTL_SECONDS)
     return token
 
 
 def redeem(token: str, user_id: int) -> dict | None:
     """The prompt for a valid, unused, unexpired token (then forgotten), else None."""
-    with _lock:
-        _prune(time.monotonic())
-        entry = _store.pop(_digest(token), None)
+    digest = _digest(token)
+    entry = state.get_store().take(HANDOFF_NS, digest)
     if entry is None:
         return None
+    prompt = crypto_box.decrypt(entry["prompt"], f"handoff:{digest}")
     with get_connection() as conn:
         conn.execute("UPDATE safe_handoffs SET redeemed_at = NOW(), redeemed_by = %s WHERE id = %s",
                      (user_id, entry["id"]))
         tool = conn.execute("SELECT provider_name FROM shadow_ai_tools WHERE provider_key = %s ORDER BY id LIMIT 1",
                             (entry["provider_key"],)).fetchone()
     name = (tool or {}).get("provider_name") or entry["provider_key"]
-    return {"prompt": entry["prompt"], "provider_key": entry["provider_key"], "provider_name": name}
+    return {"prompt": prompt, "provider_key": entry["provider_key"], "provider_name": name}
 
 
 def pending_count() -> int:
-    with _lock:
-        _prune(time.monotonic())
-        return len(_store)
+    return state.get_store().count(HANDOFF_NS)
 
 
 # ------------------------------------------------------------------ provider status

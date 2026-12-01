@@ -25,7 +25,7 @@ backup:          ## Encrypted database backup into backups/ (needs BACKUP_PASSPH
 	@test -n "$$BACKUP_PASSPHRASE" || (echo 'Set BACKUP_PASSPHRASE first (e.g. read -rs BACKUP_PASSPHRASE && export BACKUP_PASSPHRASE)' && exit 1)
 	@mkdir -p backups
 	@f=backups/nexguard-$$(date +%Y%m%d-%H%M%S).dump.enc; umask 077; \
-	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' \
+	docker compose exec -T db sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc --no-unlogged-table-data' \
 	  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out $$f \
 	  && test -s $$f && openssl dgst -sha256 -r $$f | cut -d' ' -f1 > $$f.sha256 \
 	  && echo "Backup: $$f (+ .sha256)" || (rm -f $$f $$f.sha256; echo "Backup FAILED"; exit 1)

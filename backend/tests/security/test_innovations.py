@@ -9,6 +9,8 @@ import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401  (fixture + helpers)
 import handoffs
+import state
+from security.helpers import expire_state
 import honeytokens
 from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings
 from policy import evaluate_policy
@@ -180,7 +182,6 @@ def memory_handoffs(monkeypatch):
             rows.append((sql.split()[0], params))
             return type("R", (), {"fetchone": staticmethod(lambda: {"id": len(rows)})})()
     monkeypatch.setattr(handoffs, "get_connection", lambda: Conn())
-    monkeypatch.setattr(handoffs, "_store", {})
     return rows
 
 
@@ -240,13 +241,12 @@ def test_handoff_roundtrip_is_single_use(db, memory_handoffs, monkeypatch):
 
 def test_handoff_expires(db, memory_handoffs, monkeypatch):
     token = handoffs.create("x", "deepseek", "Finance", 11)
-    for entry in handoffs._store.values():
-        entry["expires"] = 0
+    expire_state()
     assert handoffs.redeem(token, 1) is None
 
 
 def test_handoff_store_is_bounded(db, memory_handoffs, monkeypatch):
-    monkeypatch.setattr(handoffs, "MAX_PENDING", 5)
+    state.use(state.MemoryStore(max_items=5))
     for i in range(12):
         handoffs.create(f"p{i}", "deepseek", "Finance", 11)
     assert handoffs.pending_count() == 5

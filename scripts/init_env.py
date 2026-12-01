@@ -3,6 +3,7 @@
 Only EMPTY or MISSING secret settings are filled; an existing value is never changed (the database
 volume and the stored MFA secrets depend on them). Run: make env   (or python scripts/init_env.py)
 """
+import base64
 import contextlib
 import re
 import secrets
@@ -11,7 +12,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GENERATED = ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "DATA_ENCRYPTION_KEY")
+GENERATED = ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "DATA_ENCRYPTION_KEY", "LEDGER_SIGNING_KEY")
+
+
+def new_value(name: str) -> str:
+    if name == "LEDGER_SIGNING_KEY":           # Ed25519 private key seed (32 bytes), base64
+        return base64.b64encode(secrets.token_bytes(32)).decode()
+    return secrets.token_urlsafe(32)
 
 
 def main(env_path: Path = ROOT / ".env", example: Path = ROOT / ".env.example") -> list[str]:
@@ -21,7 +28,7 @@ def main(env_path: Path = ROOT / ".env", example: Path = ROOT / ".env.example") 
     text = env_path.read_text(encoding="utf-8")
     filled = []
     for name in GENERATED:
-        value = secrets.token_urlsafe(32)
+        value = new_value(name)
         line = re.compile(rf"^{name}=(.*)$", re.M)
         m = line.search(text)
         if m is None:
