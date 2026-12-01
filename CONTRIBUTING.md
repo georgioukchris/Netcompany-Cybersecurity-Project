@@ -17,7 +17,8 @@ Layout and extension points (new endpoint, AI provider, detector): see [`docs/ar
   cannot be inspected is blocked.
 - **No real secrets or personal data** anywhere in the repository, including tests. Use synthetic values
   (see `backend/tests/security/helpers.py`). Test fixtures are allow-listed in `.gitleaks.toml` only by path.
-- Extension changes go to **both** `browser-extension/chrome` and `browser-extension/firefox`.
+- The extension has one source tree, `browser-extension/src/`; browser differences live only in
+  `browser-extension/manifests/<browser>.json`. `make extension` builds unpacked copies for development.
 - Every new endpoint is listed in `backend/tests/security/api_surface.json` with its auth dependency.
 - CI (`.github/workflows/security.yml`) must be green before merging: pre-commit hooks (incl. ruff with the
   rules in `ruff.toml`), pyright, ESLint, actionlint, hadolint, gitleaks, pip-audit, bandit, pytest (with

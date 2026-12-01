@@ -52,7 +52,7 @@ def test_init_sql_catalog_rows_match():
 
 @pytest.mark.parametrize("browser", BROWSERS)
 def test_manifest_guards_every_registered_site(browser):
-    manifest = json.loads((ROOT / "browser-extension" / browser / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "browser-extension" / "manifests" / f"{browser}.json").read_text(encoding="utf-8"))
     expected = [m for p in REGISTRY for m in p["extension_matches"]]
     content_matches = [m for cs in manifest["content_scripts"] for m in cs["matches"]]
     assert sorted(set(content_matches)) == sorted(expected)
@@ -61,7 +61,7 @@ def test_manifest_guards_every_registered_site(browser):
 
 @pytest.mark.parametrize("browser", BROWSERS)
 def test_prompt_guard_maps_every_site_to_its_key(browser):
-    js = (ROOT / "browser-extension" / browser / "prompt-guard.js").read_text(encoding="utf-8")
+    js = (ROOT / "browser-extension" / "src" / "prompt-guard.js").read_text(encoding="utf-8")
     mapping = js[js.index("const provider ="):js.index('"unknown-ai"')]
     for p in REGISTRY:
         assert f'? "{p["key"]}"' in mapping, p["key"]
@@ -74,6 +74,6 @@ def test_prompt_guard_maps_every_site_to_its_key(browser):
 def test_options_page_lists_every_registered_site(browser):
     """The extension's settings page tells the user which AI sites are guarded.
     Expected: every catalog domain of the registry is listed there"""
-    html = (ROOT / "browser-extension" / browser / "options.html").read_text(encoding="utf-8")
+    html = (ROOT / "browser-extension" / "src" / "options.html").read_text(encoding="utf-8")
     missing = [d for p in REGISTRY for d in p["catalog_domains"] if d not in html]
     assert not missing, f"{browser}/options.html does not list: {missing}"

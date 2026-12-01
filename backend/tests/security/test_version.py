@@ -17,7 +17,7 @@ def test_backend_version_matches_version_file():
 
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])
 def test_extension_manifest_version_matches(browser):
-    manifest = json.loads((ROOT / "browser-extension" / browser / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "browser-extension" / "manifests" / f"{browser}.json").read_text(encoding="utf-8"))
     assert manifest["version"] == VERSION
 
 

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFESTS = [ROOT / "browser-extension" / b / "manifest.json" for b in ("chrome", "firefox")]
+MANIFESTS = [ROOT / "browser-extension" / "manifests" / f"{b}.json" for b in ("chrome", "firefox")]
 FRONTEND_CACHE_KEY = re.compile(r"\?v=\d+\.\d+\.\d+")
 
 

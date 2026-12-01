@@ -4,8 +4,10 @@ The extension is the part of NexGuard that sits inside the AI websites. It holds
 file until the NexGuard backend has checked it, and sends only what the policy allows. It never calls an AI provider
 itself and never needs a provider API key: users stay signed in to the AI sites as usual.
 
-Builds: `browser-extension/chrome/` (Chrome, Edge, Brave; Manifest V3 service worker) and
-`browser-extension/firefox/` (Firefox 128+). Both have the same scripts; only the manifests differ.
+One source tree, `browser-extension/src/`, and a manifest per browser in `browser-extension/manifests/`
+(`chrome.json`: Chrome, Edge, Brave, Manifest V3 service worker; `firefox.json`: Firefox 128+). The in-app
+download, `make package` and `make extension` (unpacked builds in `browser-extension/build/<browser>/` for
+"Load unpacked" / `about:debugging`) all use the same builder, `backend/extension_build.py`.
 
 ## Guarded AI services
 
@@ -99,7 +101,7 @@ recording an incident (`POST /api/shadow/policy-preview`), and the DLP matrix in
 2. *Browser Extension* → download the build for your browser.
    - Chrome / Edge / Brave: unzip, `chrome://extensions` → *Developer mode* → *Load unpacked* → the folder.
    - Firefox: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → the zip (or
-     `browser-extension/firefox/manifest.json`).
+     `browser-extension/manifests/firefox.json`).
 3. An admin creates a one-time enrolment code: Admin Console → *Browser extensions* → team → new code (valid 24
    hours, shown once).
 4. Extension settings → API URL (`http://localhost:8000`; any other server must use HTTPS) → paste the code →

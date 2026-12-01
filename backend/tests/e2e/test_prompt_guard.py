@@ -18,7 +18,7 @@ import pytest
 
 from .test_frontend_browser import REQUIRED, browser  # noqa: F401  (shared module fixture)
 
-EXT = Path(__file__).resolve().parents[3] / "browser-extension" / "chrome"
+EXT = Path(__file__).resolve().parents[3] / "browser-extension" / "src"
 AFM = "094014201"
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>fake chat</title></head><body>

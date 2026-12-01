@@ -11,7 +11,9 @@ BUILDS = ["chrome", "firefox"]
 
 
 def src(build, name):
-    with open(os.path.join(ROOT, build, name), encoding="utf-8") as fh:
+    """A file of a build: the manifest of that browser, every other file from the one source tree."""
+    path = os.path.join(ROOT, "manifests", f"{build}.json") if name == "manifest.json" else os.path.join(ROOT, "src", name)
+    with open(path, encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -60,10 +62,20 @@ def test_modifier_enter_and_form_submit_guarded(case):
 
 
 def test_builds_are_identical_except_manifest():
-    """Chrome and Firefox builds ship the same security code.
-    Expected: identical files"""
-    for name in ("background.js", "prompt-guard.js", "pseudonym-core.js", "options.js", "restore.js"):
-        assert src("chrome", name) == src("firefox", name), name
+    """Chrome and Firefox builds ship the same code by construction (one source tree; only the manifest and
+    the files in extension_build.ONLY_FOR differ). Expected: same code files in both packages"""
+    import io
+    import zipfile
+    from pathlib import Path
+
+    import extension_build
+    root = Path(ROOT)
+    builds = {b: zipfile.ZipFile(io.BytesIO(extension_build.build_zip(root, b))) for b in BUILDS}
+    names = {b: set(z.namelist()) - {"manifest.json"} - set(extension_build.ONLY_FOR) for b, z in builds.items()}
+    assert names["chrome"] == names["firefox"] and "prompt-guard.js" in names["chrome"]
+    for name in names["chrome"]:
+        assert builds["chrome"].read(name) == builds["firefox"].read(name), name
+    assert "managed_schema.json" in builds["chrome"].namelist() and "managed_schema.json" not in builds["firefox"].namelist()
 
 
 def test_restore_view_uses_text_content_only():

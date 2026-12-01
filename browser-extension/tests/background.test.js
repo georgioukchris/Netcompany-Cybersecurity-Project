@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const DIR = path.join(__dirname, "..", "chrome");
+const DIR = path.join(__dirname, "..", "src");
 const EXT_ID = "ext-id-123";
 const ORIGIN = `chrome-extension://${EXT_ID}/`;
 

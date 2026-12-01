@@ -21,8 +21,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ .
 COPY database/migrations/ ./migrations/
 COPY frontend/ ./frontend/
-COPY browser-extension/chrome/ ./browser-extension/chrome/
-COPY browser-extension/firefox/ ./browser-extension/firefox/
+COPY browser-extension/src/ ./browser-extension/src/
+COPY browser-extension/manifests/ ./browser-extension/manifests/
 
 # No tests in the image. Never run as root; the code is read-only for the service user.
 RUN rm -rf ./tests \

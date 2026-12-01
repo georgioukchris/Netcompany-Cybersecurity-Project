@@ -40,9 +40,9 @@ const rules = {
 };
 
 export default [
-  { ignores: ["**/node_modules/**", "backend/**", "docs/**"] },
+  { ignores: ["**/node_modules/**", "backend/**", "docs/**", "browser-extension/build/**"] },
   { files: ["frontend/**/*.js"], languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: browser }, rules },
-  { files: ["browser-extension/chrome/**/*.js", "browser-extension/firefox/**/*.js"],
+  { files: ["browser-extension/src/**/*.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "script", globals: extension }, rules },
   { files: ["browser-extension/tests/**/*.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "commonjs", globals: { ...node, AbortController: "readonly" } }, rules },
