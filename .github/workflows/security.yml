@@ -60,7 +60,7 @@ jobs:
           AI_SHIELD_TEST_APP_DATABASE_URL: postgresql://nexguard_app@localhost:5432/nexguard_test
           AI_SHIELD_REQUIRE_BROWSER: "1"
           AI_SHIELD_TEST_REPORT: report.json
-        run: cd backend && python -m pytest -q -rs --cov --cov-config=.coveragerc --cov-report=term tests
+        run: cd backend && python -m pytest -q -rs --cov --cov-config=.coveragerc --cov-report=term-missing:skip-covered tests
       - name: Extension tests
         # Two reporters, no pipe: a failing test fails the step (the default shell has no pipefail).
         run: >-
