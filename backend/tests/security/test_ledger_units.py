@@ -40,5 +40,5 @@ def test_signing_key_format_is_checked_at_start_up():
 
     import config_check
     base = {"POSTGRES_PASSWORD": "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u", "DATA_ENCRYPTION_KEY": "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG"}
-    assert not config_check.validate_environment({**base, "LEDGER_SIGNING_KEY": base64.b64encode(b"k" * 32).decode()})
-    assert config_check.validate_environment({**base, "LEDGER_SIGNING_KEY": "not-a-key"})
+    assert not config_check.validate_environment({**base, "SIGNING_KEY": base64.b64encode(b"k" * 32).decode()})
+    assert config_check.validate_environment({**base, "SIGNING_KEY": "not-a-key"})

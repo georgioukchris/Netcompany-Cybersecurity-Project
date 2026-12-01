@@ -68,7 +68,7 @@ def test_cutting_off_the_tail_is_caught_by_a_signed_checkpoint(monkeypatch):
     from cryptography.hazmat.primitives import serialization
     key = Ed25519PrivateKey.generate().private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                                     serialization.NoEncryption())
-    monkeypatch.setenv("LEDGER_SIGNING_KEY", base64.b64encode(key).decode())
+    monkeypatch.setenv("SIGNING_KEY", base64.b64encode(key).decode())
     auth.log_activity("admin@example.com", "DISABLE", unique_email())
     with database.get_connection() as conn, conn.transaction():
         cp = ledger.checkpoint(conn)

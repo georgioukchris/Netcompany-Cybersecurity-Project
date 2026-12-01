@@ -217,7 +217,7 @@ def admin_audit_verify():
 
 @router.post("/api/admin/audit/checkpoint", dependencies=[Depends(require_admin)])
 def admin_audit_checkpoint(request: Request):
-    """Record (and sign, with LEDGER_SIGNING_KEY) the current head of the ledger; copied to the SIEM."""
+    """Record (and sign, with SIGNING_KEY) the current head of the ledger; copied to the SIEM."""
     actor, _ = admin_actor(request)
     with get_connection() as conn, conn.transaction():
         cp = ledger.checkpoint(conn)

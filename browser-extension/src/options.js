@@ -88,7 +88,9 @@ async function refreshStatus() {
   tile("stBackend", st.backend ? "ok" : "bad", st.backend ? "Online" : "Offline", st.backend ? (st.apiBase || "").replace(/^https?:\/\//, "") : (st.error || ""));
   if (st.enrolled) tile("stToken", "ok", "Εγγεγραμμένο", `ομάδα ${st.team || "—"}${st.expiresAt ? ` · λήγει ${new Date(st.expiresAt).toLocaleDateString("el-GR")} (αυτόματη ανανέωση)` : ""}`);
   else tile("stToken", "bad", "Χωρίς εγγραφή", st.invalidReason || "Βάλε τον κωδικό εγγραφής από τον διαχειριστή");
-  tile("stGuard", st.enrolled ? "ok" : "warn", "Υποχρεωτικό", st.enrolled ? "Έλεγχος σε κάθε αποστολή" : "Χωρίς εγγραφή δεν στέλνεται τίποτα");
+  const signed = { signed: "υπογεγραμμένες αποφάσεις", invalid: "ΠΡΟΣΟΧΗ: μη έγκυρη υπογραφή πολιτικής", unsigned: "ο server δεν υπογράφει" };
+  tile("stGuard", st.enrolled ? (st.integrity === "invalid" ? "bad" : "ok") : "warn", "Υποχρεωτικό",
+       st.enrolled ? `Έλεγχος σε κάθε αποστολή · ${signed[st.integrity] || ""}` : "Χωρίς εγγραφή δεν στέλνεται τίποτα");
   $("identityNote").textContent = st.enrolled
     ? `Install ${st.installUid || ""} · ομάδα ${st.team || "—"} (ορίζεται από τον διαχειριστή).`
     : "Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή.";

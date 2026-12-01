@@ -3,7 +3,7 @@
 One append-only chain for every accountable action: account changes, security-policy changes, incident
 handling. Each entry carries the SHA-256 of the previous entry, so editing or deleting any entry breaks
 the chain (verify() finds the first broken entry). Checkpoints (every CHECKPOINT_EVERY entries, or on
-demand) record the head hash, optionally signed with Ed25519 (LEDGER_SIGNING_KEY) and copied to the
+demand) record the head hash, optionally signed with Ed25519 (SIGNING_KEY) and copied to the
 security log / SIEM, so even a cut-off tail or a rewritten chain is exposed by a copy kept elsewhere.
 
 The entry is written in the SAME transaction as the change it records (record(conn, ...)): a change is
@@ -66,25 +66,18 @@ def record(conn, kind: str, action: str, actor: str, target: str = "") -> dict:
 
 
 def _signing_key():
-    raw = os.getenv("LEDGER_SIGNING_KEY", "").strip()
-    if not raw:
-        return None
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    return Ed25519PrivateKey.from_private_bytes(base64.b64decode(raw))
+    import signing                      # SIGNING_KEY (also signs the extension's policy and verdicts)
+    return signing._key()
 
 
 def public_key() -> str | None:
-    """Base64 Ed25519 public key of LEDGER_SIGNING_KEY (give it to auditors), or None."""
-    key = _signing_key()
-    if key is None:
-        return None
-    from cryptography.hazmat.primitives import serialization
-    raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    return base64.b64encode(raw).decode()
+    """Base64 Ed25519 public key of SIGNING_KEY (give it to auditors), or None."""
+    import signing
+    return signing.public_key()
 
 
 def checkpoint(conn, seq: int | None = None, head: str | None = None) -> dict | None:
-    """Record the head of the chain (signed when LEDGER_SIGNING_KEY is set) and copy it to the SIEM."""
+    """Record the head of the chain (signed when SIGNING_KEY is set) and copy it to the SIEM."""
     if seq is None:
         last = conn.execute("SELECT seq, hash FROM audit_ledger ORDER BY seq DESC LIMIT 1").fetchone()
         if last is None:

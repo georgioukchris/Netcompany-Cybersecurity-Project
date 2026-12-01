@@ -5,7 +5,7 @@ file until the NexGuard backend has checked it, and sends only what the policy a
 itself and never needs a provider API key: users stay signed in to the AI sites as usual.
 
 One source tree, `browser-extension/src/`, and a manifest per browser in `browser-extension/manifests/`
-(`chrome.json`: Chrome, Edge, Brave, Manifest V3 service worker; `firefox.json`: Firefox 128+). The in-app
+(`chrome.json`: Chrome, Edge, Brave, Manifest V3 service worker; `firefox.json`: Firefox 129+; Chrome 137+, since verdicts are checked with WebCrypto Ed25519). The in-app
 download, `make package` and `make extension` (unpacked builds in `browser-extension/build/<browser>/` for
 "Load unpacked" / `about:debugging`) all use the same builder, `backend/extension_build.py`.
 

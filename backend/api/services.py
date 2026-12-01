@@ -256,6 +256,7 @@ def decide(d: Decision) -> Decision:
     for stage in (*SIGNALS, *DECIDE, *EFFECTS):
         stage(d)
     d.scan["decision"] = d.receipt
+    d.scan["policy_version"] = d.policy_version
     return d
 
 

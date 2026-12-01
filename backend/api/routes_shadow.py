@@ -13,6 +13,7 @@ import limits
 import policy_versions
 import safe_rewrite
 import security_log
+import signing
 from api.deps import enforce_rate, require_extension
 from api.schemas import (
     HANDOFF_MAX_CHARS,
@@ -103,10 +104,11 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         install_id=client.install_id,
         unapproved_tool=blocked_provider,
     )
-    return {
+    return with_verdict({
         "incident_id": incident["id"],
         "provider": request.provider_key,
         "team_label": client.team,
+        "policy_version": scan_result.get("policy_version"),
         "action": policy["action"],
         "risk": policy["risk"],
         "reason": policy["reason"],
@@ -126,7 +128,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         # UNAPPROVED AI service: offer to continue in the company Secure AI Chat (POST /api/shadow/handoff).
         "redirect": redirect,
         "credential_rotate": client.rotate,
-    }
+    }, client, request.nonce, request.prompt)
 
 
 def incident_content_type(kind: str) -> str:
@@ -163,9 +165,22 @@ def file_handoff(text: str, kind: str, provider_key: str, client: access.Client,
             "handoff_url": f"/app/#handoff={token}", "expires_in": handoffs.HANDOFF_TTL_SECONDS}
 
 
+def with_verdict(result: dict, client: access.InstallClient, nonce: str | None, scanned: str) -> dict:
+    """Add the signed verdict (signing.py) the extension checks before it lets anything leave the page."""
+    _, version = policy_versions.effective(client.team)
+    result["verdict"] = signing.verdict(client.install_uid, nonce, scanned, result.get("action", "BLOCK"),
+                                        bool(result.get("forward_allowed")), result.get("policy_version") or version)
+    return result
+
+
 @router.post("/api/shadow/scan-file")
 def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
                      client: access.InstallClient = Depends(require_extension)):
+    """The file scan below, with its signed verdict (bound to the exact base64 content sent)."""
+    return with_verdict(_scan_file(request, http_request, client), client, request.nonce, request.content_base64)
+
+
+def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: access.InstallClient) -> dict:
     """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
 
     The REAL type is detected from the content (not the name). Supported: PDF, DOCX, XLSX,

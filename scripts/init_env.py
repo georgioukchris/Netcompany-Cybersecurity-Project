@@ -12,11 +12,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GENERATED = ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "DATA_ENCRYPTION_KEY", "LEDGER_SIGNING_KEY")
+GENERATED = ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "DATA_ENCRYPTION_KEY", "SIGNING_KEY")
 
 
 def new_value(name: str) -> str:
-    if name == "LEDGER_SIGNING_KEY":           # Ed25519 private key seed (32 bytes), base64
+    if name == "SIGNING_KEY":           # Ed25519 private key seed (32 bytes), base64
         return base64.b64encode(secrets.token_bytes(32)).decode()
     return secrets.token_urlsafe(32)
 

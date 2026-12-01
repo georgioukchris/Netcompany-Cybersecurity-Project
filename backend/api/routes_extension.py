@@ -7,7 +7,8 @@ import access
 import file_scan
 import installs
 import limits
-import policy
+import policy_versions
+import signing
 import security_log
 from api.deps import admin_actor, client_ip, require_admin, require_extension
 from api.schemas import EnrollCodeRequest
@@ -19,7 +20,6 @@ router = APIRouter()
 # The SERVER is the source of truth for the extension's security settings. The extension
 # cannot switch Prompt Guard off; it applies this policy and fails closed without it.
 EXTENSION_POLICY = {
-    "policy_version": policy.POLICY_VERSION,      # content hash of the DLP rules in force
     "prompt_guard_required": True,
     "user_can_disable": False,
     "file_inspection_required": True,
@@ -52,7 +52,9 @@ def extension_enroll(body: EnrollRequest, request: Request):
     installs.audit(install["created_by"] or "admin", "INSTALL_ENROLLED", install["install_uid"], f"ομάδα {install['team_label']}")
     security_log.event("install_enrolled", install=install["install_uid"], team=install["team_label"])
     return {"credential": credential, "install_uid": install["install_uid"], "team_label": install["team_label"],
-            "expires_at": install["expires_at"], "policy": EXTENSION_POLICY}
+            "expires_at": install["expires_at"], "policy": signed_policy(install["install_uid"], install["team_label"]),
+            # Pinned by the extension: from now on it accepts only verdicts / policies signed with it.
+            "signing_key": signing.public_key()}
 
 
 @router.post("/api/extension/rotate")
@@ -66,9 +68,19 @@ def extension_rotate(request: Request, client: access.InstallClient = Depends(re
     return {"credential": credential, "expires_at": expires}
 
 
+def signed_policy(install_uid: str, team: str) -> dict:
+    """The extension's policy, signed (signing.py). policy_seq only grows (versions only move forward),
+    so the extension refuses an older policy (anti-rollback)."""
+    _, version = policy_versions.effective(team)
+    seq = int(version[1:].split("-")[0]) if version.startswith("v") else 0
+    payload = {**EXTENSION_POLICY, "policy_version": version, "policy_seq": seq, "install": install_uid,
+               "team_label": team}
+    return {**payload, "signature": signing.sign("nexguard-policy-v1", payload)}
+
+
 @router.get("/api/extension/policy")
 def extension_policy(client: access.InstallClient = Depends(require_extension)):
-    return {**EXTENSION_POLICY, "team_label": client.team, "credential_rotate": client.rotate}
+    return {**signed_policy(client.install_uid, client.team), "credential_rotate": client.rotate}
 
 
 @router.post("/api/admin/installs/enroll-code", dependencies=[Depends(require_admin)])

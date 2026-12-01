@@ -21,16 +21,93 @@ async function managedSettings() {
 }
 // A build downloaded from a company NexGuard server carries that server's address
 // (nexguard-server.json, written by the server); otherwise the default is the local server.
-let packagedServer;
-async function packagedApiBase() {
+let packagedServer, packagedKey;
+async function readPackaged() {
   if (packagedServer === undefined) {
     try {
       const res = await fetch(api.runtime.getURL("nexguard-server.json"));
       const data = res.ok ? await res.json() : {};
       packagedServer = typeof data.apiBase === "string" && /^https:\/\/[^\s/]+$/.test(data.apiBase) ? data.apiBase : null;
-    } catch { packagedServer = null; }
+      packagedKey = typeof data.signingKey === "string" && /^[A-Za-z0-9+/]{43}=$/.test(data.signingKey) ? data.signingKey : null;
+    } catch { packagedServer = null; packagedKey = null; }
   }
+}
+async function packagedApiBase() {
+  await readPackaged();
   return packagedServer;
+}
+
+// ------------------------------------------------------------------ signed verdicts / policy
+// The server signs every scan verdict and the policy with Ed25519 (backend/signing.py). The public key is
+// pinned at enrolment (or shipped in a company build). With a key, nothing leaves the page unless the
+// verdict is valid, bound to THIS text, THIS one-time nonce and THIS install, and not expired: a proxy
+// that intercepts TLS can block a request but cannot turn a BLOCK into an ALLOW or replay an old ALLOW.
+/** Same bytes as backend/signing.py canonical(): sorted keys, no spaces. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+const b64bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+async function signingKey() {
+  const id = await getIdentity();
+  if (id && id.signingKey) return id.signingKey;
+  await readPackaged();
+  return packagedKey;
+}
+async function verifySigned(domain, payload, signature, keyB64) {
+  try {
+    const key = await crypto.subtle.importKey("raw", b64bytes(keyB64), { name: "Ed25519" }, false, ["verify"]);
+    const data = new TextEncoder().encode(`${domain}\n${canonical(payload)}`);
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, b64bytes(String(signature || "")), data);
+  } catch { return false; }        // no Ed25519 support or a malformed value: not verified
+}
+async function sha256hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function newNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
+}
+const VERDICT_REFUSED = "Η απάντηση του server δεν είχε έγκυρη υπογραφή: για ασφάλεια δεν αποστέλλεται τίποτα (fail closed).";
+/** The response only if its signed verdict matches; otherwise a BLOCK (fail closed). */
+async function checkVerdict(data, scanned, nonce) {
+  const key = await signingKey();
+  if (!key) return data;                                     // server without signing: as before
+  const v = data && data.verdict;
+  const id = await getIdentity();
+  const p = v && v.payload;
+  const ok = !!p && await verifySigned("nexguard-verdict-v1", p, v.signature, key)
+    && p.nonce === nonce && p.install === (id && id.installUid) && p.exp * 1000 > Date.now()
+    && p.text_sha256 === await sha256hex(scanned)
+    && p.action === data.action && p.allowed === (data.forward_allowed === true);
+  if (ok) return data;
+  return { ...data, action: "BLOCK", risk: "HIGH", reason: VERDICT_REFUSED, forward_allowed: false, upload_original: false,
+           entities: [], text: null, safe_prompt: null, verdict_invalid: true };
+}
+/** A signed policy for this install that is not older than the newest one seen (anti-rollback). */
+async function acceptPolicy(policy) {
+  const key = await signingKey();
+  if (!key) return true;
+  const payload = { ...(policy || {}) };
+  const signature = payload.signature;
+  delete payload.signature;
+  delete payload.credential_rotate;            // added outside the signed policy
+  const id = await getIdentity();
+  const seen = (await api.storage.local.get(["policySeq"])).policySeq || 0;
+  return !!policy && await verifySigned("nexguard-policy-v1", payload, signature, key)
+    && payload.install === (id && id.installUid) && Number(payload.policy_seq) >= seen;
+}
+async function storePolicy(policy) {
+  if (!await acceptPolicy(policy)) {
+    await api.storage.local.set({ policyIntegrity: "invalid" });
+    throw new Error("Η πολιτική του server δεν είχε έγκυρη υπογραφή ή ήταν παλαιότερη: κρατήθηκε η προηγούμενη.");
+  }
+  await api.storage.local.set({ serverPolicy: policy, policySeq: Number(policy.policy_seq) || 0, policyIntegrity: "ok" });
+  return policy;
 }
 async function getSettings() {
   const local = (await api.storage.local.get(["settings"])).settings || {};
@@ -109,9 +186,11 @@ async function enroll(code) {
   const data = await apiFetch("/api/extension/enroll", {
     method: "POST", auth: false, body: { code: String(code || "").trim(), extension_version: extensionVersion() }
   });
+  const signing = typeof data.signing_key === "string" && /^[A-Za-z0-9+/]{43}=$/.test(data.signing_key) ? data.signing_key : null;
   await setIdentity({ credential: data.credential, installUid: data.install_uid, team: data.team_label,
-                      expiresAt: data.expires_at, enrolledAt: new Date().toISOString() });
-  await api.storage.local.set({ serverPolicy: data.policy || null });
+                      expiresAt: data.expires_at, enrolledAt: new Date().toISOString(), signingKey: signing });
+  await api.storage.local.set({ policySeq: 0 });
+  if (data.policy) await storePolicy(data.policy).catch(() => {});
   return { installUid: data.install_uid, team: data.team_label, expiresAt: data.expires_at };
 }
 
@@ -135,9 +214,7 @@ async function rotateIfDue() {
 }
 
 async function refreshPolicy() {
-  const policy = await apiFetch("/api/extension/policy");
-  await api.storage.local.set({ serverPolicy: policy });
-  return policy;
+  return storePolicy(await apiFetch("/api/extension/policy"));
 }
 
 // ------------------------------------------------------------------ Shadow Radar
@@ -277,16 +354,19 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "AI_SHIELD_SCAN_PROMPT":
       return respond((async () => {
         await rotateIfDue();
-        return apiFetch("/api/shadow/scan-prompt", {
+        const prompt = String(message.prompt || ""), nonce = newNonce();
+        const data = await apiFetch("/api/shadow/scan-prompt", {
           method: "POST",
           body: {
-            prompt: String(message.prompt || ""),
+            prompt,
             provider_key: String(message.providerKey || "unknown-ai"),
             confirm_warning: message.confirmWarning === true,
             warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null,
-            vault_matches: await vaultMatchesFor(message.prompt)
+            vault_matches: await vaultMatchesFor(message.prompt),
+            nonce
           }
         });
+        return checkVerdict(data, prompt, nonce);
       })(), sendResponse);
 
     case "AI_SHIELD_SCAN_FILE":
@@ -296,17 +376,19 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // link, and the company Secure AI Chat is opened here; the link itself is not returned.
       return respond((async () => {
         const handoff = message.handoff === true;
-        const data = await apiFetch("/api/shadow/scan-file", {
+        const content = String(message.contentBase64 || ""), nonce = newNonce();
+        const data = await checkVerdict(await apiFetch("/api/shadow/scan-file", {
           method: "POST", timeout: 60000,
           body: {
-            content_base64: String(message.contentBase64 || ""),
+            content_base64: content,
             filename: typeof message.filename === "string" ? message.filename.slice(0, 255) : null,
             provider_key: String(message.providerKey || "unknown-ai"),
             confirm_warning: message.confirmWarning === true,
             warn_incident_id: Number.isInteger(message.warnIncidentId) ? message.warnIncidentId : null,
-            handoff
+            handoff,
+            nonce
           }
-        });
+        }), content, nonce);
         if (!handoff) return data;
         const { handoff_url: url, ...rest } = data || {};
         if (!url) return { ...rest, handoff_opened: false };
@@ -368,7 +450,10 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return {
           apiBase: normalizedBase(settings.apiBase), managed: Object.keys(await managedSettings()).length > 0,
           backend, enrolled: !!(id && id.credential), team: id && id.team, installUid: id && id.installUid,
-          expiresAt: id && id.expiresAt, invalidReason: id && id.invalidReason, policy, error
+          expiresAt: id && id.expiresAt, invalidReason: id && id.invalidReason, policy, error,
+          // "signed": verdicts and policy are checked against the pinned key; "unsigned": the server does not sign
+          integrity: (await signingKey()) ? ((await api.storage.local.get(["policyIntegrity"])).policyIntegrity === "invalid"
+            ? "invalid" : "signed") : "unsigned"
         };
       })(), sendResponse);
 

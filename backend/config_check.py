@@ -113,7 +113,7 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     if workers not in ("", "1") and backend != "postgres":
         problems.append("WEB_CONCURRENCY > 1 χρειάζεται STATE_BACKEND=postgres: αλλιώς οι εκκρεμείς συνδέσεις MFA, "
                         "οι σύνδεσμοι Safe Redirect και τα όρια ρυθμού κρατιούνται στη μνήμη κάθε process")
-    if raw := (env.get("LEDGER_SIGNING_KEY") or "").strip():
+    if raw := (env.get("SIGNING_KEY") or "").strip():
         import base64
         import binascii
         try:
@@ -121,7 +121,7 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
         except (binascii.Error, ValueError):
             ok = False
         if not ok:
-            problems.append("LEDGER_SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
+            problems.append("SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
     problems.extend(alerts.config_problems(env))
     try:
         security_log.syslog_target(env.get("SECURITY_LOG_SYSLOG"))

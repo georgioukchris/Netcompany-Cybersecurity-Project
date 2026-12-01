@@ -31,6 +31,7 @@ class InstallClient(Client):
     team: str = ""
     install_id: int = 0
     install_hash: str = ""
+    install_uid: str = ""
 
 
 class AccessDenied(Exception):
@@ -70,7 +71,7 @@ def client_from_credential(authorization: str | None,
         raise AccessDenied(401, "Μη έγκυρα credentials του extension.", "invalid")
     return InstallClient(kind="install", key=f"install:{row['id']}", audit_id=f"team:{row['team_label']}",
                   team=row["team_label"], install_id=row["id"], install_hash=row["secret_hash"],
-                  rotate=(state == "rotate"))
+                  install_uid=row.get("install_uid") or "", rotate=(state == "rotate"))
 
 
 def resolve_scan_client(session_user: dict | None, authorization: str | None,

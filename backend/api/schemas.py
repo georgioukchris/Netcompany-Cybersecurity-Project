@@ -104,6 +104,8 @@ class ShadowPromptScanRequest(BaseModel):
     # "confirmed by the user" instead of logging a second incident.
     warn_incident_id: int | None = None
     vault_matches: list[VaultMatch] = Field(default_factory=list, max_length=50)
+    # One-time value from the extension: the signed verdict is bound to it (no replay).
+    nonce: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class ShadowFileScanRequest(BaseModel):
@@ -118,6 +120,7 @@ class ShadowFileScanRequest(BaseModel):
     # Safe Redirect: the user chose to continue in the company Secure AI Chat. The extracted text
     # (not the file) is kept for a one-time handoff link; nothing is attached on the AI site.
     handoff: bool = False
+    nonce: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class EnrollCodeRequest(BaseModel):

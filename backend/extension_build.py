@@ -15,7 +15,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
-BROWSERS = {"firefox": "Mozilla Firefox (128+)", "chrome": "Google Chrome / Edge / Brave"}
+BROWSERS = {"firefox": "Mozilla Firefox (129+)", "chrome": "Google Chrome / Edge / Brave (137+)"}
 # Files only one browser uses (anything else in src/ goes to every build).
 ONLY_FOR = {"managed_schema.json": "chrome"}
 
@@ -45,16 +45,17 @@ def files(root: Path, browser: str) -> Iterator[tuple[str, Path]]:
         yield path.relative_to(src).as_posix(), path
 
 
-def build_zip(root: Path, browser: str, server: str | None = None) -> bytes:
+def build_zip(root: Path, browser: str, server: str | None = None, signing_key: str | None = None) -> bytes:
     """The package: manifest.json at the root (what Chrome, Firefox, AMO and the Chrome Web Store
-    expect); with `server`, also nexguard-server.json (the extension's default API address)."""
+    expect); with `server`, also nexguard-server.json (the extension's default API address and the
+    server's signing key, so verdicts are checked from the very first request)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, path in files(root, browser):
             zf.write(path, name)
         zf.writestr("manifest.json", json.dumps(manifest(root, browser, server), ensure_ascii=False, indent=2) + "\n")
         if server:
-            zf.writestr("nexguard-server.json", json.dumps({"apiBase": server}) + "\n")
+            zf.writestr("nexguard-server.json", json.dumps({"apiBase": server, **({"signingKey": signing_key} if signing_key else {})}) + "\n")
     return buf.getvalue()
 
 

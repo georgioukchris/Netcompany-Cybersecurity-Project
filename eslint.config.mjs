@@ -13,7 +13,8 @@ const browser = Object.fromEntries([
 ].map(n => [n, "readonly"]));
 const extension = { ...browser, chrome: "readonly", browser: "readonly", importScripts: "readonly" };
 const node = Object.fromEntries(["require", "module", "process", "console", "__dirname", "__filename", "Buffer",
-  "setTimeout", "clearTimeout", "setImmediate", "URL", "globalThis", "structuredClone", "TextEncoder", "TextDecoder"]
+  "setTimeout", "clearTimeout", "setImmediate", "URL", "globalThis", "structuredClone", "TextEncoder", "TextDecoder",
+  "crypto", "atob", "btoa"]
   .map(n => [n, "readonly"]));
 
 const rules = {

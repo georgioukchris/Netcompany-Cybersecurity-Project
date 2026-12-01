@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 import extension_build
+import signing
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -37,9 +38,10 @@ def _extension_zip(browser: str) -> bytes:
     if EXTENSION_DIR is None:                    # callers check first; keeps the failure explicit
         raise FileNotFoundError("browser-extension folder not found")
     server = company_server()
-    key = (browser, _version(browser), server or "")
+    public = signing.public_key() if server else None
+    key = (browser, _version(browser), f"{server or ''}|{public or ''}")
     if key not in _ZIP_CACHE:
-        _ZIP_CACHE[key] = extension_build.build_zip(EXTENSION_DIR, browser, server)
+        _ZIP_CACHE[key] = extension_build.build_zip(EXTENSION_DIR, browser, server, public)
     return _ZIP_CACHE[key]
 
 

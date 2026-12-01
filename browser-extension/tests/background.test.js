@@ -31,7 +31,8 @@ function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".
             create: async ({ url }) => { if (onTab) onTab(url); return { id: 9 }; } }
   };
   const fetch = fetchImpl || (async (url, opts) => { requests.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ action: "ALLOW" }) }; });
-  const ctx = { chrome, fetch, console, setTimeout, clearTimeout, AbortController, URL, Date, JSON, Promise, Object, Array, String, Number, Set, Map, Math, RegExp, Error };
+  const ctx = { chrome, fetch, console, setTimeout, clearTimeout, AbortController, URL, Date, JSON, Promise, Object, Array, String, Number, Set, Map, Math, RegExp, Error,
+                crypto: globalThis.crypto, TextEncoder, Uint8Array, atob, btoa };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(DIR, "pseudonym-core.js"), "utf8"), ctx);
@@ -203,4 +204,95 @@ test("a build downloaded from a company server uses that server by default", asy
   });
   await bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt: "γεια", providerKey: "chatgpt" }, contentScript);
   assert.strictEqual(bg.requests[0].url, "https://nexguard.company.example/api/shadow/scan-prompt");
+});
+
+// ------------------------------------------------------------------ signed verdicts (backend/signing.py)
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+async function signer() {
+  const keys = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const raw = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64");
+  const sign = async (domain, payload) =>
+    Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, new TextEncoder().encode(`${domain}\n${canonical(payload)}`))).toString("base64");
+  return { raw, sign };
+}
+const sha = text => require("node:crypto").createHash("sha256").update(text, "utf8").digest("hex");
+const UID = "UUUUUUUUUUUUUUUUUUUUUUUU";
+
+/** A fake server that answers the scan with a verdict built by `make(body)` (signed unless told otherwise). */
+function verdictServer(s, make) {
+  return async (url, opts) => {
+    if (!String(url).includes("/api/")) return { ok: false, status: 404, json: async () => ({}) };
+    const body = JSON.parse(opts.body);
+    const { payload, response, signWith } = await make(body);
+    const signature = signWith === null ? "AAAA" : await s.sign("nexguard-verdict-v1", payload);
+    return { ok: true, status: 200, json: async () => ({ ...response, verdict: { payload, signature } }) };
+  };
+}
+const identityWith = key => ({ credential: `ngx1.${UID}.` + "s".repeat(43), team: "Finance", installUid: UID, signingKey: key });
+const allow = (body, extra = {}) => ({
+  payload: { v: 1, install: UID, nonce: body.nonce, text_sha256: sha(body.prompt), action: "ALLOW", allowed: true,
+             policy_version: "v1-x", exp: Math.floor(Date.now() / 1000) + 60, ...extra },
+  response: { action: "ALLOW", forward_allowed: true, safe_prompt: body.prompt }
+});
+const scan = (bg, prompt = "καλημέρα") => bg.send({ type: "AI_SHIELD_SCAN_PROMPT", prompt, providerKey: "chatgpt" }, contentScript);
+
+test("a valid signed verdict lets the prompt through", async () => {
+  const s = await signer();
+  const bg = load({ identity: identityWith(s.raw), fetchImpl: verdictServer(s, async body => allow(body)) });
+  const res = await scan(bg);
+  assert.strictEqual(res.forward_allowed, true);
+  assert.ok(!res.verdict_invalid);
+});
+
+for (const [name, change] of [
+  ["a forged signature", body => ({ ...allow(body), signWith: null })],
+  ["a verdict for another text", body => allow(body, { text_sha256: sha("άλλο κείμενο") })],
+  ["a replayed verdict (other nonce)", body => allow(body, { nonce: "replayed-nonce-0123456789" })],
+  ["an expired verdict", body => allow(body, { exp: Math.floor(Date.now() / 1000) - 1 })],
+  ["a verdict for another install", body => allow(body, { install: "OTHERINSTALLOTHERINSTALL" })],
+  ["a BLOCK verdict sent with ALLOW in the response", body => ({ ...allow(body, { action: "BLOCK", allowed: false }) })]
+]) {
+  test(`fail closed on ${name}`, async () => {
+    const s = await signer();
+    const bg = load({ identity: identityWith(s.raw), fetchImpl: verdictServer(s, async body => change(body)) });
+    const res = await scan(bg);
+    assert.strictEqual(res.forward_allowed, false);
+    assert.strictEqual(res.action, "BLOCK");
+    assert.strictEqual(res.verdict_invalid, true);
+  });
+}
+
+test("a server that does not sign works as before (no pinned key)", async () => {
+  const bg = load({ identity: { ...identityWith(null) }, fetchImpl: async url => String(url).includes("/api/")
+    ? { ok: true, status: 200, json: async () => ({ action: "ALLOW", forward_allowed: true }) } : { ok: false, status: 404, json: async () => ({}) } });
+  const res = await scan(bg);
+  assert.strictEqual(res.forward_allowed, true);
+});
+
+test("an older or unsigned policy is refused (anti-rollback); a newer signed one is kept", async () => {
+  const s = await signer();
+  const signedPolicy = async seq => {
+    const payload = { prompt_guard_required: true, fail_closed: true, policy_seq: seq, policy_version: `v${seq}-x`, install: UID, team_label: "Finance" };
+    return { ...payload, signature: await s.sign("nexguard-policy-v1", payload), credential_rotate: false };
+  };
+  let next = null;
+  const bg = load({ identity: identityWith(s.raw), fetchImpl: async url => {
+    if (String(url).endsWith("/health")) return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+    if (String(url).includes("/api/extension/policy")) return { ok: true, status: 200, json: async () => next };
+    return { ok: false, status: 404, json: async () => ({}) };
+  } });
+  next = await signedPolicy(5);
+  assert.strictEqual((await bg.send({ type: "AI_SHIELD_STATUS" }, extensionPage)).integrity, "signed");
+  assert.strictEqual(bg.store.policySeq, 5);
+  next = await signedPolicy(3);                                     // rolled back by an attacker
+  const status = await bg.send({ type: "AI_SHIELD_STATUS" }, extensionPage);
+  assert.strictEqual(status.integrity, "invalid");
+  assert.strictEqual(bg.store.serverPolicy.policy_seq, 5);           // the newer policy stays
+  next = { ...(await signedPolicy(6)), fail_closed: false };        // tampered after signing
+  await bg.send({ type: "AI_SHIELD_STATUS" }, extensionPage);
+  assert.strictEqual(bg.store.serverPolicy.policy_seq, 5);
 });

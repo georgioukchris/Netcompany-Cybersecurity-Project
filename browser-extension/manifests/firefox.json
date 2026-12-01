@@ -33,7 +33,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "ai-shield-shadow-radar@local.demo",
-      "strict_min_version": "128.0"
+      "strict_min_version": "129.0"
     }
   },
   "content_scripts": [
