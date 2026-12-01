@@ -31,15 +31,20 @@ def test_enrolment_code_is_single_use(api):
     assert again.status_code == 400
 
 
-def test_credential_rotation_and_reuse_detection(api):
-    """Rotation gives a new secret and the old one stops working; presenting the old one again is
-    treated as theft and revokes the install.
-    Expected: new works; old -> 401 and the install is revoked, so the new one stops working too"""
+def test_credential_rotation_and_reuse_detection(api, real_database):
+    """Rotation gives a new secret; the old one is still accepted for the short in-flight window
+    (credentials.ROTATION_GRACE_SECONDS), after it presenting the old one is treated as theft and
+    revokes the install.
+    Expected: new works; old works inside the window; after it old -> 401, install revoked, new -> 401"""
     _, enrolled = enroll(api, api.admin())
     old = enrolled["credential"]
     assert api.get("/api/extension/policy", headers=bearer(old)).json()["team_label"] == "Finance"
     new = api.post("/api/extension/rotate", headers=bearer(old)).json()["credential"]
     assert new != old and api.get("/api/extension/policy", headers=bearer(new)).status_code == 200
+    assert api.get("/api/extension/policy", headers=bearer(old)).status_code == 200            # in flight
+    with real_database.get_connection() as conn:
+        conn.execute("UPDATE extension_installs SET rotated_at = NOW() - INTERVAL '10 minutes' WHERE install_uid = %s",
+                     (enrolled["install_uid"],))
     assert api.get("/api/extension/policy", headers=bearer(old)).status_code == 401
     row = installs.get_install_by_uid(enrolled["install_uid"])
     assert row["revoked_at"] is not None and row["revoked_reason"] == "credential reuse detected"

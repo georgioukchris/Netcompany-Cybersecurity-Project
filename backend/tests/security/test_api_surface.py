@@ -39,7 +39,11 @@ def surface():
                 mounts.append([r.path or "/", r.name])
             elif getattr(r, "methods", None) and hasattr(r, "dependant"):     # FastAPI APIRoute
                 routes.extend([m, r.path, _dep_names(getattr(r, "dependencies", []))] for m in r.methods)
-            else:   # newer FastAPI keeps each included router as one wrapper entry: look inside it
+            elif getattr(r, "original_router", None) is not None:
+                # Newer FastAPI keeps each included router as one wrapper; after the app has served
+                # requests it also caches copies of the routes (_effective_routes): read the original.
+                walk(r.original_router.routes)
+            else:   # other wrappers: look inside
                 for value in getattr(r, "__dict__", {}).values():
                     if isinstance(value, (list, tuple)):
                         walk(value)

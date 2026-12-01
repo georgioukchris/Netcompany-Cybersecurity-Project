@@ -320,11 +320,15 @@ class LastAdminError(ValueError):
     """The change would leave no active administrator."""
 
 
-def _keep_an_admin(conn, user_id: int) -> None:
-    """Inside a transaction: refuse if `user_id` is the only active admin. The active admins are
-    locked (FOR UPDATE), so two admins demoting each other at the same moment cannot both succeed."""
-    admins = conn.execute("SELECT id FROM app_users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE").fetchall()
-    if not any(a["id"] != user_id for a in admins):
+def _lock_active_admins(conn) -> set[int]:
+    """Inside a transaction: lock the active admins' rows (always in id order, so concurrent callers
+    queue instead of deadlocking) and return their ids. Called BEFORE the target row is locked."""
+    rows = conn.execute("SELECT id FROM app_users WHERE role = 'admin' AND NOT disabled ORDER BY id FOR UPDATE").fetchall()
+    return {r["id"] for r in rows}
+
+
+def _keep_an_admin(admins: set[int], user_id: int) -> None:
+    if user_id in admins and not admins - {user_id}:
         raise LastAdminError("Πρέπει να μείνει τουλάχιστον ένας ενεργός διαχειριστής.")
 
 def log_activity(actor: str, action: str, target_email: str, detail: str | None = None) -> None:
@@ -366,10 +370,8 @@ def update_user(user_id: int, role: str | None = None, disabled: bool | None = N
     """Changes what is given. Raises LastAdminError (and changes nothing) if the last active admin
     would lose admin access."""
     with get_connection() as conn, conn.transaction():
-        current = conn.execute("SELECT role, disabled FROM app_users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
-        if current and current["role"] == "admin" and not current["disabled"] and (
-                (role is not None and role != "admin") or disabled is True):
-            _keep_an_admin(conn, user_id)
+        if (role is not None and role != "admin") or disabled is True:      # could remove admin access
+            _keep_an_admin(_lock_active_admins(conn), user_id)
         if role is not None:
             conn.execute("UPDATE app_users SET role = %s WHERE id = %s", (role, user_id))
         if disabled is not None:
@@ -405,12 +407,10 @@ def delete_user(user_id: int) -> str | None:
     Returns the label that replaced the e-mail (None if the user did not exist). Raises
     LastAdminError for the last active admin."""
     with get_connection() as conn, conn.transaction():
-        row = conn.execute("SELECT email, display_name, role, disabled FROM app_users WHERE id = %s FOR UPDATE",
-                           (user_id,)).fetchone()
+        _keep_an_admin(_lock_active_admins(conn), user_id)
+        row = conn.execute("SELECT email, display_name FROM app_users WHERE id = %s", (user_id,)).fetchone()
         if row is None:
             return None
-        if row["role"] == "admin" and not row["disabled"]:
-            _keep_an_admin(conn, user_id)
         label = erased_label(row["email"])
         for key in EMAIL_COLUMNS:
             conn.execute(_ERASE_SQL[key], (label, row["email"]))

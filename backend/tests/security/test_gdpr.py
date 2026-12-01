@@ -44,9 +44,8 @@ class Conn:
     def transaction(self): return self
     def execute(self, sql, params=()):
         self.sql.append((sql, params))
-        row = ({"email": self.email, "display_name": "Μαρία", "role": "user", "disabled": False}
-               if sql.startswith("SELECT email") else None)
-        return type("R", (), {"fetchone": staticmethod(lambda: row)})()
+        row = {"email": self.email, "display_name": "Μαρία"} if sql.startswith("SELECT email") else None
+        return type("R", (), {"fetchone": staticmethod(lambda: row), "fetchall": staticmethod(list)})()
 
 
 def test_delete_replaces_the_email_then_deletes(monkeypatch):
