@@ -50,7 +50,7 @@ Structural improvements (architecture review):
 - **Versioned database migrations** (`database/migrations/NNNN_*.sql`, `schema_migrations` with SHA-256,
   `migrate.sh` and `database.migrate()` share them; an edited applied migration stops the run).
 - **Tamper-evident audit ledger**: hash chain of every accountable action in the same transaction, people as
-  keyed pseudonyms, Ed25519-signed checkpoints to the SIEM, append-only for the API role, `python -m ledger verify`.
+  keyed pseudonyms; each checkpoint is signed with Ed25519 and copied to the SIEM, append-only for the API role, `python -m ledger verify`.
 - **Shared state store** (`STATE_BACKEND=memory|postgres`) for MFA sign-ins, AI hand-offs (encrypted), rate limits
   and alert dedup, plus a durable outbox for alerts: several workers are now supported.
 - **Policy as data**: versioned rules, per-team overrides, what-if simulation on past incidents, canary teams,
