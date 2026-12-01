@@ -152,5 +152,6 @@ def test_security_log_never_contains_content():
     Expected: only metadata keys remain"""
     rec = security_log.event("scan", prompt="ΑΦΜ 094014201", text="secret", token="t", filename="a.pdf",
                              mapping={"[AFM_001]": "094014201"}, action="REDACT", types=["AFM"], chars=12)
-    assert set(rec) == {"ts", "event", "action", "types", "chars"}
+    ecs = {"event.action", "event.category", "event.type", "event.outcome", "event.module"}   # classification only
+    assert set(rec) == {"ts", "event", "action", "types", "chars"} | ecs
     assert "094014201" not in json.dumps(rec)

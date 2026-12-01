@@ -69,6 +69,8 @@ def test_cutting_off_the_tail_is_caught_by_a_signed_checkpoint(monkeypatch):
     key = Ed25519PrivateKey.generate().private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                                     serialization.NoEncryption())
     monkeypatch.setenv("SIGNING_KEY", base64.b64encode(key).decode())
+    monkeypatch.delenv("SIGNING_PUBLIC_KEYS_OLD", raising=False)
+    tamper("DELETE FROM audit_checkpoints")         # earlier runs on a reused database used other keys
     auth.log_activity("admin@example.com", "DISABLE", unique_email())
     with database.get_connection() as conn, conn.transaction():
         cp = ledger.checkpoint(conn)
@@ -82,7 +84,7 @@ def test_cutting_off_the_tail_is_caught_by_a_signed_checkpoint(monkeypatch):
               VALUES (%(seq)s, %(at)s, %(kind)s, %(action)s, %(actor_ref)s, %(target_ref)s, %(prev_hash)s, %(hash)s)""", saved)
     tamper("UPDATE audit_checkpoints SET signature = %s WHERE seq = %s",
            (base64.b64encode(b"x" * 64).decode(), cp["seq"]))
-    assert verify()["problem"] == "a checkpoint signature is invalid"
+    assert verify()["problem"] .startswith("a checkpoint signature is invalid")
     tamper("DELETE FROM audit_checkpoints WHERE seq = %s", (cp["seq"],))
 
 
@@ -111,3 +113,34 @@ def test_the_api_role_can_append_but_never_rewrite():
                     "DELETE FROM audit_checkpoints"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(sql)
+
+
+def test_key_rotation_keeps_old_checkpoints_verifiable(monkeypatch):
+    """Expected: after SIGNING_KEY changes, old checkpoints fail until the old PUBLIC key is listed in
+    SIGNING_PUBLIC_KEYS_OLD; unsigned checkpoints are counted, not trusted."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    def new_key():
+        k = Ed25519PrivateKey.generate()
+        raw = k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+        pub = k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        return base64.b64encode(raw).decode(), base64.b64encode(pub).decode()
+
+    old_private, old_public = new_key()
+    monkeypatch.delenv("SIGNING_PUBLIC_KEYS_OLD", raising=False)
+    tamper("DELETE FROM audit_checkpoints")
+    monkeypatch.delenv("SIGNING_KEY", raising=False)
+    auth.log_activity("admin@example.com", "DISABLE", unique_email())
+    with database.get_connection() as conn, conn.transaction():
+        ledger.checkpoint(conn)                                  # unsigned
+    monkeypatch.setenv("SIGNING_KEY", old_private)
+    auth.log_activity("admin@example.com", "ENABLE", unique_email())
+    with database.get_connection() as conn, conn.transaction():
+        ledger.checkpoint(conn)                                  # signed with the old key
+    assert verify()["ok"] and verify()["unsigned_checkpoints"] == 1
+
+    monkeypatch.setenv("SIGNING_KEY", new_key()[0])             # rotation
+    assert not verify()["ok"]
+    monkeypatch.setenv("SIGNING_PUBLIC_KEYS_OLD", old_public)
+    assert verify()["ok"]

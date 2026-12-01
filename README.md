@@ -34,7 +34,7 @@ Shortcuts: `make help` lists every target. Contribution rules: [`CONTRIBUTING.md
 ## 1. Configure
 
 ```bash
-make env        # creates .env with random POSTGRES_PASSWORD, APP_DB_PASSWORD and DATA_ENCRYPTION_KEY
+make env        # creates .env with random POSTGRES_PASSWORD, APP_DB_PASSWORD, DATA_ENCRYPTION_KEY and SIGNING_KEY
 ```
 
 `make env` (`scripts/init_env.py`) fills only empty or missing secrets and never changes an existing value, so it
@@ -49,20 +49,23 @@ is also the upgrade step for an older `.env`. Then set in `.env`:
   endpoints only, every use logged); it has no MFA, so it must expire within 90 days.
 - `CONTACT_EMAIL` / `SECURITY_CONTACT`: the website's contact button and `/.well-known/security.txt`.
 
-The three generated secrets: `POSTGRES_PASSWORD` (database owner: migrations and backups only),
+The generated secrets: `POSTGRES_PASSWORD` (database owner: migrations and backups only),
 `APP_DB_PASSWORD` (the API's own account, which can only read and write rows) and `DATA_ENCRYPTION_KEY`
-(encryption of the MFA secrets at rest; keep a copy somewhere safe, it is not in the backups).
+(encryption of the MFA secrets at rest; keep a copy somewhere safe, it is not in the backups) and `SIGNING_KEY`
+(Ed25519: signs scan verdicts, the extension policy and audit-ledger checkpoints; extensions pin its public key at
+enrolment, so changing it means enrolling them again).
 
 Everything else has a safe default and is explained in [`.env.example`](.env.example): HTTPS (`NEXGUARD_DOMAIN`,
 `COOKIE_SECURE`, `PUBLIC_BASE_URL`, `ALLOWED_HOSTS`), SMTP for invitations and password reset, `ADMIN_MFA`,
 `ADMIN_IDLE_MINUTES`, alerts (`ALERT_WEBHOOK_URL`, `ALERT_EMAILS`), SIEM (`SECURITY_LOG_SYSLOG`),
-`UNAPPROVED_AI_MODE`, `DATA_RETENTION_DAYS`, `FORWARDED_ALLOW_IPS`, AI timeouts and models, pool sizes,
+`UNAPPROVED_AI_MODE`, `DATA_RETENTION_DAYS`, `STATE_BACKEND` (shared state for several workers),
+`LEDGER_CHECKPOINT_EVERY`, `METRICS_TOKEN` (Prometheus `/metrics`), `FORWARDED_ALLOW_IPS`, AI timeouts and models, pool sizes,
 container limits.
 
 The backend **refuses to start** with an empty, short (< 32 characters) or placeholder secret (including the
 password inside `DATABASE_URL` and `DATA_ENCRYPTION_KEY`), with the database owner password visible to the API,
 with removed legacy settings (`SHADOW_INGEST_TOKEN`, `DEMO_ALLOW_WEAK_PASSWORD`), with `DEBUG=true` on an HTTPS
-deployment, with more than one worker process, or with an unsafe `DATA_RETENTION_DAYS`, an invalid `ADMIN_MFA`,
+deployment, with more than one worker process without `STATE_BACKEND=postgres`, with a malformed `SIGNING_KEY`, or with an unsafe `DATA_RETENTION_DAYS`, an invalid `ADMIN_MFA`,
 a non-https `ALERT_WEBHOOK_URL` or an invalid `SECURITY_LOG_SYSLOG`. Never commit `.env` or share secrets in
 screenshots or logs.
 

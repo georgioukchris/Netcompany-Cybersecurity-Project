@@ -76,6 +76,11 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 | `tests/security/test_version.py` | backend or a manifest carries a different version than `VERSION` |
 | `tests/security/test_schemas.py` | provider / team validation drifts, or a removed field starts breaking old extensions |
 | `tests/security/test_extension_static.py` | the Chrome and Firefox builds drift apart, or unsafe extension patterns appear |
+| `tests/regression/test_type_catalog.py` + `type_vectors.py` | a data type is added without label, policy row, vectors, or a floor is weakened |
+| `tests/regression/test_evasion_fuzz.py` + `data/evasion_baseline.json` | the detection rate of any (type, evasion) pair drops below its recorded baseline |
+| `tests/security/test_decision_pipeline.py` | a stage is dropped or reordered, or the decision receipt changes shape |
+| `tests/security/test_signing.py` | a verdict / policy signature stops verifying in Python **and** in Node (the extension's WebCrypto code) |
+| `tests/integration/test_ledger_db.py`, `test_state_db.py`, `test_policy_versions_db.py` | the audit chain, the shared state store / outbox or the policy life-cycle break against PostgreSQL |
 
 ## Add an API endpoint
 
@@ -157,11 +162,11 @@ Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`,
 stored as SHA-256. Sessions record `mfa_at`; `auth.session_user` ends admin sessions without it (when required)
 or idle longer than `ADMIN_IDLE_MINUTES`. `/api/auth/login` answers `{mfa: "verify" | "setup", mfa_token}`
 instead of a session when a second step is needed; `/api/auth/mfa` finishes the sign-in. The pending sign-in lives in
-process memory (5 minutes, 5 attempts) — a multi-process deployment needs a shared store, like the handoffs. Wrong
+the state store (5 minutes, 5 attempts; see *State store*), so any worker can finish it. Wrong
 codes count on the same per-account / per-IP throttle as wrong passwords.
 
-`alerts.py`: `notify()` is called from `api/services.policy_check` and never blocks or raises; delivery runs on a
-2-thread pool; webhook redirects are not followed and only https (or http to localhost) is accepted at start-up.
+`alerts.py`: `notify()` is called from `api/services.policy_check` and never blocks or raises; it puts the alert in
+the state store's outbox (`alerts.enqueue`), which delivers it with retries — durably when `STATE_BACKEND=postgres`; webhook redirects are not followed and only https (or http to localhost) is accepted at start-up.
 
 ## Front-end
 
@@ -230,6 +235,64 @@ automatically). The database keeps metadata only, for `/api/admin/safe-redirect`
 
 ## Add a detector
 
-1. Add the pattern / validator to `scanner.py` (linear-time regexes only: there are ReDoS performance tests).
-2. Give the finding type a category and rule in `policy.py` (`POLICY_TABLE`).
-3. Add positive, negative and evasion tests under `tests/regression/` or `tests/security/`.
+1. Declare the type once in `datatypes.py` (label, default action, category, policy row, token prefix, and a
+   `floor` if no policy may ever be weaker than it). `policy.py`, `intelligence.py` and the scanner's
+   placeholders read it from there; `_check()` refuses an inconsistent catalogue at import.
+2. Add the pattern / validator to `scanner.py` (linear-time regexes only: there are ReDoS performance tests).
+   If values of this type may be broken over two lines and the type has a checksum or a self-evident shape,
+   add it to `scanner.JOIN_ACROSS_LINES`.
+3. Add FOUND / NOT_FOUND vectors in `tests/regression/type_vectors.py` (`test_type_catalog.py` fails until
+   they exist), then record its evasion rates: `UPDATE_EVASION_BASELINE=1 pytest tests/regression/test_evasion_fuzz.py`.
+
+## Decision pipeline
+
+`api/services.decide()` runs three ordered lists of stages over one `Decision` object:
+`SIGNALS` (scanner, extension vault, honeytokens, unapproved AI tool) → `DECIDE` (policy of the caller's team,
+picture rule) → `EFFECTS` (safe rewrite, redaction, incident, honeytoken hits, alerts, log). A stage is a function
+`(Decision) -> None`; adding one is one function and one list entry. Every stage writes a line to the decision
+*receipt*, stored with the incident (`incidents.decision`, `incidents.policy_version`), so an analyst sees why a
+request was blocked and under which policy version.
+
+## Policy versions
+
+`policy_versions.py` + `/api/admin/policy/versions…`: rules are data (table `policy_versions`), life-cycle
+draft → canary (listed teams) → active → retired, per-team overrides, `simulate` (replays the data types and teams of recent incidents under the
+draft — no text is stored or re-scanned — and counts which decisions would become stricter or looser), `rollback` to the previous active. Floors from `datatypes.py` are enforced on every
+save, so no version can allow a credential or a card. Every change is written to the audit ledger.
+`effective(team)` is cached for 10 s per worker.
+
+## State store
+
+`state.py`: one interface (`StateStore`) for short-lived shared state — MFA challenges, AI hand-offs (prompt
+encrypted with `crypto_box`), rate-limit counters, alert dedup — and an outbox for work that must survive a crash
+(alerts). `STATE_BACKEND=memory` (one process) or `postgres` (UNLOGGED tables `state_kv` / `state_hits`, outbox with
+`FOR UPDATE SKIP LOCKED`, so several workers can share it). `WEB_CONCURRENCY>1` requires `postgres` (start-up check).
+New shared state: `state.get_store().put / get / take / hits`; new background work: `state.on("<topic>", handler)` and
+`get_store().enqueue("<topic>", payload)`.
+
+## Audit ledger
+
+`ledger.py` (migration `0003`): an append-only hash chain of accountable actions (accounts, installs, security
+policy, policy versions, incident transitions), written in the same transaction as the change. People are HMAC
+pseudonyms, never e-mails, so GDPR erasure needs no rewrite. Checkpoints every `LEDGER_CHECKPOINT_EVERY` entries
+are signed with `SIGNING_KEY` and copied to the security log (SIEM). `python -m ledger verify` finds the first
+broken entry; `python -m ledger checkpoint` writes one now. Before changing `SIGNING_KEY`, note its public key
+(`python -m ledger pubkey`) and list it in `SIGNING_PUBLIC_KEYS_OLD`, or earlier checkpoints stop verifying.
+Checkpoints written while no key was set are hash-checked and counted as `unsigned_checkpoints`. The app role cannot UPDATE / DELETE / TRUNCATE these tables.
+
+## Signed verdicts and policy
+
+With `SIGNING_KEY` (Ed25519, `make env` creates it) the server signs every scan verdict
+(`install_uid`, request `nonce`, SHA-256 of the scanned text, action, policy version, 60 s expiry) and the policy it
+gives to extensions (with an increasing `policy_seq`). The extension pins the public key at enrolment (or from the
+build), verifies with WebCrypto and **fails closed**: a missing, wrong, expired or replayed verdict releases nothing,
+and an older policy is refused. A proxy or a tampered server answer cannot turn BLOCK into ALLOW. Needs
+Chrome 137+ / Firefox 129+ (Ed25519 in WebCrypto); extensions enrolled before the key existed must enrol again.
+
+## Metrics and security events
+
+`GET /metrics` (Prometheus text, `Authorization: Bearer <METRICS_TOKEN>`; 404 when unset): decisions per action,
+findings per type, security events per name, scan latency, outbox backlog, pool usage — counts only, never values.
+`event_catalog.py` lists every security-log event with its ECS fields (`event.category`, `event.type`,
+`event.outcome`); `security_log.event()` adds them, so a SIEM needs no per-event parsing. A new event = one entry
+there (a test fails for an event that is logged but not catalogued).

@@ -41,6 +41,36 @@ Accounts, installs, admin console (review of auth.py / installs.py / routes_admi
 Checks (CI, all must pass): ruff with bug + security rules for the whole repo (`ruff.toml`), pyright on the
 backend, ESLint core rules incl. no-eval for front end and extension (`eslint.config.mjs`), actionlint, hadolint.
 
+Structural improvements (architecture review):
+- **One catalogue of data types** (`datatypes.py`): label, default action, category, policy row, placeholder
+  prefix and a *floor* per type, declared once; policy, intelligence and scanner read it. Credentials, cards,
+  uninspectable and protected files can never be configured below BLOCK. Every type has test vectors.
+- **Decision pipeline with a receipt.** `services.decide()` runs SIGNALS → DECIDE → EFFECTS stages; each stage
+  adds a line to a receipt stored with the incident, together with the policy version that decided.
+- **Versioned database migrations** (`database/migrations/NNNN_*.sql`, `schema_migrations` with SHA-256,
+  `migrate.sh` and `database.migrate()` share them; an edited applied migration stops the run).
+- **Tamper-evident audit ledger**: hash chain of every accountable action in the same transaction, people as
+  keyed pseudonyms, Ed25519-signed checkpoints to the SIEM, append-only for the API role, `python -m ledger verify`.
+- **Shared state store** (`STATE_BACKEND=memory|postgres`) for MFA sign-ins, AI hand-offs (encrypted), rate limits
+  and alert dedup, plus a durable outbox for alerts: several workers are now supported.
+- **Policy as data**: versioned rules, per-team overrides, what-if simulation on past incidents, canary teams,
+  activation and rollback, all from the Admin Console and all in the ledger.
+- **Signed verdicts and policy** (`SIGNING_KEY`, Ed25519): the extension pins the key, checks nonce, text hash
+  and expiry, and fails closed; an older policy is refused. Chrome 137+ / Firefox 129+. Enrol extensions again.
+- **One extension source tree** (`browser-extension/src` + a manifest per browser, one builder for downloads,
+  `make extension` and packaging) instead of two copies.
+- **Observability**: Prometheus `/metrics` behind `METRICS_TOKEN`; every security event carries ECS fields from
+  one catalogue (`event_catalog.py`).
+- **Evasion fuzzer with a ratchet** (`tests/regression/test_evasion_fuzz.py`): 6 evasion techniques × every
+  type; the measured detection rate per pair is recorded and may never drop. Gaps it found and fixed:
+  prompt-injection written with look-alike letters, e-mails with Cyrillic е / х (normalised to Greek and not
+  folded back), and e-mail / URI / IBAN / card values split over two lines.
+- Found by the full re-run against PostgreSQL: **a scan waited 10 s per request while the database was down**
+  (the policy-version lookup retried the pool every time). A failed lookup is now cached for 10 s and the last
+  versions read stay in force (not the defaults). **Changing `SIGNING_KEY` made every older ledger checkpoint look
+  tampered**: retired public keys go in `SIGNING_PUBLIC_KEYS_OLD` (`python -m ledger pubkey`), unsigned
+  checkpoints are reported, not failed.
+
 ## 2.7.0 — 2026-11-30 — fourth audit: extension in production, GDPR, hardening, coverage
 
 Fixes:

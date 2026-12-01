@@ -108,29 +108,58 @@ def verify(conn, batch: int = 5000) -> dict:
                 return _bad(count, prev, r["seq"], "this entry was changed")
             prev, last_seq, count = r["hash"], r["seq"], count + 1
             hashes[r["seq"]] = r["hash"]
-    key = _signing_key()
+    keys = trusted_keys()
+    unsigned = 0
     for cp in conn.execute("SELECT seq, hash, signature FROM audit_checkpoints ORDER BY seq").fetchall():
         if hashes.get(cp["seq"]) != cp["hash"]:
             return _bad(count, prev, cp["seq"], "the chain no longer matches a checkpoint (entries rewritten or cut off)")
-        if key is not None:
-            from cryptography.exceptions import InvalidSignature
-            try:
-                key.public_key().verify(base64.b64decode(cp["signature"] or ""), f"{cp['seq']}:{cp['hash']}".encode())
-            except (InvalidSignature, ValueError):
-                return _bad(count, prev, cp["seq"], "a checkpoint signature is invalid")
-    return {"ok": True, "entries": count, "head": prev, "first_bad_seq": None, "problem": None}
+        if not cp["signature"]:
+            unsigned += 1           # written while no SIGNING_KEY was set: hash checked, signature cannot be
+            continue
+        if keys and not any(_signed_by(k, cp) for k in keys):
+            return _bad(count, prev, cp["seq"], "a checkpoint signature is invalid (or made with a key not trusted)")
+    return {"ok": True, "entries": count, "head": prev, "first_bad_seq": None, "problem": None,
+            "unsigned_checkpoints": unsigned}
+
+
+def trusted_keys() -> list:
+    """Public keys a checkpoint may be signed with: the current SIGNING_KEY and the retired ones listed in
+    SIGNING_PUBLIC_KEYS_OLD (comma-separated base64 public keys), so rotating the key keeps old checkpoints
+    verifiable without keeping old private keys."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    keys = []
+    current = _signing_key()
+    if current is not None:
+        keys.append(current.public_key())
+    for raw in os.getenv("SIGNING_PUBLIC_KEYS_OLD", "").split(","):
+        if raw.strip():
+            keys.append(Ed25519PublicKey.from_public_bytes(base64.b64decode(raw.strip())))
+    return keys
+
+
+def _signed_by(public, cp) -> bool:
+    from cryptography.exceptions import InvalidSignature
+    try:
+        public.verify(base64.b64decode(cp["signature"]), f"{cp['seq']}:{cp['hash']}".encode())
+        return True
+    except (InvalidSignature, ValueError):
+        return False
 
 
 def _bad(count: int, head: str, seq: int, problem: str) -> dict:
     security_log.event("audit_ledger_broken", seq=seq, problem=problem)
-    return {"ok": False, "entries": count, "head": head, "first_bad_seq": seq, "problem": problem}
+    return {"ok": False, "entries": count, "head": head, "first_bad_seq": seq, "problem": problem,
+            "unsigned_checkpoints": None}
 
 
-def main() -> int:                                   # python -m ledger verify | checkpoint
+def main() -> int:                                   # python -m ledger verify | checkpoint | pubkey
     import sys
 
-    from database import get_connection
     command = sys.argv[1] if len(sys.argv) > 1 else "verify"
+    if command == "pubkey":
+        print(public_key() or "")
+        return 0 if public_key() else 1
+    from database import get_connection
     with get_connection() as conn:
         out = verify(conn) if command == "verify" else checkpoint(conn)
     print(json.dumps(out, ensure_ascii=False, default=str))

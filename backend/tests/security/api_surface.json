@@ -204,6 +204,11 @@
    []
   ],
   [
+   "GET",
+   "/metrics",
+   []
+  ],
+  [
    "PATCH",
    "/api/admin/policy/versions/{version_id}",
    [

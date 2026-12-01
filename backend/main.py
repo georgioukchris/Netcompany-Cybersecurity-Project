@@ -33,6 +33,7 @@ from api import (
     routes_extension,
     routes_honeytokens,
     routes_policy,
+    routes_metrics,
     routes_public,
     routes_account,
     routes_redirect,
@@ -213,7 +214,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
                        routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account,
-                       routes_public, routes_policy):
+                       routes_public, routes_policy, routes_metrics):
     app.include_router(_router_module.router)
 
 

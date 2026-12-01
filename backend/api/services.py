@@ -1,5 +1,6 @@
 """Scan + policy pipeline shared by every endpoint (NO SCAN - NO SEND)."""
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -8,6 +9,7 @@ from fastapi import HTTPException
 import alerts
 import honeytokens
 import limits
+import metrics
 import safe_rewrite
 import security_log
 from api.schemas import SEVERITY_ORDER, TOKEN_TYPE_TO_FINDING, VaultMatch
@@ -142,7 +144,9 @@ Stage = Callable[[Decision], None]
 
 # ---------------------------------------------------------------- signals
 def stage_scan(d: Decision) -> None:
+    started = time.perf_counter()
     d.scan = guarded_scan(d.text, d.max_chars)
+    metrics.observe("nexguard_scan_seconds", "Time to scan one text", time.perf_counter() - started)
     d.all_entities = d.scan["entities"]
     d.note("scanner", types=sorted({f["type"] for f in d.scan["findings"]}))
 
@@ -242,6 +246,10 @@ def stage_alerts(d: Decision) -> None:
 
 
 def stage_log(d: Decision) -> None:
+    metrics.inc("nexguard_decisions_total", "DLP decisions by action and content type", action=d.policy["action"],
+                content_type=d.content_type)
+    for f in d.scan["findings"]:
+        metrics.inc("nexguard_findings_total", "Findings by data type", f.get("count", 1), type=f["type"])
     security_log.event("scan", client=d.user_id, provider=d.provider, action=d.policy["action"], risk=d.policy["risk"],
                        types=[f["type"] for f in d.scan["findings"]], chars=len(d.text), content_type=d.content_type,
                        incident=d.incident["id"], safe_rewrite=bool(d.scan["safe_rewrite"]))

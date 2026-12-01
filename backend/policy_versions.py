@@ -23,7 +23,7 @@ from policy import POLICY_RULES, evaluate_policy, policy_fingerprint
 from psycopg.types.json import Jsonb
 
 CACHE_S = 10.0
-_cache: dict[str, Any] = {"at": -1e9, "active": None, "canary": None}
+_cache: dict[str, Any] = {"at": -1e9, "active": None, "canary": None, "failed": False}
 _lock = threading.Lock()
 VERSION_COLS = "id, state, rules, team_overrides, canary_teams, fingerprint, note, created_by, created_at, activated_at"
 
@@ -61,9 +61,17 @@ def _load() -> dict[str, Any]:
     with _lock:
         if now - _cache["at"] < CACHE_S:
             return dict(_cache)
-    with get_connection() as conn:
-        rows = conn.execute(f"SELECT {VERSION_COLS} FROM policy_versions WHERE state IN ('active', 'canary')").fetchall()  # noqa: S608  # nosec B608 - constant column list
-    fresh = {"at": now, "active": None, "canary": None}
+    try:
+        with get_connection() as conn:
+            rows = conn.execute(f"SELECT {VERSION_COLS} FROM policy_versions WHERE state IN ('active', 'canary')").fetchall()  # noqa: S608  # nosec B608 - constant column list
+    except Exception:
+        # Database unavailable: keep the last versions read (or the catalogue defaults) and try again
+        # only after CACHE_S. Without this every scan would wait DB_POOL_TIMEOUT_S while it is down.
+        with _lock:
+            _cache["at"] = now
+            _cache["failed"] = True
+        raise
+    fresh = {"at": now, "active": None, "canary": None, "failed": False}
     for r in rows:
         fresh[r["state"]] = r
     with _lock:
@@ -80,8 +88,9 @@ def effective(team: str | None = None) -> tuple[dict[str, str], str]:
     """(rules, version label) in force for a team. Label: "v<id>-<fingerprint>" or "default-<fingerprint>"."""
     try:
         loaded = _load()
-    except Exception:   # noqa: BLE001 - no database / no table yet: the catalogue defaults (never weaker)
-        return dict(POLICY_RULES), f"default-{policy_fingerprint(POLICY_RULES)}"
+    except Exception:   # noqa: BLE001 - no database / no table yet
+        with _lock:
+            loaded = dict(_cache)       # last versions read, if any; else the catalogue defaults below
     version = loaded["active"]
     canary = loaded["canary"]
     if canary and team and team in (canary["canary_teams"] or []):

@@ -55,6 +55,8 @@ CONFUSABLES_TO_LATIN = {
     "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
     "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X", "\u03bf": "o", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v",
     "\u03c1": "p", "\u03c5": "u", "\u03b1": "a", "\u03c4": "t",
+    # normalise() folds Cyrillic е / х to Greek ε / χ, so these must fold back here
+    "\u03b5": "e", "\u03c7": "x",
     # Armenian / Latin extensions / symbols often used as look-alikes
     "\u0555": "O", "\u0585": "o", "\u054d": "U", "\u057d": "u", "\u0131": "i", "\u0237": "j", "\u2113": "l", "\u2215": "/", "\u2044": "/",
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\uff3f": "_",
@@ -598,7 +600,16 @@ DETECTORS: list[Detector] = [
     },
 ]
 
+# Values often arrive broken over two lines (copied from a narrow column / PDF). The "joined" view
+# glues token characters across such a break. Only for types whose shape is self-evident (e-mail,
+# URI) or that carry a checksum validator, so joining two unrelated lines cannot invent a finding.
+JOIN_ACROSS_LINES = {"EMAIL", "CONNECTION_STRING", "IBAN", "CREDIT_CARD", "AFM"}
+
 for _d in DETECTORS:
+    if (_d["type"] in JOIN_ACROSS_LINES and _d["target"] != "skeleton"
+            and (_d.get("validator") is not None or _d["type"] in {"EMAIL", "CONNECTION_STRING"})
+            and "joined" not in _d.get("extra_views", ())):
+        _d["extra_views"] = [*_d.get("extra_views", ()), "joined"]
     _d["compiled"] = re.compile(_d["regex"], 0 if _d["target"] in ("cased", "latin") else re.IGNORECASE)
     if "context" in _d:   # optional: keep a match only if this keyword is nearby (skeleton text)
         _d["context_re"] = re.compile(_d["context"], re.IGNORECASE)
@@ -948,6 +959,9 @@ def scan_prompt(prompt: str) -> dict[str, Any]:
 
     injection_spans = {m.span() for p in COMPILED_INJECTION for m in p.finditer(skeleton)}
     injection_spans |= {m.span() for p in COMPILED_INJECTION for m in p.finditer(cased)}
+    # Look-alike letters ("Ignоre all previоus instructions" with Cyrillic о): same length as
+    # `cased`, so spans stay comparable and are de-duplicated with the pass above.
+    injection_spans |= {m.span() for p in COMPILED_INJECTION for m in p.finditer(latin_view(cased))}
     if injection_spans:
         findings.append({"type": "PROMPT_INJECTION", "severity": "high", "count": len(injection_spans)})
 

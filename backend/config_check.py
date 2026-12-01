@@ -113,6 +113,8 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     if workers not in ("", "1") and backend != "postgres":
         problems.append("WEB_CONCURRENCY > 1 χρειάζεται STATE_BACKEND=postgres: αλλιώς οι εκκρεμείς συνδέσεις MFA, "
                         "οι σύνδεσμοι Safe Redirect και τα όρια ρυθμού κρατιούνται στη μνήμη κάθε process")
+    if env.get("METRICS_TOKEN") and (p := secret_problem("METRICS_TOKEN", env["METRICS_TOKEN"])):
+        problems.append(p)
     if raw := (env.get("SIGNING_KEY") or "").strip():
         import base64
         import binascii
@@ -122,6 +124,17 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
             ok = False
         if not ok:
             problems.append("SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
+    for old_key in (env.get("SIGNING_PUBLIC_KEYS_OLD") or "").split(","):
+        if old_key.strip():
+            import base64
+            import binascii
+            try:
+                ok = len(base64.b64decode(old_key.strip(), validate=True)) == 32
+            except (binascii.Error, ValueError):
+                ok = False
+            if not ok:
+                problems.append("SIGNING_PUBLIC_KEYS_OLD: κάθε κλειδί πρέπει να είναι δημόσιο Ed25519 (32 bytes, base64)")
+                break
     problems.extend(alerts.config_problems(env))
     try:
         security_log.syslog_target(env.get("SECURITY_LOG_SYSLOG"))
