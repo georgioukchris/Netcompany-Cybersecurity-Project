@@ -403,7 +403,10 @@
   }
   const normalize = text => String(text || "").replace(/\s+/g, " ").trim();
 
-  document.addEventListener("click", event => {
+  // Every listener is a CAPTURE listener on window: window is the first target of the capture phase,
+  // and the manifest injects this script at document_start, before any page script, so the guard runs
+  // before any handler the page registers (on window, document or an element) and can stop the event.
+  window.addEventListener("click", event => {
     const button = event.target?.closest?.('button,[role="button"]');
     if (!button) return;
     if (bypassButton === button) { bypassButton = null; return; }
@@ -412,7 +415,7 @@
     if (composer) runGuard(event, composer, button);
   }, true);
 
-  document.addEventListener("keydown", event => {
+  window.addEventListener("keydown", event => {
     // Ctrl/⌘+Enter also sends on several AI sites, so it is guarded too (only Shift+Enter = newline).
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     if (bypassEnterTarget && event.target === bypassEnterTarget) return; // our own replay
@@ -428,7 +431,7 @@
 
   // A form submit that did not come from a guarded click/Enter (e.g. a site shortcut) is
   // also held and checked. Our own requestSubmit() after a successful check is let through.
-  document.addEventListener("submit", event => {
+  window.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (bypassSubmitForm === form) { bypassSubmitForm = null; return; }
@@ -631,8 +634,8 @@
       }
     }, () => { input.value = ""; });
   }
-  document.addEventListener("input", onFileInput, true);
-  document.addEventListener("change", onFileInput, true);
+  window.addEventListener("input", onFileInput, true);
+  window.addEventListener("change", onFileInput, true);
 
   // 2) Drag & drop onto the chat.
   window.addEventListener("drop", event => {

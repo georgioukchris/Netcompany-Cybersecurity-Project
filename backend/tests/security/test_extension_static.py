@@ -120,3 +120,19 @@ def test_additional_ai_sites_covered(case):
         assert any(site in x for x in matches), site
     js = src(case["b"], "prompt-guard.js")
     assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))
+
+
+@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
+def test_guard_is_installed_before_the_page_and_first_in_capture(case):
+    """The guard must see Enter / click / submit / file events before any handler of the page.
+    It is injected at document_start (before page scripts, and with no unguarded window while the
+    page loads), in every frame of the AI site, and listens in the capture phase on window (the
+    first capture target). Regression test of audit finding EXT-01 (docs/security/AUDIT_2026-12.md).
+    Expected: run_at document_start, all_frames, window capture listeners only"""
+    cs = json.loads(src(case["b"], "manifest.json"))["content_scripts"][0]
+    assert cs["run_at"] == "document_start" and cs.get("all_frames") is True
+    assert cs["js"][0] == "pseudonym-core.js"
+    js = src(case["b"], "prompt-guard.js")
+    assert "document.addEventListener" not in js
+    for event in ("click", "keydown", "submit", "input", "change", "drop", "paste"):
+        assert re.search(rf'window\.addEventListener\("{event}",[^\n]*', js), event

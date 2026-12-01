@@ -242,3 +242,65 @@ def test_nothing_runs_without_the_extension_api(browser):  # noqa: F811
     page.add_script_tag(path=str(EXT / "prompt-guard.js"))
     assert errors == [] and json.loads(page.evaluate("JSON.stringify(window.__sent)")) == []
     context.close()
+
+
+# A page whose own code sends on Enter / click from a WINDOW-level capture listener (hotkey libraries,
+# analytics wrappers and some editors register there). Capture listeners on window run before any on
+# document, so a guard that listened on document would see the event only after the page had sent.
+PAGE_WINDOW_HANDLERS = """<!doctype html><html><head><meta charset="utf-8"><title>fake chat</title></head><body>
+<div id="composer"><textarea data-testid="prompt-textarea" rows="3" cols="60"></textarea>
+<button data-testid="send-button" type="button">Send</button></div>
+<script>
+  window.__sent = [];
+  const send = () => { const ta = document.querySelector("textarea"); if (ta.value) { window.__sent.push(ta.value); ta.value = ""; } };
+  window.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }, true);
+  window.addEventListener("click", e => { if (e.target.closest("[data-testid=send-button]")) send(); }, true);
+</script></body></html>"""
+
+
+@pytest.fixture
+def chat_at_document_start(browser):  # noqa: F811
+    """The guard injected the way the manifest declares it (run_at: document_start): before any page script."""
+    contexts = []
+
+    def open_chat(plan):
+        context = browser.new_context()
+        page = context.new_page()
+        page.route("https://chatgpt.com/**", lambda r: r.fulfill(status=200, content_type="text/html",
+                                                                 body=PAGE_WINDOW_HANDLERS))
+        page.add_init_script(FAKE_EXTENSION + f"\nwindow.__plan = {json.dumps(plan)};")
+        page.add_init_script(path=str(EXT / "pseudonym-core.js"))
+        page.add_init_script(path=str(EXT / "prompt-guard.js"))
+        page.goto("https://chatgpt.com/")
+        contexts.append(context)
+        return page
+    yield open_chat
+    for c in contexts:
+        c.close()
+
+
+@pytest.mark.parametrize("how", ["enter", "click"])
+def test_block_holds_page_handlers_registered_on_window(chat_at_document_start, how):
+    """BLOCK must also stop a page that sends from a window-level capture listener.
+    Expected: nothing sent, by Enter or by click"""
+    block = {"action": "BLOCK", "risk": "CRITICAL", "reason": "Κωδικός.", "forward_allowed": False,
+             "entities": [], "safe_rewrite": None}
+    page = chat_at_document_start({"AI_SHIELD_SCAN_PROMPT": [block]})
+    type_prompt(page, "password: Summer2026!x")
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.click("button[data-testid=send-button]")
+    assert wait(page, toast_has("BLOCK"))
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.__sent") == []
+
+
+def test_allow_still_reaches_page_handlers_registered_on_window(chat_at_document_start):
+    """After an ALLOW the guard's own replay must still reach such a page (no lost messages).
+    Expected: the original text is sent once"""
+    page = chat_at_document_start({"AI_SHIELD_SCAN_PROMPT": [allow()]})
+    type_prompt(page, "Σύνοψη συνάντησης")
+    page.click("button[data-testid=send-button]")
+    assert wait(page, "window.__sent.length === 1")
+    assert page.evaluate("window.__sent") == ["Σύνοψη συνάντησης"]

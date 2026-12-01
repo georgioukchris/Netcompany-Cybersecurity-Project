@@ -29,6 +29,11 @@ effort). Admins change each service's status in the Admin Console → *Shadow AI
 
 ## What happens when the user sends
 
+The content script is injected at `document_start` in every frame of a guarded site and listens in the capture
+phase on `window`, so it runs before any handler of the page (on `window`, `document` or an element) and there is
+no unguarded moment while the page loads. A test (`test_extension_static.py`) fails if this changes, and
+`tests/e2e/test_prompt_guard.py` proves it in Chromium against a page that sends from a `window` listener.
+
 Prompt Guard is **mandatory**: the server policy turns it on (`GET /api/extension/policy`) and there is no switch.
 Send, Enter, Ctrl/⌘+Enter and form submits are held; the text goes to `POST /api/shadow/scan-prompt` and:
 
