@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (pytest fixture imported by name)
 """The decision pipeline (api/services.py): signal -> decide -> effect stages, and the decision receipt
 stored with every incident (stage names, types and rules only; never the text or the values)."""
 from security.test_api_endpoints import db  # noqa: F401
@@ -10,7 +11,7 @@ SECRET_TEXT = "ΑΦΜ: 094014201 και IBAN GR16 0110 1250 0000 0001 2300 695"
 def test_receipt_explains_the_decision_without_values(db):
     """Expected: scanner and policy lines; the policy version; the receipt is stored with the incident;
     no value from the text appears anywhere in it"""
-    scan, policy, allowed, _, incident = services.policy_check(SECRET_TEXT, "team:IT", "chatgpt", False)
+    scan, policy, *_ = services.policy_check(SECRET_TEXT, "team:IT", "chatgpt", False)
     receipt = scan["decision"]
     stages = [line["stage"] for line in receipt]
     assert stages[0] == "scanner" and "policy" in stages
