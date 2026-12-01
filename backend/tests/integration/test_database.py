@@ -50,7 +50,7 @@ def test_pool_reuses_connections_under_concurrency():
         try:
             with database.get_connection() as conn:
                 conn.execute("SELECT pg_sleep(0.05)")
-        except Exception as exc:     # collected and asserted below
+        except Exception as exc:  # noqa: BLE001 - collected and asserted below
             errors.append(exc)
 
     threads = [threading.Thread(target=work) for _ in range(40)]
@@ -64,11 +64,15 @@ def test_pool_reuses_connections_under_concurrency():
 
 def test_error_inside_block_rolls_back():
     marker = f"rollback-{uuid.uuid4().hex[:8]}"
-    with pytest.raises(RuntimeError):
+
+    def insert_then_fail():
         with database.get_connection() as conn:
             conn.execute("INSERT INTO account_activity (actor, action, target_email) VALUES (%s, 'CREATE', 'x@example.com')",
                          (marker,))
             raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        insert_then_fail()
     assert scalar("SELECT COUNT(*) FROM account_activity WHERE actor = %s", (marker,)) == 0
 
 
@@ -115,7 +119,7 @@ def test_honeytoken_lifecycle_against_a_real_database():
     row, value = honeytokens.create("IBAN", f"Συμβόλαιο IT-{uuid.uuid4().hex[:6]}", "it@example.com")
     stored = scalar("SELECT value_digest FROM honeytokens WHERE id = %s", (row["id"],))
     assert value.replace(" ", "") not in stored and row["value_hint"].startswith("…")
-    scan, policy, allowed, _, incident = services.policy_check(
+    _, policy, allowed, _, incident = services.policy_check(
         f"Πλήρωσε στο {value} σήμερα", user_id="team:IT", provider="chatgpt", confirm_warning=False)
     assert policy["action"] == "BLOCK" and not allowed
     assert [h["id"] for h in honeytokens.hits_for_incident(incident["id"])] == [row["id"]]

@@ -5,10 +5,10 @@ import pytest
 from starlette.requests import Request
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import auth  # noqa: E402
-import config_check  # noqa: E402
-import mfa  # noqa: E402
-from api import routes_account, routes_auth  # noqa: E402
+import auth
+import config_check
+import mfa
+from api import routes_account, routes_auth
 
 GOOD_PW = "Correct-Horse-9"
 NEW_PW = "Brand-New-Passw0rd"
@@ -75,7 +75,7 @@ def from_ip(ip, **kw):
     return Request(scope)
 
 
-@pytest.fixture()
+@pytest.fixture
 def accounts(db, monkeypatch):
     users = {"admin@example.com": {"id": 1, "email": "admin@example.com", "display_name": "Admin", "role": "admin",
                                    "disabled": False, "password_hash": "h", "has_password": True}}

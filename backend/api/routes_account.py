@@ -130,5 +130,7 @@ def my_data(request: Request):
     from api.routes_users import data_export_response
     user = _me(request)
     data = auth.export_user_data(user["id"])
+    if data is None:                           # account removed meanwhile
+        raise HTTPException(status_code=404, detail="Ο λογαριασμός δεν βρέθηκε.")
     security_log.event("user_data_exported", actor=user["email"], user=user["email"])
     return data_export_response(data, user["email"])

@@ -1,7 +1,7 @@
 """The read-only automation token must expire and is logged on every use; e-mailed links need a
 configured public address."""
 import os
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -20,9 +20,9 @@ BASE = {"POSTGRES_PASSWORD": "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u", "DATA_ENCRYPTIO
 @pytest.mark.parametrize("case", [
     {"expires": None, "ok": False, "desc": "no expiry"},
     {"expires": "not-a-date", "ok": False, "desc": "unreadable"},
-    {"expires": (date.today() + timedelta(days=200)).isoformat(), "ok": False, "desc": "more than 90 days"},
-    {"expires": (date.today() + timedelta(days=60)).isoformat(), "ok": True, "desc": "60 days"},
-    {"expires": (date.today() - timedelta(days=1)).isoformat(), "ok": True, "desc": "expired: starts, token refused"},
+    {"expires": (config_check.today_utc() + timedelta(days=200)).isoformat(), "ok": False, "desc": "more than 90 days"},
+    {"expires": (config_check.today_utc() + timedelta(days=60)).isoformat(), "ok": True, "desc": "60 days"},
+    {"expires": (config_check.today_utc() - timedelta(days=1)).isoformat(), "ok": True, "desc": "expired: starts, token refused"},
 ])
 def test_admin_token_needs_a_short_expiry(case):
     env = {**BASE, "ADMIN_API_TOKEN": TOKEN}
@@ -37,10 +37,10 @@ def test_expired_token_is_refused_and_valid_use_is_logged(monkeypatch, caplog):
     import logging
     caplog.set_level(logging.INFO)
     monkeypatch.setenv("ADMIN_API_TOKEN", TOKEN)
-    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (date.today() + timedelta(days=10)).isoformat())
+    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (config_check.today_utc() + timedelta(days=10)).isoformat())
     deps.require_admin(req(method="GET", path="/api/admin/incidents", headers={"x-admin-token": TOKEN}), TOKEN)
     assert "admin_token_used" in caplog.text and "/api/admin/incidents" in caplog.text and TOKEN not in caplog.text
-    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (date.today() - timedelta(days=1)).isoformat())
+    monkeypatch.setenv("ADMIN_API_TOKEN_EXPIRES", (config_check.today_utc() - timedelta(days=1)).isoformat())
     expect_status(lambda: deps.require_admin(req(method="GET", headers={"x-admin-token": TOKEN}), TOKEN), 401)
 
 

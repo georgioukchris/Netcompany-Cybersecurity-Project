@@ -13,7 +13,7 @@ from api import routes_users  # noqa: E402
 from security.test_api_endpoints import expect_status, req  # noqa: E402
 
 
-@pytest.fixture()
+@pytest.fixture
 def users(monkeypatch):
     """In-memory accounts; records history, invitations, sign-outs and mails."""
     st = {"users": {1: {"id": 1, "email": "boss@company.gr", "display_name": "Boss", "role": "admin", "disabled": False,

@@ -22,7 +22,7 @@ import secrets
 import string
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from database import get_connection
 from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
@@ -52,7 +52,8 @@ def _iban() -> str:
     bban = "0" + _digits(6) + _digits(16)          # bank + branch (7) + account (16), Greek layout
     check = 98 - int("".join(str(int(c, 36)) for c in bban + "GR00")) % 97
     value = f"GR{check:02d}{bban}"
-    assert iban_ok(value)
+    if not iban_ok(value):        # never hand out a decoy that the scanner would not recognise
+        raise RuntimeError("generated decoy IBAN failed its own check")
     return " ".join(value[i:i + 4] for i in range(0, len(value), 4))
 
 
@@ -113,7 +114,7 @@ def generate(token_type: str) -> str:
 def hint(token_type: str, value: str) -> str:
     """Last characters only, enough for an admin to tell decoys apart."""
     canon = CANONICAL[token_type](value)
-    if token_type == "EMAIL":
+    if token_type == "EMAIL":  # noqa: S105 - a token type name, not a secret
         local, _, domain = canon.partition("@")
         return f"{local[:2]}…@{domain}"
     return f"…{canon[-4:]}"
@@ -127,7 +128,7 @@ _key: bytes | None = None
 def _digest_key() -> bytes:
     """Random key kept in the database (created once): digests cannot be recomputed from
     a list of candidate values without it."""
-    global _key
+    global _key  # noqa: PLW0603 - key loaded once, lazily
     if _key is None:
         with _key_lock:
             if _key is None:
@@ -191,7 +192,7 @@ def create(token_type: str, label: str, created_by: str) -> tuple[dict, str]:
     value = generate(token_type)
     with get_connection() as conn:
         row = conn.execute(
-            f"INSERT INTO honeytokens (token_type, label, value_digest, value_hint, created_by) "  # nosec B608 - constant columns
+            f"INSERT INTO honeytokens (token_type, label, value_digest, value_hint, created_by) "  # noqa: S608  # nosec B608 - constant columns
             f"VALUES (%s, %s, %s, %s, %s) RETURNING {COLS}",
             (token_type, label, digest(token_type, value), hint(token_type, value), created_by)).fetchone()
     invalidate_cache()
@@ -201,7 +202,7 @@ def create(token_type: str, label: str, created_by: str) -> tuple[dict, str]:
 def revoke(token_id: int) -> dict | None:
     with get_connection() as conn:
         row = conn.execute(
-            f"UPDATE honeytokens SET revoked_at = NOW() WHERE id = %s AND revoked_at IS NULL RETURNING {COLS}",  # nosec B608
+            f"UPDATE honeytokens SET revoked_at = NOW() WHERE id = %s AND revoked_at IS NULL RETURNING {COLS}",  # noqa: S608  # nosec B608 - constant columns
             (token_id,)).fetchone()
     invalidate_cache()
     return row

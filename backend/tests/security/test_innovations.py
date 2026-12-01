@@ -4,14 +4,15 @@ behaviour, privacy (values / prompts never stored or logged) and authorization."
 import json
 import logging
 
+import pydantic
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401  (fixture + helpers)
-import handoffs  # noqa: E402
-import honeytokens  # noqa: E402
-from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings  # noqa: E402
-from policy import evaluate_policy  # noqa: E402
-from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt  # noqa: E402
+import handoffs
+import honeytokens
+from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings
+from policy import evaluate_policy
+from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
 
 
 # ================================================================== honeytokens: values
@@ -43,7 +44,7 @@ def test_hint_does_not_reveal_the_value(token_type):
 
 
 # ================================================================== honeytokens: detection
-@pytest.fixture()
+@pytest.fixture
 def planted(monkeypatch):
     """Two active honeytokens; digests computed with a fixed test key (no database)."""
     monkeypatch.setattr(honeytokens, "_key", b"k" * 32)
@@ -64,7 +65,7 @@ def test_planted_value_is_found(planted):
 @pytest.mark.parametrize("disguise", [
     lambda v: " ".join(v),                       # spaced digits
     lambda v: "-".join([v[:3], v[3:6], v[6:]]),  # dashes
-    lambda v: v.replace("0", "​0"),         # zero-width characters
+    lambda v: v.replace("0", "\u200b0"),         # zero-width characters
 ])
 def test_planted_value_is_found_through_evasions(planted, disguise):
     """The match uses the scanner's own entity spans, so spacing, dashes and invisible
@@ -147,7 +148,7 @@ def test_honeytoken_admin_api_returns_value_once_and_requires_admin(db, monkeypa
 @pytest.mark.parametrize("bad", [{"token_type": "SSN", "label": "x doc"}, {"token_type": "AFM", "label": "ab"},
                                  {"token_type": "AFM", "label": "\x00\x01 "}])
 def test_honeytoken_request_validation(bad):
-    with pytest.raises(Exception):
+    with pytest.raises(pydantic.ValidationError):
         schemas.HoneytokenCreateRequest(**bad)
 
 
@@ -161,12 +162,12 @@ def test_honeytoken_value_never_reaches_the_logs(db, planted, monkeypatch, caplo
 
 
 # ================================================================== Safe Redirect
-@pytest.fixture()
+@pytest.fixture
 def unapproved(monkeypatch):
     monkeypatch.setattr(handoffs, "provider_status", lambda key: "UNAPPROVED" if key == "deepseek" else "APPROVED")
 
 
-@pytest.fixture()
+@pytest.fixture
 def memory_handoffs(monkeypatch):
     """handoffs without a database: metadata rows go to a list."""
     rows = []
@@ -266,7 +267,7 @@ def test_handoff_disabled_when_mode_off(db, memory_handoffs, monkeypatch):
 
 @pytest.mark.parametrize("token", ["short", "../../etc/passwd" + "a" * 20, "a" * 65, "abc def" + "x" * 20])
 def test_malformed_tokens_are_rejected(token):
-    with pytest.raises(Exception):
+    with pytest.raises(pydantic.ValidationError):
         schemas.HandoffRedeemRequest(token=token)
 
 

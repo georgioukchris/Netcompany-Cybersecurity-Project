@@ -8,10 +8,10 @@ import time
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import auth  # noqa: E402
-import config_check  # noqa: E402
-import mfa  # noqa: E402
-from api import routes_auth, routes_account  # noqa: E402
+import auth
+import config_check
+import mfa
+from api import routes_auth, routes_account
 
 RFC_SECRET = base64.b32encode(b"12345678901234567890").decode()
 
@@ -103,7 +103,7 @@ ADMIN = {"id": 1, "email": "admin@example.com", "display_name": "Admin", "role":
 USER = {**ADMIN, "id": 2, "email": "user@example.com", "role": "user"}
 
 
-@pytest.fixture()
+@pytest.fixture
 def flow(db, monkeypatch):
     store = Store()
     store.install(monkeypatch)

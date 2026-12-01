@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — whole-repo static checks
+
+Fixes found by the new checks:
+- **One unreadable MFA secret no longer takes the service down.** Start-up re-encryption raised on a secret no key
+  could open (lost key, damaged row), so the database was never marked ready. Such a row is now skipped and
+  reported (`mfa_secret_unreadable`); at sign-in its TOTP never matches (no 500) and recovery codes still work.
+- `crypto_box` catches only `InvalidTag`; a damaged value is a `DecryptError`, not a stray `binascii.Error`.
+- Decoy IBAN self-check no longer uses `assert` (removed under `python -O`).
+- Extension routes get an `InstallClient` (install fields always set) and refuse anything else;
+  `/api/auth/my-data` and the hand-off redeem answer 404/401 instead of 500 when the account/session is gone.
+- Token expiry compares against the UTC date, not the server's local date.
+- Tests: `assert False` inside `try` (silently passes under `-O`) replaced by `pytest.raises`; blind
+  `pytest.raises(Exception)` narrowed; `zip(strict=True)`.
+- Dead code removed (unused chart helper, unused content-script binding).
+
+Checks (CI, all must pass): ruff with bug + security rules for the whole repo (`ruff.toml`), pyright on the
+backend, ESLint core rules incl. no-eval for front end and extension (`eslint.config.mjs`), actionlint, hadolint.
+
 ## 2.7.0 — 2026-11-30 — fourth audit: extension in production, GDPR, hardening, coverage
 
 Fixes:

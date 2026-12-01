@@ -23,7 +23,7 @@ router = APIRouter()
 
 @router.post("/api/shadow/handoff")
 def create_handoff(request: HandoffCreateRequest, http_request: Request,
-                   client: access.Client = Depends(require_extension)):
+                   client: access.InstallClient = Depends(require_extension)):
     """One-time link that opens the prompt in the Secure AI Chat. The prompt stays in memory only."""
     enforce_rate(limits.scan_rate, client, http_request)
     if UNAPPROVED_AI_MODE == "off":
@@ -41,6 +41,8 @@ def create_handoff(request: HandoffCreateRequest, http_request: Request,
 def redeem_handoff(request: HandoffRedeemRequest, http_request: Request):
     """Signed-in user: the prompt of a valid one-time link (then it is gone)."""
     user = session_user_from(http_request)
+    if user is None:                       # session ended between the dependency and here
+        raise HTTPException(status_code=401, detail="Απαιτείται σύνδεση.")
     result = handoffs.redeem(request.token, user["id"])
     if result is None:
         raise HTTPException(status_code=404, detail="Ο σύνδεσμος μεταφοράς έληξε ή χρησιμοποιήθηκε ήδη.")

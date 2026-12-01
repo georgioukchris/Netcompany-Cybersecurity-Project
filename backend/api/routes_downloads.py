@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 # --------------------- Browser extension download ---------------------
-def _find_extension_dir():
+def _find_extension_dir() -> Path | None:
     candidates = [os.getenv("EXTENSION_DIR"),
                   BACKEND_DIR / "browser-extension",
                   BACKEND_DIR.parent / "browser-extension"]
@@ -30,7 +30,7 @@ EXTENSION_DIR = _find_extension_dir()
 EXTENSION_BROWSERS = {"firefox": "Mozilla Firefox (128+)", "chrome": "Google Chrome / Edge / Brave"}
 
 
-_ZIP_CACHE: dict[tuple[str, str], bytes] = {}
+_ZIP_CACHE: dict[tuple[str, str, str], bytes] = {}
 
 
 def company_server() -> str | None:
@@ -45,6 +45,8 @@ def _extension_zip(browser: str) -> bytes:
     manifest.json sits at the root of the archive (required by Firefox and Chrome).
     On an HTTPS deployment the download is ready for THIS server: its address is added to
     host_permissions and written to nexguard-server.json (the extension's default API address)."""
+    if EXTENSION_DIR is None:                    # callers check first; keeps the failure explicit
+        raise FileNotFoundError("browser-extension folder not found")
     folder = EXTENSION_DIR / browser
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     server = company_server()

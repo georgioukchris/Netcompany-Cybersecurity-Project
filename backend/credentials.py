@@ -19,7 +19,7 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 PREFIX = "ngx1"
 CREDENTIAL_DAYS = 30
@@ -92,7 +92,7 @@ def check_install(row: dict | None, secret: str, now: datetime | None = None) ->
     """Decide on a presented secret against the install row.
     Returns "ok" or "rotate" (valid but close to expiry); raises CredentialError.
     'reused' means the secret matches the PREVIOUS (rotated-away) secret: the caller must revoke."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if row is None:
         raise CredentialError("invalid")
     presented = sha256(secret)
@@ -115,4 +115,4 @@ def check_install(row: dict | None, secret: str, now: datetime | None = None) ->
 
 
 def credential_expiry(now: datetime | None = None) -> datetime:
-    return (now or datetime.now(timezone.utc)) + timedelta(days=CREDENTIAL_DAYS)
+    return (now or datetime.now(UTC)) + timedelta(days=CREDENTIAL_DAYS)

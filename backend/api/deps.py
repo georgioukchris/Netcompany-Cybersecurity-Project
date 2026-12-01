@@ -2,7 +2,6 @@
 import logging
 import os
 import secrets
-from datetime import date
 from urllib.parse import urlsplit
 
 from fastapi import Header, HTTPException, Request
@@ -29,7 +28,7 @@ def verify_admin(token: str | None, request: Request | None = None):
     if not same_secret(token, expected):
         raise HTTPException(status_code=401, detail="Invalid admin token")
     expires = config_check.admin_token_expiry()
-    if expires is None or date.today() > expires:
+    if expires is None or config_check.today_utc() > expires:
         security_log.event("admin_token_expired", expires=str(expires))
         raise HTTPException(status_code=401, detail="Το ADMIN_API_TOKEN έχει λήξει. Όρισε νέο token και ADMIN_API_TOKEN_EXPIRES.")
     # Every use is on record (the token has no personal identity and no MFA).
@@ -113,9 +112,11 @@ def require_scan_client(request: Request) -> access.Client:
     return scan_client(request)
 
 
-def require_extension(request: Request) -> access.Client:
+def require_extension(request: Request) -> access.InstallClient:
     """Enrolled browser-extension install only (per-install, revocable credential)."""
     client = scan_client(request, allow_session=False)
+    if not isinstance(client, access.InstallClient):     # defence in depth: never a session here
+        raise HTTPException(status_code=401, detail="Απαιτούνται έγκυρα credentials του extension (enrolment).")
     try:
         installs.touch_install(client.install_id, guard_state="on", version=request.headers.get("x-extension-version"))
     except Exception:

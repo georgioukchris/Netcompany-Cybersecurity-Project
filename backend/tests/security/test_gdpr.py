@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import auth  # noqa: E402
-from api import routes_account, routes_users  # noqa: E402
+import auth
+from api import routes_account, routes_users
 
 ROOT = Path(__file__).resolve().parents[3]
 # Columns whose values are people's e-mails / names of accounts (text columns with these names).
@@ -22,7 +22,7 @@ def text_columns_named_like_people():
     sql = (ROOT / "database" / "init.sql").read_text(encoding="utf-8")
     found = set()
     for table, body in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);", sql, re.S):
-        for name, kind in re.findall(r"^\s+(\w+)\s+(VARCHAR|TEXT|CHAR)", body, re.M):
+        for name, _kind in re.findall(r"^\s+(\w+)\s+(VARCHAR|TEXT|CHAR)", body, re.M):
             if name in PERSON_COLUMN_NAMES and not (table == "app_users" and name == "email"):
                 found.add((table, name))
     for table, name in re.findall(r"ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)\s+(?:VARCHAR|TEXT)", sql):

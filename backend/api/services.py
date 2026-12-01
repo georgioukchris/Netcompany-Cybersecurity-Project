@@ -105,7 +105,7 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
     if image and policy["redact_types"] and policy["action"] != "BLOCK":
         # Values cannot be pseudonymized inside a picture: the image itself must not leave.
         policy = {**policy, "action": "BLOCK", "risk": "HIGH",
-                  "reason": "Η εικόνα περιέχει " + ", ".join(CATEGORY_LABELS.get(t, t) for t in policy["redact_types"])
+                  "reason": "Η εικόνα περιέχει " + ", ".join(str(CATEGORY_LABELS.get(t, t)) for t in policy["redact_types"])
                             + " που δεν μπορούν να αφαιρεθούν από την εικόνα. Δεν επισυνάπτεται."}
     action = policy["action"]
     # BLOCK is never forwarded; WARN only after the user confirmed.

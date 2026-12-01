@@ -73,7 +73,7 @@ def browser():
     with playwright_api.sync_playwright() as p:
         try:
             b = p.chromium.launch()
-        except Exception:
+        except Exception:  # noqa: BLE001 - no bundled browser: try the system one
             try:
                 b = p.chromium.launch(executable_path="/usr/bin/google-chrome")
             except Exception as exc:
@@ -466,7 +466,7 @@ def test_handoff_link_fills_the_chat_once_and_leaves_the_address_bar(browser, si
 def test_login_keeps_the_handoff_link(browser, site):
     """/app/#handoff=… -> login -> back to /app/ WITH the fragment, so the chat can redeem it."""
     api = FakeApi(); api.user = None
-    page, problems = open_page(browser, site, "/login/?next=/app/#handoff=" + "h" * 32, api)
+    page, _ = open_page(browser, site, "/login/?next=/app/#handoff=" + "h" * 32, api)
 
     def login(route):
         api.user = {"id": 2, "email": "user@example.com", "name": "User Demo", "role": "user"}

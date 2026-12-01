@@ -1,0 +1,28 @@
+# Lint rules for the whole repo (CI runs them through pre-commit). Bug- and security-oriented sets;
+# purely stylistic families are left out. Greek UI text is intentional, so the "ambiguous unicode"
+# rules (RUF001-003) would only flag correct strings.
+target-version = "py312"
+line-length = 140
+
+[lint]
+select = [
+  "F", "E", "W",            # pyflakes, pycodestyle
+  "B",                      # bugbear
+  "S",                      # bandit (security)
+  "BLE",                    # blind except
+  "DTZ",                    # naive datetimes
+  "UP", "SIM", "C4", "PIE", "ISC",
+  "PLE", "PLW",             # pylint errors / warnings
+  "RUF", "A", "ASYNC", "LOG", "G", "T10", "EXE", "PT",
+]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[lint.flake8-bugbear]
+# FastAPI dependency markers are meant to be called in defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Cookie", "fastapi.File", "fastapi.Form", "fastapi.Body"]
+
+[lint.per-file-ignores]
+# Tests: assert is the point; fixture secrets are synthetic; test helpers shell out on purpose;
+# fakes are written compactly (one-line statements, lambdas as lazy factories / monkeypatch targets).
+"backend/tests/**" = ["S101", "S105", "S106", "S107", "S108", "S311", "S603", "S607", "PT011", "PT018",
+                      "E701", "E702", "PLW0108"]

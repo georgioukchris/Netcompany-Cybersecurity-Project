@@ -57,6 +57,5 @@ def test_the_api_works_as_the_app_role():
 ])
 def test_everything_else_is_refused(case):
     """Expected: InsufficientPrivilege (or another permission error) for each statement"""
-    with pytest.raises(psycopg.Error):
-        with database.get_connection() as conn:
-            conn.execute(case["sql"])
+    with pytest.raises(psycopg.Error), database.get_connection() as conn:
+        conn.execute(case["sql"])

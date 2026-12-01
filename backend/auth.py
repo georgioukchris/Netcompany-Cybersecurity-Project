@@ -367,7 +367,7 @@ EMAIL_COLUMNS = (
 # also cleared of the person's display name (an identical name of someone else is anonymised too,
 # which errs on the side of privacy).
 NAME_COLUMNS = (("incidents", "assigned_to"), ("incident_activity", "analyst"))
-_ERASE_SQL = {(t, c): f"UPDATE {t} SET {c} = %s WHERE {c} = %s"                       # nosec B608 - fixed identifiers
+_ERASE_SQL = {(t, c): f"UPDATE {t} SET {c} = %s WHERE {c} = %s"  # noqa: S608  # nosec B608 - fixed identifiers
               for t, c in (*EMAIL_COLUMNS, *NAME_COLUMNS)}
 
 
@@ -481,8 +481,8 @@ def send_mail(to: str, subject: str, body: str) -> bool:
             if os.getenv("SMTP_STARTTLS", "true").lower() != "false":
                 server.starttls(context=ssl.create_default_context())
         with server:
-            if os.getenv("SMTP_USER"):
-                server.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
+            if smtp_user := os.getenv("SMTP_USER"):
+                server.login(smtp_user, os.getenv("SMTP_PASSWORD", ""))
             server.send_message(msg)
         return True
     except (smtplib.SMTPException, OSError) as exc:     # OSError: DNS, refused, TLS, timeout

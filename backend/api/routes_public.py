@@ -1,6 +1,6 @@
 """Public, non-sensitive endpoints: the website's contact address and /.well-known/security.txt."""
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -26,7 +26,7 @@ def security_txt():
     contact = _contact("SECURITY_CONTACT") or _contact("CONTACT_EMAIL")
     if contact is None:
         raise HTTPException(status_code=404, detail="Not Found")
-    expires = (datetime.now(timezone.utc) + timedelta(days=180)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    expires = (datetime.now(UTC) + timedelta(days=180)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     lines = [f"Contact: mailto:{contact}", f"Expires: {expires}", "Preferred-Languages: el, en"]
     base = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
     if base.startswith("https://"):

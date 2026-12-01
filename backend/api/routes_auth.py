@@ -33,7 +33,7 @@ def safe_next(path: str | None, user: dict | None = None) -> str:
         return default
     if path.startswith("/admin") and user and user["role"] != "admin":
         return "/app/"
-    if not (path.startswith("/app") or path.startswith("/admin")):
+    if not path.startswith(("/app", "/admin")):
         return default
     return path
 

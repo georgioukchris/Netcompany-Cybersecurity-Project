@@ -37,8 +37,8 @@ PURGES = (
      "DELETE FROM security_policy_audit WHERE created_at < NOW() - make_interval(days => %s)"),
     # Installs that can no longer authenticate (revoked or expired) for longer than the retention.
     ("extension_installs",
-     "DELETE FROM extension_installs WHERE LEAST(COALESCE(revoked_at, 'infinity'), expires_at)"
-     " < NOW() - make_interval(days => %s)"),
+     ("DELETE FROM extension_installs WHERE LEAST(COALESCE(revoked_at, 'infinity'), expires_at)"
+      " < NOW() - make_interval(days => %s)")),
 )
 
 

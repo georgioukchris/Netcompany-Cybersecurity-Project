@@ -1,7 +1,7 @@
 import hashlib
 import os
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import random
 import threading
 import time
@@ -33,8 +33,10 @@ _pool_lock = threading.Lock()
 
 
 def _get_pool():
-    global _pool
+    global _pool  # noqa: PLW0603 - one pool per process, created lazily
     if _pool is None:
+        if ConnectionPool is None:
+            raise RuntimeError("psycopg_pool is not installed (it is in requirements.txt)")
         with _pool_lock:
             if _pool is None:
                 _pool = ConnectionPool(
@@ -64,7 +66,7 @@ def pool_stats() -> dict:
 
 def close_pool() -> None:
     """Close every pooled connection (application shutdown)."""
-    global _pool
+    global _pool  # noqa: PLW0603 - one pool per process, created lazily
     with _pool_lock:
         if _pool is not None:
             _pool.close()
@@ -261,29 +263,28 @@ def get_incident_context(incident: dict) -> tuple[dict, str | None]:
 def transition_incident(incident_id: int, action: str, to_status: str, allowed_from: set[str],
                         analyst: str, note: str | None, resolution_category: str | None) -> dict | None:
     """Atomically move an incident to a new workflow state and log who/why."""
-    with get_connection() as conn:
-        with conn.transaction():
-            row = conn.execute("SELECT id, status FROM incidents WHERE id = %s FOR UPDATE",
-                               (incident_id,)).fetchone()
-            if row is None:
-                return None
-            if row["status"] not in allowed_from:
-                raise TransitionError(f"Δεν επιτρέπεται {action} από κατάσταση {row['status']}.")
-            updated = conn.execute(
-                """UPDATE incidents SET status = %s, status_updated_at = NOW(),
+    with get_connection() as conn, conn.transaction():
+        row = conn.execute("SELECT id, status FROM incidents WHERE id = %s FOR UPDATE",
+                           (incident_id,)).fetchone()
+        if row is None:
+            return None
+        if row["status"] not in allowed_from:
+            raise TransitionError(f"Δεν επιτρέπεται {action} από κατάσταση {row['status']}.")
+        updated = conn.execute(
+            """UPDATE incidents SET status = %s, status_updated_at = NOW(),
                         assigned_to = COALESCE(assigned_to, %s),
                         resolution_category = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_category END,
                         resolution_note = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_note END
                     WHERE id = %s RETURNING id, user_id, tool_name, action, risk, findings, created_at,
     status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id""",
-                (to_status, analyst, to_status, resolution_category, to_status, note, incident_id),
-            ).fetchone()
-            conn.execute(
-                """INSERT INTO incident_activity (incident_id, action, analyst, from_status, to_status, note)
+            (to_status, analyst, to_status, resolution_category, to_status, note, incident_id),
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO incident_activity (incident_id, action, analyst, from_status, to_status, note)
                    VALUES (%s, %s, %s, %s, %s, %s)""",
-                (incident_id, action, analyst, row["status"], to_status, note),
-            )
-            return updated
+            (incident_id, action, analyst, row["status"], to_status, note),
+        )
+        return updated
 
 
 def get_intelligence_rows(hours: int, bucket_seconds: int) -> tuple[list[dict], list[dict], list[dict], dict]:
@@ -395,7 +396,7 @@ def update_shadow_tool_status(tool_id: int, status: str) -> dict | None:
 
 def seed_demo_shadow_events() -> int:
     """Insert clearly synthetic events for a repeatable hackathon demo."""
-    rng = random.Random(20261116)
+    rng = random.Random(20261116)  # noqa: S311 - repeatable synthetic demo data, not security
     teams = ["Engineering", "Finance", "HR", "Customer-Operations", "Marketing"]
     installs = [f"synthetic-install-{i:02d}" for i in range(1, 13)]
     with get_connection() as conn:
@@ -403,8 +404,8 @@ def seed_demo_shadow_events() -> int:
         if not tools:
             return 0
         rows = []
-        now = datetime.now(timezone.utc)
-        for i in range(48):
+        now = datetime.now(UTC)
+        for _ in range(48):
             tool = rng.choice(tools)
             team = rng.choice(teams)
             install = hashlib.sha256(installs[rng.randrange(len(installs))].encode()).hexdigest()

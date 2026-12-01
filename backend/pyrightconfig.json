@@ -1,0 +1,6 @@
+{
+  "include": ["."],
+  "exclude": ["tests", "**/__pycache__"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard"
+}

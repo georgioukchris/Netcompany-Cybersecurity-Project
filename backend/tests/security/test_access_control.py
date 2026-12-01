@@ -1,13 +1,13 @@
 """Authentication / authorization decisions for scan clients and extension credentials
 (access.py, credentials.py). These are the exact functions the API dependencies call."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
 import access
 import credentials as cred
 
-NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
 
 def install_row(secret, **over):

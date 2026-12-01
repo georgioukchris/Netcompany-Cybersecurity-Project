@@ -15,6 +15,7 @@ import base64
 import os
 import secrets
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -51,18 +52,28 @@ def encrypt(plaintext: str, aad: str) -> str:
     return PREFIX + base64.urlsafe_b64encode(nonce + sealed).decode().rstrip("=")
 
 
+def _parts(value: str) -> tuple[bytes, bytes]:
+    """(nonce, ciphertext+tag) of a "v1:" value; DecryptError when it is not even well-formed."""
+    raw = value[len(PREFIX):]
+    try:
+        blob = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    except ValueError as exc:                     # binascii.Error: damaged value
+        raise DecryptError("stored value is damaged (not base64)") from exc
+    if len(blob) < 12 + 16:                       # nonce + GCM tag
+        raise DecryptError("stored value is damaged (too short)")
+    return blob[:12], blob[12:]
+
+
 def decrypt(value: str, aad: str) -> str:
     """Plaintext of `value` (legacy plaintext is returned unchanged). DecryptError if no key fits
     or the value was moved to another row."""
     if not is_encrypted(value):
         return value
-    raw = value[len(PREFIX):]
-    blob = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-    nonce, sealed = blob[:12], blob[12:]
+    nonce, sealed = _parts(value)
     for key in _keys():
         try:
             return AESGCM(key).decrypt(nonce, sealed, aad.encode()).decode()
-        except Exception:      # InvalidTag: try the next key
+        except InvalidTag:     # wrong key (or tampered): try the next key
             continue
     raise DecryptError("stored value cannot be decrypted with DATA_ENCRYPTION_KEY(_OLD)")
 
@@ -71,10 +82,9 @@ def needs_rewrite(value: str, aad: str) -> bool:
     """Legacy plaintext, or encrypted with the old key."""
     if not is_encrypted(value):
         return True
-    raw = value[len(PREFIX):]
-    blob = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
     try:
-        AESGCM(_keys()[0]).decrypt(blob[:12], blob[12:], aad.encode())
-        return False
-    except Exception:
+        nonce, sealed = _parts(value)
+        AESGCM(_keys()[0]).decrypt(nonce, sealed, aad.encode())
+    except (InvalidTag, DecryptError):
         return True
+    return False

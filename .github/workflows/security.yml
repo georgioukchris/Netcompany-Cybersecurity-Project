@@ -33,6 +33,13 @@ jobs:
         run: |
           pip install pre-commit
           pre-commit run --all-files --show-diff-on-failure
+      - name: Lint (types, JavaScript, workflows, Dockerfile)
+        run: |
+          pip install pyright==1.1.414 actionlint-py==1.7.12.24 hadolint-py==2.14.0.1
+          (cd backend && pyright)
+          npx --yes eslint@10.1.0 .
+          actionlint
+          hadolint Dockerfile
       - name: Dependency audit (SCA)
         run: pip-audit -r backend/requirements.txt --strict
       - name: SAST

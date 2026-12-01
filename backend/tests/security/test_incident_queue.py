@@ -73,9 +73,9 @@ def test_csv_export_is_metadata_only_and_formula_safe(monkeypatch):
     assert text.startswith("﻿") and "attachment;" in resp.headers["content-disposition"]
     table = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
     assert table[0] == list(routes_admin.CSV_COLUMNS) and len(table) == 3
-    row = dict(zip(table[0], table[1]))
+    row = dict(zip(table[0], table[1], strict=True))
     assert row["resolution_note"].startswith("'=") and row["assigned_to"] == "'@admin"
-    assert dict(zip(table[0], table[2]))["finding_types"] == "AFM:2"
+    assert dict(zip(table[0], table[2], strict=True))["finding_types"] == "AFM:2"
     assert CARD not in text and "prompt" not in table[0]
 
 

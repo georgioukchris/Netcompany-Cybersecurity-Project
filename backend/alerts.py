@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import urlparse
 
 logger = logging.getLogger("ai_shield")
@@ -81,7 +81,7 @@ class WebhookChannel:
         if not url:
             raise OSError("ALERT_WEBHOOK_URL is no longer set")
         body = json.dumps({"text": alert["text"], **alert}, ensure_ascii=False).encode()
-        req = urllib.request.Request(url, data=body, method="POST",
+        req = urllib.request.Request(url, data=body, method="POST",  # noqa: S310 - https enforced in config_problems
                                      headers={"Content-Type": "application/json", "User-Agent": "NexGuard-Alerts"})
         opener = urllib.request.build_opener(_NoRedirect)
         with opener.open(req, timeout=WEBHOOK_TIMEOUT_S) as resp:   # nosec B310 - https enforced in config_problems
@@ -135,7 +135,7 @@ def build(event: str, **fields) -> dict:
     """The alert as sent: only the whitelisted metadata fields."""
     keep = ("incident_id", "provider", "source", "risk", "action", "finding_types", "documents")
     alert = {"event": event, "title": EVENTS[event],
-             "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "time": datetime.now(UTC).isoformat(timespec="seconds"),
              **{k: fields.get(k) for k in keep if fields.get(k) not in (None, "", [])}}
     base = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
     if base and alert.get("incident_id"):
@@ -157,11 +157,11 @@ def _deliver(event: str, fields: dict) -> None:
     for channel in CHANNELS:
         if not channel.configured():
             continue
-        for attempt, wait in enumerate(RETRY_WAITS_S + (None,), start=1):
+        for attempt, wait in enumerate((*RETRY_WAITS_S, None), start=1):
             try:
                 channel.send(alert)
                 break
-            except Exception as exc:
+            except Exception as exc:   # noqa: BLE001 - any channel failure is retried, then reported
                 if wait is None:
                     logger.warning("Alert via %s failed after %s attempts: %s", channel.name, attempt, type(exc).__name__)
                     import security_log            # lazy: avoid an import cycle at start-up

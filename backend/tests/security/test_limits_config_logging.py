@@ -4,7 +4,7 @@ import asyncio
 import json
 
 import pytest
-from datetime import date, timedelta
+from datetime import timedelta
 
 import config_check
 import limits
@@ -91,10 +91,8 @@ def test_concurrency_gate_rejects_when_full():
     """When all scan slots are busy, the next caller gets Busy (-> HTTP 503, extension fails closed).
     Expected: Busy"""
     gate = limits.ConcurrencyGate(slots=1, wait_seconds=0.01)
-    with gate.slot():
-        with pytest.raises(limits.Busy):
-            with gate.slot():
-                pass
+    with gate.slot(), pytest.raises(limits.Busy), gate.slot():
+        pass
 
 
 @pytest.mark.parametrize("case", [
@@ -120,7 +118,7 @@ def test_strong_configuration_accepted():
     import secrets
     assert config_check.validate_environment({"POSTGRES_PASSWORD": secrets.token_urlsafe(32),
                                               "ADMIN_API_TOKEN": secrets.token_urlsafe(32),
-                                              "ADMIN_API_TOKEN_EXPIRES": (date.today() + timedelta(days=30)).isoformat(),
+                                              "ADMIN_API_TOKEN_EXPIRES": (config_check.today_utc() + timedelta(days=30)).isoformat(),
                                               "DATA_ENCRYPTION_KEY": secrets.token_urlsafe(32)}) == []
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote, urlparse
 
 import alerts
@@ -24,6 +24,11 @@ PLACEHOLDER_RE = re.compile(r"^(?:change|replace|your|example|placeholder|xxx|<)
 REQUIRED_SECRETS = ("POSTGRES_PASSWORD",)
 ALWAYS_REQUIRED = ("DATA_ENCRYPTION_KEY",)   # encryption at rest (crypto_box.py)
 OPTIONAL_SECRETS = ("ADMIN_API_TOKEN",)       # automation token: optional, but strong if set
+
+
+def today_utc() -> date:
+    """Today's date in UTC (the token expiry is a calendar date; the server clock's zone must not matter)."""
+    return datetime.now(UTC).date()
 
 
 class ConfigError(RuntimeError):
@@ -61,9 +66,9 @@ def admin_token_problems(env: dict[str, str]) -> list[str]:
         return []
     expires = admin_token_expiry(env)
     if expires is None:
-        return ["Με ADMIN_API_TOKEN απαιτείται ADMIN_API_TOKEN_EXPIRES (ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ, το πολύ "
-                f"{ADMIN_TOKEN_MAX_DAYS} μέρες μπροστά)"]
-    if expires > date.today() + timedelta(days=ADMIN_TOKEN_MAX_DAYS):
+        return [("Με ADMIN_API_TOKEN απαιτείται ADMIN_API_TOKEN_EXPIRES (ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ, το πολύ "
+                 f"{ADMIN_TOKEN_MAX_DAYS} μέρες μπροστά)")]
+    if expires > today_utc() + timedelta(days=ADMIN_TOKEN_MAX_DAYS):
         return [f"ADMIN_API_TOKEN_EXPIRES πρέπει να είναι το πολύ {ADMIN_TOKEN_MAX_DAYS} μέρες μπροστά"]
     return []
 

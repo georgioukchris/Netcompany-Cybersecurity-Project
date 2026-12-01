@@ -23,6 +23,7 @@ import time
 from urllib.parse import quote
 
 import crypto_box
+import security_log
 from database import get_connection
 
 ISSUER = "NexGuard"
@@ -111,6 +112,16 @@ def _secret(user_id: int, stored: str, conn) -> str:
     return secret
 
 
+def _readable_secret(user_id: int, stored: str, conn) -> str | None:
+    """Like _secret, but a value no key can open (key lost / damaged row) gives None instead of an
+    error: that user's TOTP stops matching (recovery codes still work) and nothing else is affected."""
+    try:
+        return _secret(user_id, stored, conn)
+    except crypto_box.DecryptError:
+        security_log.event("mfa_secret_unreadable", user_id=user_id)
+        return None
+
+
 def start_setup(user_id: int) -> str:
     """A new (not yet active) secret, stored encrypted; replaces any unfinished set-up.
     Active MFA is not touched (ValueError)."""
@@ -132,7 +143,8 @@ def confirm_setup(user_id: int, code: str) -> list[str] | None:
         row = conn.execute("SELECT secret, enabled_at FROM user_mfa WHERE user_id = %s FOR UPDATE", (user_id,)).fetchone()
         if not row or row["enabled_at"] is not None:
             return None
-        step = matching_step(_secret(user_id, row["secret"], conn), code)
+        secret = _readable_secret(user_id, row["secret"], conn)
+        step = matching_step(secret, code) if secret else None
         if step is None:
             return None
         codes = new_recovery_codes()
@@ -150,7 +162,8 @@ def verify(user_id: int, code: str) -> str | None:
                            (user_id,)).fetchone()
         if not row:
             return None
-        step = matching_step(_secret(user_id, row["secret"], conn), code, after_step=row["last_step"])
+        secret = _readable_secret(user_id, row["secret"], conn)
+        step = matching_step(secret, code, after_step=row["last_step"]) if secret else None
         if step is not None:
             conn.execute("UPDATE user_mfa SET last_step = %s WHERE user_id = %s", (step, user_id))
             return "totp"
@@ -165,8 +178,9 @@ def reencrypt_all() -> int:
     changed = 0
     with get_connection() as conn:
         for row in conn.execute("SELECT user_id, secret FROM user_mfa").fetchall():
-            if crypto_box.needs_rewrite(row["secret"], _aad(row["user_id"])):
-                _secret(row["user_id"], row["secret"], conn)
+            # One unreadable row must not stop the service from starting: it is reported and skipped.
+            if crypto_box.needs_rewrite(row["secret"], _aad(row["user_id"])) and \
+                    _readable_secret(row["user_id"], row["secret"], conn) is not None:
                 changed += 1
     return changed
 

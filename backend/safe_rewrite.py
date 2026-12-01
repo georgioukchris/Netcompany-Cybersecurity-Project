@@ -18,7 +18,7 @@ the same user. It is never logged or stored.
 from __future__ import annotations
 
 from collections import Counter
-from typing import Callable
+from collections.abc import Callable
 
 from policy import CATEGORY_LABELS, evaluate_policy, rule_for
 

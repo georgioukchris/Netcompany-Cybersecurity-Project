@@ -22,8 +22,8 @@ def test_20k_ordinary_text_under_one_second():
     assert timed((NORMAL * 400)[:20000]) < 1.0
 
 
-ADVERSARIAL = list(string.digits[:3]) + ["a", "!", "_", "`", "{", "1,", "1/", "1 ", "a.", "a@", "x:", "Aa1!", "sk-",
-                                          "AKIA", "eyJ", "server=a;", "λ ", "διάγνωση ", "1\u2063", "\u200b", "a\"+\""]
+ADVERSARIAL = [*string.digits[:3], "a", "!", "_", "`", "{", "1,", "1/", "1 ", "a.", "a@", "x:", "Aa1!", "sk-",
+              "AKIA", "eyJ", "server=a;", "λ ", "διάγνωση ", "1\u2063", "\u200b", "a\"+\""]
 
 
 @pytest.mark.parametrize("case", [{"unit": u, "desc": f"20k chars of {u!r}"} for u in ADVERSARIAL])

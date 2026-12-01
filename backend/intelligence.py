@@ -134,7 +134,7 @@ def build_intelligence(type_rows: list[dict], bucket_rows: list[dict], provider_
         if not cat:
             continue
         bucket = int(row["bucket"])
-        trend.setdefault(bucket, {k: 0 for k in CATEGORY_ORDER})[cat] += int(row["findings"] or 0)
+        trend.setdefault(bucket, dict.fromkeys(CATEGORY_ORDER, 0))[cat] += int(row["findings"] or 0)
 
     providers: dict[str, dict[str, Any]] = {}
     for row in provider_rows:
@@ -142,7 +142,7 @@ def build_intelligence(type_rows: list[dict], bucket_rows: list[dict], provider_
         if not cat:
             continue
         p = providers.setdefault(row["provider"], {"provider": row["provider"], "findings": 0,
-                                                    **{k: 0 for k in CATEGORY_ORDER}})
+                                                    **dict.fromkeys(CATEGORY_ORDER, 0)})
         p[cat] += int(row["findings"] or 0)
         p["findings"] += int(row["findings"] or 0)
 

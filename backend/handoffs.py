@@ -37,7 +37,7 @@ def _prune(now: float) -> None:
         del _store[key]
 
 
-def create(prompt: str, provider_key: str, team_label: str, install_id: int | None) -> str:
+def create(prompt: str, provider_key: str, team_label: str | None, install_id: int | None) -> str:
     """Stores the prompt in memory and returns the one-time token."""
     with get_connection() as conn:
         row = conn.execute(

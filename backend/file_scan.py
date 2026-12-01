@@ -130,7 +130,7 @@ def sniff(data: bytes, filename: str | None = None) -> str:
     if stripped.startswith("<"):
         return "xml"
     first_lines = text.splitlines()[:5]
-    if _extension(filename) == "csv" or (len(first_lines) >= 2 and all(l.count(",") >= 1 or l.count(";") >= 1 for l in first_lines)):
+    if _extension(filename) == "csv" or (len(first_lines) >= 2 and all("," in line or ";" in line for line in first_lines)):
         return "csv"
     return "txt"
 
@@ -272,9 +272,8 @@ def _xls_text(data: bytes) -> str:
             for r in range(sheet.nrows):
                 row = []
                 for value in sheet.row_values(r):
-                    if isinstance(value, float) and value.is_integer():
-                        value = int(value)          # 4111111111111111.0 -> 4111111111111111
-                    row.append(str(value))
+                    # 4111111111111111.0 -> 4111111111111111
+                    row.append(str(int(value)) if isinstance(value, float) and value.is_integer() else str(value))
                 out.append("\t".join(row))
             book.unload_sheet(idx)
     finally:
@@ -336,7 +335,7 @@ def _ocr_langs() -> str:
     try:
         import pytesseract
         langs = set(pytesseract.get_languages(config=""))
-    except Exception:
+    except Exception:  # noqa: BLE001 - no tesseract / no language data: fall back to English
         langs = {"eng"}
     chosen = [lang for lang in ("ell", "eng") if lang in langs]
     return "+".join(chosen) or "eng"
@@ -472,7 +471,7 @@ def _child_main() -> None:
         out = {"ok": False, "code": exc.code, "message": exc.message}
     except MemoryError:
         out = {"ok": False, "code": "too_large", "message": "Το αρχείο χρειάζεται υπερβολική μνήμη για έλεγχο."}
-    except Exception:   # any parser failure on hostile input => unreadable => BLOCK
+    except Exception:  # noqa: BLE001 - any parser failure on hostile input => unreadable => BLOCK
         out = {"ok": False, "code": "unreadable", "message": "Το αρχείο δεν μπορεί να διαβαστεί."}
     sys.stdout.write(json.dumps(out, ensure_ascii=True))
 
@@ -484,7 +483,8 @@ def extract_isolated(kind: str, data: bytes, timeout: float = EXTRACT_TIMEOUT_S)
     import sys
     worker = os.path.abspath(__file__)
     try:
-        proc = subprocess.run([sys.executable, "-I", worker, "--worker"], input=kind.encode("ascii") + b"\n" + data,
+        proc = subprocess.run([sys.executable, "-I", worker, "--worker"],  # noqa: S603 - fixed argv, data via stdin
+                              input=kind.encode("ascii") + b"\n" + data,
                               capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         raise FileInspectionError("timeout", "Ο έλεγχος του αρχείου δεν ολοκληρώθηκε εγκαίρως.") from exc

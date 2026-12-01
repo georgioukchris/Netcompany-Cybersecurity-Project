@@ -28,12 +28,11 @@ def sanitize(fields: dict) -> dict:
         if key.lower() in FORBIDDEN_KEYS:
             continue
         if isinstance(value, (list, tuple)):
-            value = [v for v in value if isinstance(v, (str, int, float))][:50]
-        elif not isinstance(value, ALLOWED_VALUE_TYPES):
-            continue
-        if isinstance(value, str):
-            value = value[:120]
-        clean[key] = value
+            clean[key] = [v for v in value if isinstance(v, (str, int, float))][:50]
+        elif isinstance(value, str):
+            clean[key] = value[:120]
+        elif isinstance(value, ALLOWED_VALUE_TYPES):
+            clean[key] = value
     return clean
 
 
@@ -44,7 +43,7 @@ def event(name: str, **fields) -> dict:
 
 
 # ------------------------------------------------------------------ SIEM forwarding
-def syslog_target(raw: str | None) -> tuple[str, int, int] | None:
+def syslog_target(raw: str | None) -> tuple[str, int, socket.SocketKind] | None:
     """SECURITY_LOG_SYSLOG = udp://host:514 or tcp://host:514 -> (host, port, socket type).
     ValueError for anything else (checked at start-up by config_check)."""
     if not raw:
@@ -68,7 +67,7 @@ def configure_forwarding() -> bool:
     handler = logging.handlers.SysLogHandler(address=(host, port), socktype=kind,
                                              facility=logging.handlers.SysLogHandler.LOG_AUTH)
     handler.setFormatter(logging.Formatter("nexguard: %(message)s"))
-    handler._nexguard_siem = True
+    setattr(handler, "_nexguard_siem", True)  # noqa: B010 - marker attribute on a stdlib handler
     _logger.addHandler(handler)
     _logger.setLevel(logging.INFO)
     return True

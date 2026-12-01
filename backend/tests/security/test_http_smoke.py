@@ -8,9 +8,9 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-import main  # noqa: E402
+import main
 
 # No "with": the lifespan (config check + database) is not run.
 client = TestClient(main.app, base_url="http://localhost")
@@ -23,7 +23,7 @@ def test_health_and_security_headers():
     assert r.headers["x-frame-options"] == "DENY"
 
 
-@pytest.mark.parametrize("method,path,body", [
+@pytest.mark.parametrize(("method", "path", "body"), [
     ("post", "/api/scan", {"prompt": "γεια"}),
     ("post", "/api/shadow/scan-prompt", {"prompt": "γεια", "provider_key": "chatgpt"}),
     ("get", "/api/shadow/policy", None),

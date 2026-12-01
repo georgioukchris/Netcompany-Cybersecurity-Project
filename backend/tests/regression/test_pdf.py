@@ -1,4 +1,6 @@
 """PDF attachments: text extraction + the same DLP policy as prompts. Synthetic data only."""
+import pytest
+
 from pdf_extract import PdfInspectionError, extract_pdf_text, is_pdf
 from policy import evaluate_policy
 from scanner import scan_prompt
@@ -61,18 +63,15 @@ def test_not_a_pdf_and_too_large_fail_closed():
     assert not is_pdf(b"PK\x03\x04zip")
     for data, code in ((b"PK\x03\x04zip", "not_pdf"), (b"%PDF-1.4\n" + b"0" * (10 * 1024 * 1024 + 1), "too_large"),
                        (b"%PDF-1.4\n garbage", "unreadable")):
-        try:
+        with pytest.raises(PdfInspectionError) as exc:
             extract_pdf_text(data)
-            assert False, code
-        except PdfInspectionError as exc:
-            assert exc.code == code
+        assert exc.value.code == code
 
 
 def test_too_much_text_fails_closed():
     line = "General contract terms without personal data, repeated for volume." * 3
-    try:
-        extract_pdf_text(make_pdf([line] * 40, pages=12))
-        assert False
-    except PdfInspectionError as exc:
-        assert exc.code == "too_much_text"
+    data = make_pdf([line] * 40, pages=12)
+    with pytest.raises(PdfInspectionError) as exc:
+        extract_pdf_text(data)
+    assert exc.value.code == "too_much_text"
 

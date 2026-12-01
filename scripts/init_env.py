@@ -3,6 +3,7 @@
 Only EMPTY or MISSING secret settings are filled; an existing value is never changed (the database
 volume and the stored MFA secrets depend on them). Run: make env   (or python scripts/init_env.py)
 """
+import contextlib
 import re
 import secrets
 import shutil
@@ -30,10 +31,8 @@ def main(env_path: Path = ROOT / ".env", example: Path = ROOT / ".env.example") 
             text = text[:m.start()] + f"{name}={value}" + text[m.end():]
             filled.append(name)
     env_path.write_text(text, encoding="utf-8")
-    try:
+    with contextlib.suppress(OSError):         # e.g. a file system without POSIX modes
         env_path.chmod(0o600)
-    except OSError:
-        pass
     print(("Created .env" if created else "Updated .env") +
           (f": generated {', '.join(filled)}" if filled else ": nothing to generate"))
     if "ADMIN_EMAIL=\n" in text or re.search(r"^ADMIN_PASSWORD=\s*$", text, re.M):

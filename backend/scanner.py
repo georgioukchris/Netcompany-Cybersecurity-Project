@@ -23,7 +23,8 @@ import binascii
 import bisect
 import re
 import unicodedata
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 # --------------------------------------------------------------------------
 # Normalisation
@@ -322,12 +323,12 @@ DETECTORS: list[Detector] = [
     {   # IBAN in lower / mixed case ("gr16 0110 …"): accepted only with a valid ISO 7064 mod-97 checksum
         "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
         "regex": r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ \-./]?[A-Za-z0-9]{4}){2,7}(?:[ \-./]?[A-Za-z0-9]{1,4})?(?![A-Za-z0-9])",
-        "validator": lambda v: iban_ok(v),
+        "validator": iban_ok,
     },
     {   # IBAN obfuscated with other separators / one char at a time: validated with ISO 7064 mod-97
         "type": "IBAN", "severity": "critical", "priority": 90, "target": "latin",
         "regex": r"(?<![A-Za-z0-9])[A-Z][^\w\n]{0,2}[A-Z](?:[^\w\n]{0,2}\d){2}(?:[^\w\n]{0,2}[A-Z0-9]){11,30}(?![A-Za-z0-9])",
-        "trim": lambda v: iban_trim(v),
+        "trim": iban_trim,
     },
     {   # BIC / SWIFT with a label (any country): "BIC: ETHNGRAA", "SWIFT code PIRBGRAA"
         "type": "BIC_SWIFT", "severity": "high", "priority": 91, "target": "skeleton",
@@ -672,7 +673,7 @@ TOKEN_PREFIX = {
 # --------------------------------------------------------------------------
 # Scan
 # --------------------------------------------------------------------------
-_TOKEN_CHARS = r"A-Za-z0-9_\-"
+_TOKEN_CHARS = r"A-Za-z0-9_\-"  # noqa: S105 - a regex character class, not a secret
 # Pieces that split one secret over several lines / string literals:
 #   sk-proj-abc\n   def      "sk-proj-abc" + "def"      sk-proj-abc\<newline>def
 _JOIN_RE = re.compile(
@@ -721,13 +722,18 @@ def _digit_runs(cased: str):
         while j < n and len(pos) <= 40:
             c = cased[j]
             if c.isdigit():
-                pos.append(j); cur += 1; j += 1
+                pos.append(j)
+                cur += 1
+                j += 1
                 continue
             k = j
             while k < n and k - j < 2 and cased[k] in _DIGIT_SEPS:
                 k += 1
             if k > j and k < n and cased[k].isdigit():
-                groups.append(cur); cur = 0; seps.update(cased[j:k]); j = k
+                groups.append(cur)
+                cur = 0
+                seps.update(cased[j:k])
+                j = k
                 continue
             break
         groups.append(cur)
@@ -745,7 +751,7 @@ def _digit_run_candidates(cased: str, index_map: list[int]) -> list[dict[str, An
             continue
         one_by_one = all(g == 1 for g in groups)
         card_style = all(g == 4 for g in groups[:-1]) and 1 <= groups[-1] <= 4 and seps and seps <= _CARD_GROUP_SEPS
-        typ = None
+        typ, sev, pr = None, "", 0
         if 13 <= len(digits) <= 19 and luhn_ok(digits) and (one_by_one or card_style):
             typ, sev, pr = "CREDIT_CARD", "critical", 88
         elif len(digits) == 9 and afm_ok(digits) and (one_by_one or groups == [3, 3, 3]):
@@ -824,7 +830,10 @@ def _collect_spans(cased: str, skeleton: str, index_map: list[int],
 
     # Names on the same line as (or the line just before) an identifier / contact detail.
     newlines = [i for i, ch in enumerate(cased) if ch == "\n"]
-    line_of = lambda pos: bisect.bisect_left(newlines, pos)
+
+    def line_of(pos: int) -> int:
+        return bisect.bisect_left(newlines, pos)
+
     orig_to_norm = {o: n for n, o in enumerate(index_map)}
     anchor_lines = set()
     for c in candidates:

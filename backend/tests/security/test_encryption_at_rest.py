@@ -1,4 +1,6 @@
 """Encryption at rest (crypto_box.py) and its use for TOTP secrets (mfa.py)."""
+import time
+
 import pytest
 
 import crypto_box
@@ -53,7 +55,7 @@ class Conn:
         if sql.lstrip().startswith("INSERT INTO user_mfa"):
             self.store["secret"] = params[1]
             return type("R", (), {"fetchone": staticmethod(lambda: {"user_id": params[0]})})()
-        return type("R", (), {"fetchone": staticmethod(lambda: None), "fetchall": staticmethod(lambda: [])})()
+        return type("R", (), {"fetchone": staticmethod(lambda: None), "fetchall": staticmethod(list)})()
 
 
 def test_mfa_secret_is_stored_encrypted(monkeypatch):
@@ -64,3 +66,59 @@ def test_mfa_secret_is_stored_encrypted(monkeypatch):
     secret = mfa.start_setup(42)
     assert store["secret"] != secret and store["secret"].startswith("v1:")
     assert crypto_box.decrypt(store["secret"], "user_mfa:42") == secret
+
+
+@pytest.mark.parametrize("value", ["v1:!!!not-base64!!!", "v1:", "v1:AAAA"])
+def test_damaged_value_is_a_decrypt_error(value):
+    """A damaged stored value is reported as DecryptError (not a crash with another error type),
+    and counts as 'needs rewrite'.
+    Expected: DecryptError; needs_rewrite True"""
+    with pytest.raises(crypto_box.DecryptError):
+        crypto_box.decrypt(value, "user_mfa:1")
+    assert crypto_box.needs_rewrite(value, "user_mfa:1")
+
+
+class Rows(Conn):
+    def __init__(self, rows):
+        super().__init__({})
+        self.rows = rows
+
+    def execute(self, sql, params=()):
+        self.sql.append((sql, params))
+        if sql.startswith("SELECT user_id, secret FROM user_mfa"):
+            return type("R", (), {"fetchall": staticmethod(lambda: self.rows)})()
+        return type("R", (), {"fetchone": staticmethod(lambda: None)})()
+
+
+def test_unreadable_mfa_secret_does_not_stop_start_up(monkeypatch):
+    """Start-up re-encryption skips (and reports) a secret no key can open, instead of failing the
+    whole service; the readable legacy secret next to it is still re-encrypted.
+    Expected: 1 rewritten, an mfa_secret_unreadable event for user 2"""
+    events = []
+    monkeypatch.setattr(mfa.security_log, "event", lambda name, **f: events.append((name, f)))
+    lost = crypto_box.encrypt("SECRET", "user_mfa:2")
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", "another-key-the-old-one-is-lost-0123456789")
+    conn = Rows([{"user_id": 1, "secret": "PLAINLEGACY"}, {"user_id": 2, "secret": lost}])
+    monkeypatch.setattr(mfa, "get_connection", lambda: conn)
+    assert mfa.reencrypt_all() == 1
+    assert events == [("mfa_secret_unreadable", {"user_id": 2})]
+    assert any(sql.startswith("UPDATE user_mfa SET secret") and params[1] == 1 for sql, params in conn.sql)
+
+
+def test_unreadable_mfa_secret_rejects_totp_but_keeps_recovery_codes(monkeypatch):
+    """Sign-in with a secret no key opens: TOTP never matches (no 500), a recovery code still works.
+    Expected: None for a TOTP code, 'recovery' for a valid recovery code"""
+    monkeypatch.setattr(mfa.security_log, "event", lambda *a, **k: None)
+    lost = crypto_box.encrypt("JBSWY3DPEHPK3PXP", "user_mfa:3")
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", "another-key-the-old-one-is-lost-0123456789")
+
+    class Verify(Conn):
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT secret, last_step"):
+                return type("R", (), {"fetchone": staticmethod(lambda: {"secret": lost, "last_step": -1})})()
+            used = sql.lstrip().startswith("UPDATE user_mfa_recovery") and params[1] == mfa._code_hash("good-code")
+            return type("R", (), {"fetchone": staticmethod(lambda: {"id": 1} if used else None)})()
+
+    monkeypatch.setattr(mfa, "get_connection", lambda: Verify({}))
+    assert mfa.verify(3, mfa.code_at("JBSWY3DPEHPK3PXP", int(time.time()) // 30)) is None
+    assert mfa.verify(3, "good-code") == "recovery"

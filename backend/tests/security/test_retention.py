@@ -34,7 +34,7 @@ def test_purge_statements_are_fixed_and_parameterised():
     """Every purge is a constant DELETE with the age as a bound parameter (no SQL from strings).
     Expected: one %s per statement, the table named in it"""
     for table, sql in retention.PURGES:
-        assert sql.startswith(f"DELETE FROM {table} WHERE ") and sql.count("%s") == 1
+        assert sql.startswith(f"DELETE FROM {table} WHERE ") and sql.count("%s") == 1  # noqa: S608 - a comparison, no query
     tables = [t for t, _ in retention.PURGES]
     assert tables.index("honeytoken_hits") < tables.index("incidents")
     assert not {"app_users", "honeytokens", "shadow_ai_tools"} & set(tables)

@@ -5,7 +5,7 @@ import base64
 import io
 import itertools
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -34,7 +34,7 @@ class FakeDB:
         self.secret = cred.new_secret()
         self.install = {"id": 11, "install_uid": "I" * 24, "secret_hash": cred.sha256(self.secret),
                         "previous_secret_hash": None, "team_label": "Finance",
-                        "expires_at": datetime.now(timezone.utc) + timedelta(days=20), "revoked_at": None}
+                        "expires_at": datetime.now(UTC) + timedelta(days=20), "revoked_at": None}
         self.sessions = {"good-session": {"id": 1, "email": "maria@corp.gr", "display_name": "Μαρία", "role": "user"},
                          "admin-session": {"id": 2, "email": "admin@corp.gr", "display_name": "Admin", "role": "admin"}}
 
@@ -48,7 +48,7 @@ class FakeDB:
         return "Bearer " + cred.format_credential(self.install["install_uid"], self.secret)
 
 
-@pytest.fixture()
+@pytest.fixture
 def db(monkeypatch):
     fake = FakeDB()
     monkeypatch.setattr(services, "save_incident", fake.save_incident)
@@ -140,7 +140,7 @@ def test_session_cannot_call_extension_endpoints(db):
 def test_revoked_install_is_401(db):
     """A revoked extension install can no longer scan.
     Expected: 401"""
-    db.install["revoked_at"] = datetime.now(timezone.utc)
+    db.install["revoked_at"] = datetime.now(UTC)
     expect_status(lambda: deps.require_extension(req(headers={"Authorization": db.credential()})), 401)
 
 

@@ -14,7 +14,8 @@ still reason about "who is who". A Vault lives only in memory for one request
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 CHAT_SEPARATOR = "\n\n"
 

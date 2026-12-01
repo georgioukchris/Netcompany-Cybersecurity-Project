@@ -29,7 +29,7 @@ def test_unknown_provider_error_lists_all_supported_ones(make):
     assert all(key in message for key in schemas.SUPPORTED_AI_PROVIDERS)
 
 
-@pytest.mark.parametrize("payload,model", [
+@pytest.mark.parametrize(("payload", "model"), [
     ({"prompt": "γεια", "provider_key": "chatgpt", "team_label": "HR"}, schemas.ShadowPromptScanRequest),
     ({"content_base64": "QUJDRA==", "provider_key": "claude", "team_label": "HR"}, schemas.ShadowFileScanRequest),
     ({"domain": "chatgpt.com", "install_id": "abcdefgh1234", "team_label": "Finance"}, schemas.ShadowEventRequest),

@@ -48,7 +48,7 @@ def shadow_catalog():
 
 @router.post("/api/shadow/events")
 def ingest_shadow_event(request: ShadowEventRequest, http_request: Request,
-                        client: access.Client = Depends(require_extension)):
+                        client: access.InstallClient = Depends(require_extension)):
     enforce_rate(limits.scan_rate, client, http_request)
     try:
         result = record_shadow_event(request.domain, f"install-{client.install_id}", client.team)
@@ -81,7 +81,7 @@ def _redact_token_types() -> list[str]:
 
 @router.post("/api/shadow/scan-prompt")
 def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
-                       client: access.Client = Depends(require_extension)):
+                       client: access.InstallClient = Depends(require_extension)):
     """Inspect a prompt before an AI website sends it to its provider.
 
     The raw prompt is processed in memory only. The incident audit stores provider,
@@ -163,7 +163,7 @@ def file_handoff(text: str, kind: str, provider_key: str, client: access.Client,
 
 @router.post("/api/shadow/scan-file")
 def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
-                     client: access.Client = Depends(require_extension)):
+                     client: access.InstallClient = Depends(require_extension)):
     """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
 
     The REAL type is detected from the content (not the name). Supported: PDF, DOCX, XLSX,
@@ -261,14 +261,14 @@ class PolicyPreviewRequest(BaseModel):
 
 
 @router.get("/api/shadow/policy")
-def shadow_policy(client: access.Client = Depends(require_extension)):
+def shadow_policy(client: access.InstallClient = Depends(require_extension)):
     """DLP matrix for the extension's settings page."""
     return {"rows": policy_rows()}
 
 
 @router.post("/api/shadow/policy-preview")
 def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
-                          client: access.Client = Depends(require_extension)):
+                          client: access.InstallClient = Depends(require_extension)):
     """Dry run from the extension's settings page: what would the DLP policy do with this text?
     Nothing is stored (no incident) and nothing is sent to any AI provider."""
     enforce_rate(limits.scan_rate, client, http_request)

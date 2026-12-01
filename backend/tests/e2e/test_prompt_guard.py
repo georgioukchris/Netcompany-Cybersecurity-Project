@@ -70,7 +70,7 @@ def redact(text, value, token_type="AFM"):
             "entities": [{"type": token_type, "token_type": token_type, "start": start, "end": start + len(value)}]}
 
 
-@pytest.fixture()
+@pytest.fixture
 def chat(browser):  # noqa: F811
     pages = []
 

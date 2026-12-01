@@ -8,8 +8,7 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
-      - id: ruff-check
-        args: [--select, "F,E9"]
+      - id: ruff-check          # rules: ruff.toml (bug + security sets, whole repo)
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

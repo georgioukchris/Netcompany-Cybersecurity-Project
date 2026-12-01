@@ -2,7 +2,7 @@
 The decision logic lives in credentials.py (pure, unit-tested)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import credentials as cred
 from database import LAST_SEEN_RESOLUTION_S, get_connection
@@ -13,7 +13,7 @@ INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, rotated_at
 
 def create_enrollment_code(team_label: str, created_by: str) -> tuple[str, datetime]:
     code = cred.new_enrollment_code()
-    expires = datetime.now(timezone.utc) + timedelta(hours=cred.ENROLL_CODE_HOURS)
+    expires = datetime.now(UTC) + timedelta(hours=cred.ENROLL_CODE_HOURS)
     with get_connection() as conn:
         conn.execute("DELETE FROM enrollment_codes WHERE expires_at < NOW() - INTERVAL '7 days'")
         conn.execute("""INSERT INTO enrollment_codes (code_hash, team_label, created_by, expires_at)
@@ -27,22 +27,21 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
     if not norm:
         return None
     uid, secret = cred.new_install_uid(), cred.new_secret()
-    with get_connection() as conn:
-        with conn.transaction():
-            row = conn.execute("""UPDATE enrollment_codes SET used_at = NOW()
-                                  WHERE code_hash = %s AND used_at IS NULL AND expires_at > NOW()
-                                  RETURNING team_label, created_by""", (cred.sha256(norm),)).fetchone()
-            if row is None:
-                return None
-            install = conn.execute(
-                """INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
-                        expires_at, extension_version)
-                    VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
+    with get_connection() as conn, conn.transaction():
+        row = conn.execute("""UPDATE enrollment_codes SET used_at = NOW()
+                              WHERE code_hash = %s AND used_at IS NULL AND expires_at > NOW()
+                              RETURNING team_label, created_by""", (cred.sha256(norm),)).fetchone()
+        if row is None:
+            return None
+        install = conn.execute(
+            """INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
+                    expires_at, extension_version)
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
     created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""",
-                (uid, cred.sha256(secret), row["team_label"], row["created_by"], cred.credential_expiry(),
-                 (extension_version or "")[:20] or None)).fetchone()
-            conn.execute("UPDATE enrollment_codes SET install_id = %s WHERE code_hash = %s",
-                         (install["id"], cred.sha256(norm)))
+            (uid, cred.sha256(secret), row["team_label"], row["created_by"], cred.credential_expiry(),
+             (extension_version or "")[:20] or None)).fetchone()
+        conn.execute("UPDATE enrollment_codes SET install_id = %s WHERE code_hash = %s",
+                     (install["id"], cred.sha256(norm)))
     return install, cred.format_credential(uid, secret)
 
 

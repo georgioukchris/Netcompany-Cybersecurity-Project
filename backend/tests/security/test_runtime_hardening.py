@@ -46,7 +46,7 @@ def test_limits_apply_on_this_platform():
     if sys.platform.startswith("linux"):
         import subprocess
         code = ("import file_scan, sys; sys.exit(0 if file_scan.apply_worker_limits() is None else 1)")
-        assert subprocess.run([sys.executable, "-c", code], cwd=file_scan.__file__.rsplit("/", 1)[0]).returncode == 0
+        assert subprocess.run([sys.executable, "-c", code], cwd=file_scan.__file__.rsplit("/", 1)[0], check=False).returncode == 0
 
 
 def test_no_isolation_reaches_the_api_as_a_block(monkeypatch):

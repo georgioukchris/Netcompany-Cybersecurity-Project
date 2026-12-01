@@ -47,7 +47,7 @@ def main(argv: list[str]) -> int:
     heading = re.search(r"^## Unreleased.*$", text, flags=re.M)
     if heading:
         title = heading.group(0)[len("## Unreleased"):].strip(" —-")
-        line = f"## {version} — {datetime.date.today().isoformat()}" + (f" — {title}" if title else "")
+        line = f"## {version} — {datetime.datetime.now(datetime.UTC).date().isoformat()}" + (f" — {title}" if title else "")
         changelog.write_text(text[:heading.start()] + line + text[heading.end():], encoding="utf-8")
     print(f"version {version}: VERSION, backend/version.py, {len(MANIFESTS)} manifests, front-end cache keys"
           + (", CHANGELOG.md" if heading else ""))

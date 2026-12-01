@@ -1,7 +1,7 @@
 """Admin console: user accounts and invitations."""
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -170,7 +170,7 @@ def admin_delete_user(user_id: int, request: Request):
 
 
 def data_export_response(data: dict, email: str) -> Response:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
     safe = "".join(ch if ch.isalnum() else "_" for ch in email.split("@")[0])[:40] or "user"
     return Response(json.dumps(data, ensure_ascii=False, indent=2, default=str), media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="nexguard-data-{safe}-{stamp}.json"',

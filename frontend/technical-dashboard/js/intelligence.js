@@ -80,10 +80,6 @@ function showTip(evt, html) {
   tip.style.left = `${x}px`; tip.style.top = `${y}px`;
 }
 function hideTip() { tip().hidden = true; }
-function roundedTop(x, y, w, h, r) {
-  r = Math.min(r, w / 2, h);
-  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
-}
 function roundedRight(x, y, w, h, r) {
   r = Math.min(r, h / 2, w);
   return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;

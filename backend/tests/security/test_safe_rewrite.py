@@ -76,7 +76,10 @@ def test_no_rewrite_for_allowed_text():
 def test_no_rewrite_when_block_cannot_be_removed():
     """If the re-scan would still BLOCK, no offer is made (NO SCAN - NO SEND).
     Expected: None"""
-    always_block = lambda t: {"findings": [{"type": "API_SECRET", "severity": "critical", "count": 1}], "entities": []}
+
+    def always_block(_text):
+        return {"findings": [{"type": "API_SECRET", "severity": "critical", "count": 1}], "entities": []}
+
     text = f"key {OPENAI}"
     assert build_safe_rewrite(text, scan_prompt(text)["entities"], always_block) is None
 

@@ -55,7 +55,7 @@ def extension_enroll(body: EnrollRequest, request: Request):
 
 
 @router.post("/api/extension/rotate")
-def extension_rotate(request: Request, client: access.Client = Depends(require_extension)):
+def extension_rotate(request: Request, client: access.InstallClient = Depends(require_extension)):
     """New secret for this install; the old one stops working at once (reuse => revocation)."""
     result = installs.rotate(client.install_id, client.install_hash)
     if result is None:
@@ -66,7 +66,7 @@ def extension_rotate(request: Request, client: access.Client = Depends(require_e
 
 
 @router.get("/api/extension/policy")
-def extension_policy(client: access.Client = Depends(require_extension)):
+def extension_policy(client: access.InstallClient = Depends(require_extension)):
     return {**EXTENSION_POLICY, "team_label": client.team, "credential_rotate": client.rotate}
 
 

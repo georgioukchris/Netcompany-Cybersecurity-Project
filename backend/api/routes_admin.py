@@ -2,7 +2,7 @@
 import csv
 import io
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
@@ -104,7 +104,7 @@ def admin_incidents_csv(request: Request, status: str | None = None, risk: str |
     writer.writerows(csv_row(r) for r in rows)
     actor, _ = admin_actor(request)
     security_log.event("incidents_exported", actor=actor, rows=len(rows), total=total)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="nexguard-incidents-{stamp}.csv"',
                              "X-Total-Count": str(total), "Cache-Control": "no-store"})

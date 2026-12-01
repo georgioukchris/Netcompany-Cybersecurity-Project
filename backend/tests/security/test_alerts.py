@@ -8,14 +8,14 @@ import threading
 import pytest
 
 from security.test_api_endpoints import db, req  # noqa: F401
-import alerts  # noqa: E402
-import config_check  # noqa: E402
-import honeytokens  # noqa: E402
-from api import routes_alerts, services  # noqa: E402
-from security.helpers import AFM, CARD, OPENAI  # noqa: E402
+import alerts
+import config_check
+import honeytokens
+from api import routes_alerts, services
+from security.helpers import AFM, CARD, OPENAI
 
 
-@pytest.fixture()
+@pytest.fixture
 def fresh(monkeypatch):
     monkeypatch.setattr(alerts, "RETRY_WAITS_S", ())          # no real waiting in tests
     monkeypatch.setattr(alerts, "_recent", {})
@@ -24,7 +24,7 @@ def fresh(monkeypatch):
         monkeypatch.delenv(k, raising=False)
 
 
-@pytest.fixture()
+@pytest.fixture
 def webhook(monkeypatch, fresh):
     """A real HTTP endpoint on 127.0.0.1 that records what it receives."""
     received, done = [], threading.Event()

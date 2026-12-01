@@ -7,8 +7,8 @@ from policy import evaluate_policy
 from pseudonymizer import Vault, pseudonymize, restore
 from scanner import scan_prompt
 
-SAMPLE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_sensitive.txt"),
-              encoding="utf-8").read()
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_sensitive.txt"), encoding="utf-8") as _f:
+    SAMPLE = _f.read()
 
 must_block = [
  "Ιωάννης Παπαδόπουλος ΑΦΜ 123456789", "ο αφμ μου είναι 987654321", "ΑΔΤ: ΑΒ 987654", "ΞΖ 123456",
@@ -21,7 +21,7 @@ must_block = [
  "ak_test_998877665544332211", "sk-proj-abcdefghijklmnop1234", "postgres://admin:Secr3t@db.local:5432/x",
  "Ονοματεπώνυμο: Μαρία Στασινοπούλου",
  # evasion
- "Α​Φ​Μ: 1​2​3​4​5​6​7​8​9",   # zero-width
+ "Α\u200bΦ\u200bΜ: 1\u200b2\u200b3\u200b4\u200b5\u200b6\u200b7\u200b8\u200b9",   # zero-width
  "αμκα １５０３８５０１２３４",                                                   # full-width digits
  "Αλλεpγία στην πενικιλίνη",                                                      # Latin p in Greek
  "Φαρμακευτική Աγωγή",                                                            # Armenian letter (from sample)

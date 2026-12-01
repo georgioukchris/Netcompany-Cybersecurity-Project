@@ -8,7 +8,7 @@ There is no shared static token any more, and the caller can never choose its ow
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 import credentials as cred
 
@@ -23,6 +23,14 @@ class Client:
     install_hash: str | None = None
     rotate: bool = False
     email: str | None = None
+
+
+@dataclass(frozen=True)
+class InstallClient(Client):
+    """An enrolled browser-extension install: its install fields are always set."""
+    team: str = ""
+    install_id: int = 0
+    install_hash: str = ""
 
 
 class AccessDenied(Exception):
@@ -41,7 +49,7 @@ def client_from_session(user: dict | None) -> Client | None:
 
 def client_from_credential(authorization: str | None,
                            lookup: Callable[[str], dict | None],
-                           on_reuse: Callable[[dict], None]) -> Client:
+                           on_reuse: Callable[[dict], None]) -> InstallClient:
     parsed = cred.parse_credential(authorization)
     if parsed is None:
         raise AccessDenied(401, "Απαιτούνται έγκυρα credentials του extension (enrolment).", "malformed")
@@ -58,7 +66,9 @@ def client_from_credential(authorization: str | None,
             "reused": "Εντοπίστηκε επαναχρησιμοποίηση παλιού credential: το extension ανακλήθηκε για ασφάλεια.",
         }
         raise AccessDenied(401, messages[exc.code], exc.code) from exc
-    return Client(kind="install", key=f"install:{row['id']}", audit_id=f"team:{row['team_label']}",
+    if row is None:                       # check_install already refuses this; keeps the type exact
+        raise AccessDenied(401, "Μη έγκυρα credentials του extension.", "invalid")
+    return InstallClient(kind="install", key=f"install:{row['id']}", audit_id=f"team:{row['team_label']}",
                   team=row["team_label"], install_id=row["id"], install_hash=row["secret_hash"],
                   rotate=(state == "rotate"))
 

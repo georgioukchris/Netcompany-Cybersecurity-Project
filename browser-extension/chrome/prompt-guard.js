@@ -53,7 +53,6 @@
     try { return [...root.querySelectorAll(selector)]; } catch { return []; } // :has() on old engines
   }
 
-  const Pseudo = globalThis.AIShieldPseudo;
   let settings = {};
   let settingsReady = false;
   let settingsLoadFailed = false;

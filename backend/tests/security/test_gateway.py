@@ -50,9 +50,8 @@ def test_saturated_ai_slots_answer_busy(monkeypatch):
     calls = []
     monkeypatch.setitem(gateway.PROVIDERS, "fake", fake_provider(calls))
     monkeypatch.setattr(gateway, "ai_gate", limits.ConcurrencyGate(slots=1, wait_seconds=0.01))
-    with gateway.ai_gate.slot():
-        with pytest.raises(limits.Busy):
-            gateway.chat("fake", None, [])
+    with gateway.ai_gate.slot(), pytest.raises(limits.Busy):
+        gateway.chat("fake", None, [])
     assert calls == []
 
 

@@ -20,7 +20,7 @@ sys.path.insert(0, BACKEND)
 os.environ.setdefault("DATA_ENCRYPTION_KEY", "test-only-key-not-for-production-0123456789")
 
 try:
-    import psycopg  # noqa: F401
+    import psycopg
 except ImportError:
     psycopg = types.ModuleType("psycopg")
     psycopg.connect = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no database in unit tests"))
@@ -45,7 +45,7 @@ def pytest_runtest_makereport(item, call):
         return
     doc = (item.function.__doc__ or "").strip().splitlines()
     what = doc[0] if doc else item.name
-    expected = next((l.split(":", 1)[1].strip() for l in doc if l.strip().lower().startswith("expected:")), "")
+    expected = next((line.split(":", 1)[1].strip() for line in doc if line.strip().lower().startswith("expected:")), "")
     case = getattr(item, "callspec", None)
     if case is not None:
         for v in case.params.values():
