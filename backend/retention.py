@@ -17,6 +17,8 @@ import asyncio
 import logging
 import os
 
+from typing import LiteralString
+
 from database import get_connection
 
 logger = logging.getLogger("ai_shield")
@@ -27,7 +29,7 @@ INTERVAL_SECONDS = 24 * 3600
 
 # One fixed statement per table (no SQL built from strings). %s = the retention in days.
 # honeytoken_hits before incidents: a hit keeps pointing at its incident until both go.
-PURGES = (
+PURGES: tuple[tuple[str, LiteralString], ...] = (
     ("honeytoken_hits", "DELETE FROM honeytoken_hits WHERE observed_at < NOW() - make_interval(days => %s)"),
     ("incidents", "DELETE FROM incidents WHERE created_at < NOW() - make_interval(days => %s)"),
     ("shadow_ai_events", "DELETE FROM shadow_ai_events WHERE observed_at < NOW() - make_interval(days => %s)"),

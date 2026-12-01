@@ -24,7 +24,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from database import get_connection
+from database import get_connection, one
 from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
 
 logger = logging.getLogger("ai_shield")
@@ -135,7 +135,7 @@ def _digest_key() -> bytes:
                 with get_connection() as conn:
                     conn.execute("INSERT INTO app_secrets (name, value) VALUES ('honeytoken_key', %s) "
                                  "ON CONFLICT (name) DO NOTHING", (secrets.token_hex(32),))
-                    row = conn.execute("SELECT value FROM app_secrets WHERE name = 'honeytoken_key'").fetchone()
+                    row = one(conn.execute("SELECT value FROM app_secrets WHERE name = 'honeytoken_key'"))
                 _key = bytes.fromhex(row["value"])
     return _key
 
@@ -191,10 +191,10 @@ def create(token_type: str, label: str, created_by: str) -> tuple[dict, str]:
     """Returns (row, value). The value is shown once and never stored."""
     value = generate(token_type)
     with get_connection() as conn:
-        row = conn.execute(
+        row = one(conn.execute(
             f"INSERT INTO honeytokens (token_type, label, value_digest, value_hint, created_by) "  # noqa: S608  # nosec B608 - constant columns
             f"VALUES (%s, %s, %s, %s, %s) RETURNING {COLS}",
-            (token_type, label, digest(token_type, value), hint(token_type, value), created_by)).fetchone()
+            (token_type, label, digest(token_type, value), hint(token_type, value), created_by)))
     invalidate_cache()
     return row, value
 

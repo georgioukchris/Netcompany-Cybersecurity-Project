@@ -3,6 +3,10 @@
 ## Unreleased — whole-repo static checks
 
 Fixes found by the new checks:
+- **Admin "demo seed" crashed (500).** It called `executemany` on the connection; in psycopg 3 that is a cursor
+  method. Found by pyright, now covered by a PostgreSQL integration test.
+- Database connections are typed as dict-row connections (pool and direct); queries that always return a row
+  go through `database.one()`, which fails loudly instead of a later `None[...]`.
 - **One unreadable MFA secret no longer takes the service down.** Start-up re-encryption raised on a secret no key
   could open (lost key, damaged row), so the database was never marked ready. Such a row is now skipped and
   reported (`mfa_secret_unreadable`); at sign-in its TOTP never matches (no 500) and recovery codes still work.

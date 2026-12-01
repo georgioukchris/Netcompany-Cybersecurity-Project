@@ -18,7 +18,7 @@ import secrets
 import threading
 import time
 
-from database import get_connection
+from database import get_connection, one
 
 HANDOFF_TTL_SECONDS = 120
 MAX_PENDING = 2000
@@ -40,9 +40,9 @@ def _prune(now: float) -> None:
 def create(prompt: str, provider_key: str, team_label: str | None, install_id: int | None) -> str:
     """Stores the prompt in memory and returns the one-time token."""
     with get_connection() as conn:
-        row = conn.execute(
+        row = one(conn.execute(
             "INSERT INTO safe_handoffs (provider_key, team_label, install_id) VALUES (%s, %s, %s) RETURNING id",
-            (provider_key, team_label, install_id)).fetchone()
+            (provider_key, team_label, install_id)))
     token = secrets.token_urlsafe(24)
     now = time.monotonic()
     with _lock:
@@ -106,9 +106,9 @@ def invalidate_status_cache() -> None:
 # ------------------------------------------------------------------ metrics
 def summary(days: int) -> dict:
     with get_connection() as conn:
-        totals = conn.execute(
+        totals = one(conn.execute(
             """SELECT COUNT(*)::int AS created, COUNT(redeemed_at)::int AS redeemed
-                 FROM safe_handoffs WHERE created_at > NOW() - make_interval(days => %s)""", (days,)).fetchone()
+                 FROM safe_handoffs WHERE created_at > NOW() - make_interval(days => %s)""", (days,)))
         by_provider = conn.execute(
             """SELECT h.provider_key, COALESCE(MAX(t.provider_name), h.provider_key) AS provider_name,
                       COUNT(*)::int AS created, COUNT(h.redeemed_at)::int AS redeemed
@@ -120,8 +120,8 @@ def summary(days: int) -> dict:
                       COUNT(*)::int AS created, COUNT(redeemed_at)::int AS redeemed
                  FROM safe_handoffs WHERE created_at > NOW() - make_interval(days => %s)
                 GROUP BY 1 ORDER BY created DESC LIMIT 20""", (days,)).fetchall()
-        visits = conn.execute(
+        visits = one(conn.execute(
             """SELECT COUNT(*)::int AS n FROM shadow_ai_events
                 WHERE status_at_time = 'UNAPPROVED' AND observed_at > NOW() - make_interval(days => %s)""",
-            (days,)).fetchone()
+            (days,)))
     return {**totals, "by_provider": by_provider, "by_team": by_team, "unapproved_visits": visits["n"]}

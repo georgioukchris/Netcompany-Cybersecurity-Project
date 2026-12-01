@@ -23,10 +23,10 @@ COPY database/init.sql ./init.sql
 COPY frontend/ ./frontend/
 COPY browser-extension/chrome/ ./browser-extension/chrome/
 COPY browser-extension/firefox/ ./browser-extension/firefox/
-RUN rm -rf ./tests
 
-# Never run as root.
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nexguard \
+# No tests in the image. Never run as root; the code is read-only for the service user.
+RUN rm -rf ./tests \
+ && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nexguard \
  && chown -R root:root /app && chmod -R a-w /app
 USER 10001
 

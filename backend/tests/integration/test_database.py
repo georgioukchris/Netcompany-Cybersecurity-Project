@@ -277,3 +277,24 @@ def test_admin_session_rules_against_a_real_database(monkeypatch):
     keep, _ = auth.create_session(admin["id"], False, mfa=True, role="admin")
     auth.delete_other_sessions(admin["id"], keep)
     assert auth.session_user(other) is None and auth.session_user(keep) is not None
+
+
+def test_demo_seed_inserts_events():
+    """The admin "demo seed" inserts its synthetic Shadow AI events. psycopg 3 has executemany only on a
+    cursor: calling it on the connection raised AttributeError (a 500 on /api/admin/shadow/demo-seed).
+    Expected: 48 new 'synthetic-demo' rows; the DB-less fallback path is typed and still returns dict rows"""
+    before = scalar("SELECT COUNT(*) FROM shadow_ai_events WHERE source = 'synthetic-demo'")
+    assert database.seed_demo_shadow_events() == 48
+    assert scalar("SELECT COUNT(*) FROM shadow_ai_events WHERE source = 'synthetic-demo'") == before + 48
+    with database.get_connection() as conn:
+        assert isinstance(database.one(conn.execute("SELECT 1 AS n")), dict)
+    with pytest.raises(RuntimeError), database.get_connection() as conn:
+        database.one(conn.execute("SELECT 1 WHERE false"))
+
+
+def test_without_pool_connections_still_return_dicts(monkeypatch):
+    """DB_POOL_DISABLED=true: a direct connection, with the same dict rows as the pool.
+    Expected: row is a dict"""
+    monkeypatch.setenv("DB_POOL_DISABLED", "true")
+    with database.get_connection() as conn:
+        assert conn.execute("SELECT 2 AS n").fetchone() == {"n": 2}

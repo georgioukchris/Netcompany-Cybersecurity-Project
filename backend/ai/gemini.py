@@ -21,7 +21,7 @@ def generate_reply(messages: list[dict[str, str]], model: str, timeout_s: float)
     if not api_key:
         raise RuntimeError("Το GEMINI_API_KEY δεν έχει ρυθμιστεί στο backend .env.")
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_s * 1000)))
-    contents = [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part(text=m["content"])])
+    contents: list[types.ContentUnionDict] = [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part(text=m["content"])])
                 for m in messages]
     response = client.models.generate_content(
         model=model, contents=contents,

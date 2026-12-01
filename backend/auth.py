@@ -21,9 +21,11 @@ import ssl
 import threading
 import time
 from email.message import EmailMessage
+from typing import LiteralString
 
 import mfa
-from database import LAST_SEEN_RESOLUTION_S, get_connection
+
+from database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
 logger = logging.getLogger("nexguard.auth")
 
@@ -133,11 +135,11 @@ def create_user(email: str, name: str, role: str = "user", password: str | None 
     if password is not None and enforce_policy and (msg := password_problem(password)):
         raise ValueError(msg)
     with get_connection() as conn:
-        return conn.execute(
+        return one(conn.execute(
             """INSERT INTO app_users (email, display_name, role, password_hash)
                 VALUES (%s, %s, %s, %s) RETURNING id, email, display_name, role, disabled, password_hash IS NOT NULL AS has_password""",
             (email, (name or email.split("@")[0])[:80], role,
-             hash_password(password) if password else None)).fetchone()
+             hash_password(password) if password else None)))
 
 
 def set_password(user_id: int, password: str) -> None:
@@ -335,8 +337,8 @@ def get_user(user_id: int) -> dict | None:
 
 def active_admins_except(user_id: int) -> int:
     with get_connection() as conn:
-        return int(conn.execute("SELECT COUNT(*) AS n FROM app_users WHERE role = 'admin' AND NOT disabled AND id <> %s",
-                                (user_id,)).fetchone()["n"])
+        return int(one(conn.execute("SELECT COUNT(*) AS n FROM app_users WHERE role = 'admin' AND NOT disabled AND id <> %s",
+                                    (user_id,)))["n"])
 
 
 def update_user(user_id: int, role: str | None = None, disabled: bool | None = None, name: str | None = None) -> None:
@@ -357,7 +359,7 @@ def erased_label(email: str) -> str:
 # Every column that can hold a user's e-mail outside app_users. Deleting the user replaces it there
 # with erased_label() (GDPR Art. 17), so records stay countable but name nobody. A new column that
 # stores an e-mail = one line here (tests/security/test_gdpr.py checks the list against init.sql).
-EMAIL_COLUMNS = (
+EMAIL_COLUMNS: tuple[tuple[LiteralString, LiteralString], ...] = (
     ("incidents", "user_id"), ("incidents", "assigned_to"), ("incident_activity", "analyst"),
     ("honeytoken_hits", "source"), ("honeytokens", "created_by"),
     ("account_activity", "actor"), ("account_activity", "target_email"),
@@ -366,8 +368,8 @@ EMAIL_COLUMNS = (
 # Before 2.7.0 the analyst of an incident action was stored by display name: those two columns are
 # also cleared of the person's display name (an identical name of someone else is anonymised too,
 # which errs on the side of privacy).
-NAME_COLUMNS = (("incidents", "assigned_to"), ("incident_activity", "analyst"))
-_ERASE_SQL = {(t, c): f"UPDATE {t} SET {c} = %s WHERE {c} = %s"  # noqa: S608  # nosec B608 - fixed identifiers
+NAME_COLUMNS: tuple[tuple[LiteralString, LiteralString], ...] = (("incidents", "assigned_to"), ("incident_activity", "analyst"))
+_ERASE_SQL: dict[tuple[str, str], LiteralString] = {(t, c): f"UPDATE {t} SET {c} = %s WHERE {c} = %s"  # noqa: S608  # nosec B608 - fixed identifiers
               for t, c in (*EMAIL_COLUMNS, *NAME_COLUMNS)}
 
 

@@ -30,8 +30,20 @@ except ImportError:
         UniqueViolation=type("UniqueViolation", (psycopg.Error,), {}),
         UndefinedTable=type("UndefinedTable", (psycopg.Error,), {}),
         UndefinedColumn=type("UndefinedColumn", (psycopg.Error,), {}))
+
+    class _Connection:
+        """Stands in for psycopg.Connection / Cursor: subscriptable like the real generics, never connects."""
+        def __class_getitem__(cls, _row):
+            return cls
+
+        @classmethod
+        def connect(cls, *a, **k):
+            raise RuntimeError("no database in unit tests")
+
+    psycopg.Connection = psycopg.Cursor = _Connection
     rows = types.ModuleType("psycopg.rows")
     rows.dict_row = object()
+    rows.DictRow = dict
     tjson = types.ModuleType("psycopg.types.json")
     tjson.Jsonb = lambda v: v
     ptypes = types.ModuleType("psycopg.types")

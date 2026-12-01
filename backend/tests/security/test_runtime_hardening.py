@@ -116,6 +116,9 @@ def test_get_connection_uses_the_pool(monkeypatch):
     class Pool:
         check_connection = staticmethod(lambda conn: None)
 
+        def __class_getitem__(cls, _conn):       # generic like psycopg_pool.ConnectionPool
+            return cls
+
         def __init__(self, conninfo, **kw):
             calls.append(kw)
 

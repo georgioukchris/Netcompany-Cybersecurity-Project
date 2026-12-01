@@ -1,5 +1,7 @@
 import hashlib
 import os
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, LiteralString, TypeAlias, cast
 from pathlib import Path
 from datetime import datetime, timedelta, UTC
 import random
@@ -7,8 +9,11 @@ import threading
 import time
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
+
+if TYPE_CHECKING:
+    from psycopg_pool import ConnectionPool as Pool
 
 try:
     from psycopg_pool import ConnectionPool
@@ -27,12 +32,14 @@ DB_POOL_TIMEOUT_S = float(os.getenv("DB_POOL_TIMEOUT_S", "5"))
 # "last seen" timestamps (sessions, extension installs) are written at most once per this many
 # seconds per row, not on every request: a dashboard / extension makes many calls per minute.
 LAST_SEEN_RESOLUTION_S = int(os.getenv("LAST_SEEN_RESOLUTION_S", "60"))
-_CONNECT_KWARGS = {"row_factory": dict_row, "connect_timeout": 5}
-_pool = None
+# Every connection returns rows as dicts (row["column"]); the type says so too.
+DbConnection: TypeAlias = psycopg.Connection[DictRow]  # noqa: UP040 - also used at run time (connect, pool class)
+_CONNECT_TIMEOUT_S = 5
+_pool: "Pool[DbConnection] | None" = None
 _pool_lock = threading.Lock()
 
 
-def _get_pool():
+def _get_pool() -> "Pool[DbConnection]":
     global _pool  # noqa: PLW0603 - one pool per process, created lazily
     if _pool is None:
         if ConnectionPool is None:
@@ -40,14 +47,15 @@ def _get_pool():
         with _pool_lock:
             if _pool is None:
                 _pool = ConnectionPool(
-                    DATABASE_URL, min_size=DB_POOL_MIN_SIZE, max_size=DB_POOL_MAX_SIZE,
-                    timeout=DB_POOL_TIMEOUT_S, kwargs=_CONNECT_KWARGS, name="nexguard",
+                    DATABASE_URL, connection_class=DbConnection, min_size=DB_POOL_MIN_SIZE, max_size=DB_POOL_MAX_SIZE,
+                    timeout=DB_POOL_TIMEOUT_S, kwargs={"row_factory": dict_row, "connect_timeout": _CONNECT_TIMEOUT_S},
+                    name="nexguard",
                     # A connection broken while idle (database restart) is replaced, not handed out.
-                    check=ConnectionPool.check_connection, open=True)
+                    check=ConnectionPool[DbConnection].check_connection, open=True)
     return _pool
 
 
-def get_connection():
+def get_connection() -> AbstractContextManager[DbConnection]:
     """`with get_connection() as conn:` gives a connection that commits on success and rolls back
     on error, then goes back to the pool (same contract as psycopg.connect as a context manager).
     If no connection is available within DB_POOL_TIMEOUT_S, psycopg_pool.PoolTimeout is raised:
@@ -55,8 +63,16 @@ def get_connection():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not set")
     if ConnectionPool is None or os.getenv("DB_POOL_DISABLED", "").lower() == "true":
-        return psycopg.connect(DATABASE_URL, **_CONNECT_KWARGS)
+        return DbConnection.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=_CONNECT_TIMEOUT_S)
     return _get_pool().connection()
+
+
+def one(cursor: psycopg.Cursor[DictRow]) -> DictRow:
+    """fetchone() for a query that always returns a row (an aggregate, INSERT ... RETURNING)."""
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("the query returned no row")
+    return row
 
 
 def pool_stats() -> dict:
@@ -94,7 +110,7 @@ def check_schema(attempts: int = 1, delay: float = 2.0) -> None:
     for attempt in range(1, attempts + 1):
         try:
             with get_connection() as conn:
-                found = conn.execute("SELECT to_regclass(%s) AS t", (f"public.{LATEST_TABLE}",)).fetchone()["t"]
+                found = one(conn.execute("SELECT to_regclass(%s) AS t", (f"public.{LATEST_TABLE}",)))["t"]
             if not found:
                 raise RuntimeError("database schema is missing or out of date: run the migrate service "
                                    "(docker compose up migrate) or start once with DB_MIGRATE=true")
@@ -119,7 +135,7 @@ def init_db(attempts: int = 1, delay: float = 2.0) -> None:
     for attempt in range(1, attempts + 1):
         try:
             with get_connection() as conn:
-                conn.execute(sql)
+                conn.execute(cast(LiteralString, sql))   # the migration file shipped in the image
             return
         except psycopg.OperationalError:
             if attempt == attempts:
@@ -146,8 +162,8 @@ def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings
     status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id;
     """
     with get_connection() as conn:
-        return conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
-                                    content_type if content_type in CONTENT_TYPES else "file", install_id)).fetchone()
+        return one(conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
+                                        content_type if content_type in CONTENT_TYPES else "file", install_id)))
 
 
 def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> dict | None:
@@ -215,7 +231,7 @@ def search_incidents(filters: dict, limit: int = 50, offset: int = 0, triage: bo
 
 def incident_stats() -> dict:
     with get_connection() as conn:
-        return dict(conn.execute(_STATS_SQL).fetchone())
+        return dict(one(conn.execute(_STATS_SQL)))
 
 
 # ---------------------- Incident Investigation Center ----------------------
@@ -242,7 +258,7 @@ def get_incident_activity(incident_id: int) -> list[dict]:
 def get_incident_context(incident: dict) -> tuple[dict, str | None]:
     """Related-incident counts (same provider / same source, 24h) and the provider's Shadow AI status."""
     with get_connection() as conn:
-        related = conn.execute(
+        related = one(conn.execute(
             """SELECT
                  COUNT(*) FILTER (WHERE tool_name = %(tool)s)::int AS same_provider_24h,
                  COUNT(*) FILTER (WHERE user_id = %(user)s)::int AS same_source_24h,
@@ -252,7 +268,7 @@ def get_incident_context(incident: dict) -> tuple[dict, str | None]:
                  AND created_at BETWEEN %(at)s - INTERVAL '24 hours' AND %(at)s + INTERVAL '24 hours'""",
             {"tool": incident["tool_name"], "user": incident["user_id"], "id": incident["id"],
              "at": incident["created_at"]},
-        ).fetchone()
+        ))
         tool = conn.execute(
             "SELECT status FROM shadow_ai_tools WHERE provider_key = %s ORDER BY id LIMIT 1",
             (incident["tool_name"],),
@@ -309,10 +325,10 @@ def get_intelligence_rows(hours: int, bucket_seconds: int) -> tuple[list[dict], 
                    SUM(COALESCE((f->>'count')::int, 1))::int AS findings
             FROM incidents i, jsonb_array_elements(i.findings) f
             WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s) GROUP BY 1, 2""", params).fetchall()
-        totals = conn.execute("""
+        totals = one(conn.execute("""
             SELECT COUNT(*)::int AS total,
                    COUNT(*) FILTER (WHERE jsonb_array_length(i.findings) > 0)::int AS with_findings
-            FROM incidents i WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s)""", params).fetchone()
+            FROM incidents i WHERE i.created_at >= NOW() - make_interval(hours => %(hours)s)""", params))
     return type_rows, bucket_rows, provider_rows, totals
 
 
@@ -412,7 +428,8 @@ def seed_demo_shadow_events() -> int:
             observed = now - timedelta(minutes=rng.randint(5, 10080))
             status = tool["status"]
             rows.append((tool["id"], install, team, status, observed))
-        conn.executemany(
+        # psycopg 3: executemany is a cursor method (the connection has only execute).
+        conn.cursor().executemany(
             """INSERT INTO shadow_ai_events
                (tool_id, event_type, source, install_id_hash, team_label, status_at_time, observed_at)
                VALUES (%s, 'domain_visit', 'synthetic-demo', %s, %s, %s, %s)""",

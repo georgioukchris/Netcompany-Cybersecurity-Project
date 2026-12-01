@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 import crypto_box
 import security_log
-from database import get_connection
+from database import get_connection, one
 
 ISSUER = "NexGuard"
 DIGITS = 6
@@ -91,8 +91,8 @@ def _code_hash(code: str) -> str:
 def status(user_id: int) -> dict:
     with get_connection() as conn:
         row = conn.execute("SELECT enabled_at FROM user_mfa WHERE user_id = %s", (user_id,)).fetchone()
-        left = conn.execute("SELECT COUNT(*) AS n FROM user_mfa_recovery WHERE user_id = %s AND used_at IS NULL",
-                            (user_id,)).fetchone()["n"]
+        left = one(conn.execute("SELECT COUNT(*) AS n FROM user_mfa_recovery WHERE user_id = %s AND used_at IS NULL",
+                                (user_id,)))["n"]
     return {"enabled": bool(row and row["enabled_at"]), "recovery_codes_left": left if row and row["enabled_at"] else 0}
 
 

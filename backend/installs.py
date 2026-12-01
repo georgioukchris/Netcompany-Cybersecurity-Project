@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, UTC
 
 import credentials as cred
-from database import LAST_SEEN_RESOLUTION_S, get_connection
+from database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
 INSTALL_COLS = """id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
     created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version"""
@@ -33,13 +33,13 @@ def enroll(code: str, extension_version: str | None) -> tuple[dict, str] | None:
                               RETURNING team_label, created_by""", (cred.sha256(norm),)).fetchone()
         if row is None:
             return None
-        install = conn.execute(
+        install = one(conn.execute(
             """INSERT INTO extension_installs (install_uid, secret_hash, team_label, created_by,
                     expires_at, extension_version)
                 VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, install_uid, secret_hash, previous_secret_hash, rotated_at, team_label, label, created_by,
     created_at, last_seen_at, expires_at, revoked_at, revoked_reason, guard_state, extension_version""",
             (uid, cred.sha256(secret), row["team_label"], row["created_by"], cred.credential_expiry(),
-             (extension_version or "")[:20] or None)).fetchone()
+             (extension_version or "")[:20] or None)))
         conn.execute("UPDATE enrollment_codes SET install_id = %s WHERE code_hash = %s",
                      (install["id"], cred.sha256(norm)))
     return install, cred.format_credential(uid, secret)
