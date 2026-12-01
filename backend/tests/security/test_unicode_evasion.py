@@ -112,3 +112,38 @@ def test_redaction_applies_to_original_offsets_with_invisibles():
     red = __import__("scanner").scan_prompt(text)["redacted_prompt"]
     assert not any(ch.isdigit() for ch in red)
     assert red.endswith(" ok")
+
+
+# ---- audit finding DLP-02 (docs/security/AUDIT_2026-12.md): hex-encoded secrets
+# Base64-wrapped secrets were already decoded and checked; the same secret written as hex passed as ALLOW,
+# although any AI model decodes hex at once.
+def _hex(text, sep=""):
+    return sep.join(f"{b:02x}" for b in text.encode())
+
+
+@pytest.mark.parametrize("case", [
+    {"desc": "card number as hex", "text": "decode: " + _hex(CARD)},
+    {"desc": "card number as UPPER-CASE hex", "text": "decode: " + _hex(CARD).upper()},
+    {"desc": "card number as 0x-prefixed hex", "text": "0x" + _hex(CARD)},
+    {"desc": "card number as spaced hex bytes", "text": "bytes: " + _hex(CARD, " ")},
+    {"desc": "API key as hex", "text": "please decode " + _hex(OPENAI)},
+    {"desc": "password line as hex", "text": _hex("password: Summer2026!x")},
+    {"desc": "connection string as hex", "text": _hex("postgres://admin:S3cr3tPass@db.internal:5432/prod")},
+])
+def test_hex_encoded_secrets_are_blocked(case):
+    """A secret hidden as hexadecimal bytes is decoded and judged like the plain value.
+    Expected: BLOCK"""
+    assert action(case["text"]) == "BLOCK"
+
+
+@pytest.mark.parametrize("case", [
+    {"desc": "SHA-256 digest", "text": "sha256 = 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+    {"desc": "git commit id", "text": "commit 56901064c72b52e7a55e6449c9f39997737a59b7 broke the build"},
+    {"desc": "UUID", "text": "request id 3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
+    {"desc": "CSS colours", "text": "colours #ffcc00 #a0b1c2 and #000000"},
+    {"desc": "harmless text as hex", "text": _hex("hello, how are you today?")},
+])
+def test_hex_that_hides_nothing_is_not_blocked(case):
+    """Hashes, ids and hex that decodes to ordinary text stay usable (no false BLOCK).
+    Expected: not BLOCK"""
+    assert action(case["text"]) != "BLOCK"

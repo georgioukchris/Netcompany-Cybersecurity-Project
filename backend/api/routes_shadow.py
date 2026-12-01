@@ -29,7 +29,7 @@ from database import (
     get_shadow_catalog,
     record_shadow_event,
 )
-from policy import CATEGORY_LABELS, evaluate_policy, policy_rows
+from policy import CATEGORY_LABELS, REDACT_RULES, evaluate_policy, policy_rows
 from scanner import TOKEN_PREFIX
 
 logger = logging.getLogger("ai_shield")
@@ -77,8 +77,11 @@ def safe_redirect(provider_key: str) -> tuple[dict | None, bool]:
     return {"provider_status": status, "mode": UNAPPROVED_AI_MODE}, UNAPPROVED_AI_MODE == "require"
 
 
-def _redact_token_types() -> list[str]:
-    return sorted({TOKEN_PREFIX.get(t, t) for t in POLICY_RULES_REDACTABLE})
+def _redact_token_types(rules: dict[str, str] | None) -> list[str]:
+    """Pseudonym prefixes the extension may apply from its vault: the types whose rule in the policy
+    version in force is REDACT / WARN_REDACT (None: the catalogue defaults)."""
+    redactable = POLICY_RULES_REDACTABLE if rules is None else {t for t, a in rules.items() if a in REDACT_RULES}
+    return sorted({TOKEN_PREFIX.get(t, t) for t in redactable})
 
 
 @router.post("/api/shadow/scan-prompt")
@@ -116,7 +119,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         "block_types": policy["block_types"], "warn_types": policy["warn_types"],
         "redact_types": policy["redact_types"],
         # Pseudonym prefixes the extension may apply from its vault (e.g. AFM, IBAN).
-        "redact_token_types": _redact_token_types(),
+        "redact_token_types": _redact_token_types(scan_result.get("policy_rules")),
         "findings": scan_result["findings"],
         "forward_allowed": allowed,
         "safe_prompt": safe_prompt if allowed else None,
@@ -262,7 +265,7 @@ def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: ac
         "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
         "rules": policy["rules"], "block_types": policy["block_types"],
         "warn_types": policy["warn_types"], "redact_types": policy["redact_types"],
-        "redact_token_types": _redact_token_types(),
+        "redact_token_types": _redact_token_types(scan_result.get("policy_rules")),
         "findings": scan_result["findings"],
         "redirect": redirect,
         "forward_allowed": allowed,
@@ -294,7 +297,7 @@ def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
     rules, version = policy_versions.effective(client.team)
     policy = evaluate_policy(scan["findings"], rules)
     entities = redact_entities(scan["entities"], rules) if policy["action"] != "BLOCK" else []
-    rewrite = (safe_rewrite.build_safe_rewrite(request.prompt, scan["entities"], guarded_scan)
+    rewrite = (safe_rewrite.build_safe_rewrite(request.prompt, scan["entities"], guarded_scan, rules)
                if policy["action"] == "BLOCK" else None)
     return {
         "safe_rewrite": rewrite,

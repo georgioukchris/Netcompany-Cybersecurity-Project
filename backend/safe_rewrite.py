@@ -8,6 +8,8 @@ How it works
      never needs the secret itself to help ("why does this request fail?").
   2. The rewritten text is scanned again with the same scanner and policy. It is offered only
      if it is no longer BLOCK. Otherwise there is no offer (NO SCAN - NO SEND).
+     "The same policy" = the rules of the policy version in force for this request (`rules`),
+     so the offer is exactly what a real send would accept; None = the catalogue defaults.
   3. Values with REDACT / WARN rules (ΑΦΜ, IBAN, names, health ...) are left as they are in the
      offer: when the user sends the safe version it goes through the normal guard again, which
      pseudonymizes them ([AFM_001]) or asks for confirmation.
@@ -40,8 +42,8 @@ def _merge(entities: list[dict]) -> list[dict]:
     return merged
 
 
-def remove_blocked(text: str, entities: list[dict]) -> tuple[str, Counter]:
-    blocked = _merge([e for e in entities if rule_for(e["type"]) == "BLOCK"])
+def remove_blocked(text: str, entities: list[dict], rules: dict[str, str] | None = None) -> tuple[str, Counter]:
+    blocked = _merge([e for e in entities if rule_for(e["type"], rules) == "BLOCK"])
     removed: Counter = Counter()
     for e in reversed(blocked):
         text = text[:e["start"]] + placeholder(e["type"]) + text[e["end"]:]
@@ -49,17 +51,19 @@ def remove_blocked(text: str, entities: list[dict]) -> tuple[str, Counter]:
     return text, removed
 
 
-def build_safe_rewrite(text: str, entities: list[dict], scan: Callable[[str], dict]) -> dict | None:
+def build_safe_rewrite(text: str, entities: list[dict], scan: Callable[[str], dict],
+                       rules: dict[str, str] | None = None) -> dict | None:
     """Return {"text", "removed": [{"type", "label", "count"}], "action_after", "reason_after"}
-    or None if no safe version exists. `scan` is the same scanner the API uses."""
+    or None if no safe version exists. `scan` is the same scanner the API uses; `rules` the DLP
+    rules of the policy version in force (None: catalogue defaults)."""
     current, total = text, Counter()
     for _ in range(MAX_PASSES):
-        current, removed = remove_blocked(current, entities)
+        current, removed = remove_blocked(current, entities, rules)
         if not removed:
             return None                           # BLOCK came from something that is not a span
         total += removed
         result = scan(current)
-        policy = evaluate_policy(result["findings"])
+        policy = evaluate_policy(result["findings"], rules)
         if policy["action"] != "BLOCK":
             return {
                 "text": current,

@@ -230,7 +230,6 @@ def amka_ok(value: str) -> bool:
 # (only that capture group is redacted).
 Detector = dict[str, Any]
 
-SEP = r"[\s.\-]?"
 LABEL_SEP = r"[\s\*\_`\"'«»“”()\[\]]*[:=\-–—]?[\s\*\_`\"'«»“”]*"
 # Same, but a ':' or '=' is mandatory (for generic words like "token", "name").
 LABEL_REQ = r"[\s\*\_`\"'«»“”()\[\]]*[:=][\s\*\_`\"'«»“”]*"
@@ -830,6 +829,7 @@ def _collect_spans(cased: str, skeleton: str, index_map: list[int],
 
     if only_types is None:
         candidates += _base64_candidates(cased, index_map)
+        candidates += _hex_candidates(cased, index_map)
 
     # Names on the same line as (or the line just before) an identifier / contact detail.
     newlines = [i for i, ch in enumerate(cased) if ch == "\n"]
@@ -891,6 +891,20 @@ _B64_TYPES = {"PRIVATE_KEY", "API_SECRET", "CONNECTION_STRING", "PASSWORD", "CRE
 MAX_B64_BLOBS = 25
 
 
+def _decoded_secret(decoded: str, start: int, end: int) -> dict[str, Any] | None:
+    """A finding spanning [start, end) of the prompt when `decoded` (the text an encoded blob stands for)
+    is readable text that carries a credential or card data; None otherwise."""
+    if not decoded or sum(ch.isprintable() or ch in "\n\r\t" for ch in decoded) / len(decoded) < 0.9:
+        return None
+    dc, ds, dmap = normalise(decoded)
+    inner = [c for c in _collect_spans(dc, ds, dmap, only_types=_B64_TYPES) if not c.get("shadow")]
+    inner = [c for c in inner if not (c["type"] == "PASSWORD" and c["priority"] < 90)]
+    if not inner:
+        return None
+    best = max(inner, key=lambda c: (SEVERITY_RANK[c["severity"]], c["priority"]))
+    return {"type": best["type"], "severity": best["severity"], "priority": 96, "start": start, "end": end}
+
+
 def _base64_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]:
     out = []
     for m in list(_B64_RE.finditer(cased))[:MAX_B64_BLOBS]:
@@ -903,15 +917,32 @@ def _base64_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]
             decoded = raw.decode("utf-8")
         except (binascii.Error, ValueError, UnicodeDecodeError):
             continue
-        if not decoded or sum(ch.isprintable() or ch in "\n\r\t" for ch in decoded) / len(decoded) < 0.9:
+        if (found := _decoded_secret(decoded, index_map[m.start()], index_map[m.end() - 1] + 1)):
+            out.append(found)
+    return out
+
+
+# ---- Hex-encoded secrets (audit finding DLP-02): the same check for a blob of hexadecimal bytes, written
+# together ("3431..."), with a 0x prefix, or as bytes separated by spaces / colons ("34 31 ..." / "34:31:...").
+# 16+ bytes: the shortest value that matters (a bare 16-digit card number). Hashes and ids decode to
+# unprintable bytes and are dropped by the printable-text test, so they are not flagged.
+_HEX_RE = re.compile(r"(?<![0-9A-Za-z])(?:0[xX])?+(?:[0-9A-Fa-f]{2}){16,}+(?![0-9A-Za-z])"
+                     r"|(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{2}[ :]){15,}+[0-9A-Fa-f]{2}(?![0-9A-Za-z])")
+
+
+def _hex_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]:
+    out = []
+    for m in list(_HEX_RE.finditer(cased))[:MAX_B64_BLOBS]:
+        blob = m.group()
+        if len(blob) > MAX_B64_LEN * 2:
             continue
-        dc, ds, dmap = normalise(decoded)
-        inner = [c for c in _collect_spans(dc, ds, dmap, only_types=_B64_TYPES) if not c.get("shadow")]
-        inner = [c for c in inner if not (c["type"] == "PASSWORD" and c["priority"] < 90)]
-        if inner:
-            best = max(inner, key=lambda c: (SEVERITY_RANK[c["severity"]], c["priority"]))
-            out.append({"type": best["type"], "severity": best["severity"], "priority": 96,
-                        "start": index_map[m.start()], "end": index_map[m.end() - 1] + 1})
+        digits = blob[2:] if blob[:2] in ("0x", "0X") else blob
+        try:
+            decoded = bytes.fromhex(digits.replace(":", " ")).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if (found := _decoded_secret(decoded, index_map[m.start()], index_map[m.end() - 1] + 1)):
+            out.append(found)
     return out
 
 

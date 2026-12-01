@@ -20,7 +20,6 @@ CRITICAL_TYPES: set[str] = {t.key for t in TYPES if t.critical}
 #   ALLOW        sent as it is (still counted in the dashboard)
 # ---------------------------------------------------------------------------
 POLICY_RULES: dict[str, str] = {t.key: t.action for t in TYPES}
-ACTION_RANK = {"ALLOW": 0, "REDACT": 1, "WARN": 2, "BLOCK": 3}
 REDACT_RULES = {"REDACT", "WARN_REDACT"}
 WARN_RULES = {"WARN", "WARN_REDACT"}
 _STRICTNESS = STRICTNESS

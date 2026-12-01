@@ -71,11 +71,12 @@ def scan(request: ScanRequest, http_request: Request, client: access.Client = De
     }
 
 
-def chat_safe_rewrite(messages: list, all_entities: list[dict]) -> dict | None:
+def chat_safe_rewrite(messages: list, all_entities: list[dict], rules: dict[str, str] | None = None) -> dict | None:
     """Safe version of the LAST message only (the one the user can still edit). Offered only if
-    no earlier message contains a blocked value; the re-scan covers the whole context."""
+    no earlier message contains a blocked value; the re-scan covers the whole context.
+    rules: the DLP rules of the policy version that decided the request."""
     per = split_entities(all_entities, [len(m.content) for m in messages])
-    if any(evaluate_policy([{"type": e["type"]} for e in local])["action"] == "BLOCK" for local in per[:-1]):
+    if any(evaluate_policy([{"type": e["type"]} for e in local], rules)["action"] == "BLOCK" for local in per[:-1]):
         return None
     prefix = "".join(m.content + CHAT_SEPARATOR for m in messages[:-1])
 
@@ -85,7 +86,7 @@ def chat_safe_rewrite(messages: list, all_entities: list[dict]) -> dict | None:
         return {**result, "entities": [{**e, "start": e["start"] - shift, "end": e["end"] - shift}
                                        for e in result["entities"] if e["start"] >= shift]}
 
-    return safe_rewrite.build_safe_rewrite(messages[-1].content, per[-1], scan_in_context)
+    return safe_rewrite.build_safe_rewrite(messages[-1].content, per[-1], scan_in_context, rules)
 
 
 @router.post("/api/chat", dependencies=[Depends(require_user)])
@@ -104,13 +105,15 @@ def chat(request: ChatRequest, http_request: Request):
         combined, client.audit_id, provider, request.confirm_warning,
         warn_incident_id=request.warn_incident_id, team=client.team)
     action = policy["action"]
+    rules = scan_result.get("policy_rules")          # the same policy version for every step below
     if not allowed:
         return {
             "status": "blocked" if action == "BLOCK" else "confirmation_required",
             "incident_id": incident["id"], "action": action,
             "risk": policy["risk"], "reason": policy["reason"],
             "findings": scan_result["findings"], "reply": None,
-            "safe_rewrite": chat_safe_rewrite(request.messages, scan_result["all_entities"]) if action == "BLOCK" else None,
+            "safe_rewrite": (chat_safe_rewrite(request.messages, scan_result["all_entities"], rules)
+                             if action == "BLOCK" else None),
         }
 
     # Reversible pseudonymization: one in-memory vault for the whole request, so the
@@ -146,11 +149,11 @@ def chat(request: ChatRequest, http_request: Request):
     # produced itself; mask that irreversibly. Then restore the user's own values
     # (this is the gateway's own page, not a third-party AI site).
     response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
-    response_policy = evaluate_policy(response_scan["findings"])
+    response_policy = evaluate_policy(response_scan["findings"], rules)
     if response_policy["action"] == "BLOCK":
         answer = "Η απάντηση αποκλείστηκε από το NexGuard επειδή περιείχε ευαίσθητα δεδομένα."
     else:
-        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"]))
+        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"], rules))
     answer = restore(answer, vault)
 
     return {

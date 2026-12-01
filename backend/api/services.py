@@ -198,7 +198,7 @@ def stage_safe_rewrite(d: Decision) -> None:
     if d.policy["action"] == "BLOCK" and d.offer_rewrite and useful:
         # Instead of a dead end: the same text without the forbidden values, re-scanned.
         d.scan["safe_rewrite"] = safe_rewrite.build_safe_rewrite(
-            d.text, d.all_entities, lambda t: guarded_scan(t, d.max_chars))
+            d.text, d.all_entities, lambda t: guarded_scan(t, d.max_chars), d.rules)
         d.note("safe_rewrite", offered=bool(d.scan["safe_rewrite"]))
 
 
@@ -265,6 +265,9 @@ def decide(d: Decision) -> Decision:
         stage(d)
     d.scan["decision"] = d.receipt
     d.scan["policy_version"] = d.policy_version
+    # The rules that decided this request: every later step of the same request (the AI answer
+    # check, a chat rewrite) uses these, never the catalogue defaults (audit finding DLP-01).
+    d.scan["policy_rules"] = d.rules
     return d
 
 
