@@ -1,12 +1,14 @@
 """config/providers.json is the single list of guarded AI services. Every place that hard-codes
 the list must agree with it, so adding a provider is: edit providers.json, then fix what this
-test reports (backend, database/init.sql, both extension manifests, prompt-guard.js)."""
+test reports (backend, database/migrations, both extension manifests, prompt-guard.js)."""
 import json
 import os
 import re
 from pathlib import Path
 
 import pytest
+
+from security.helpers import schema_sql
 
 from security import fastapi_shim
 
@@ -17,7 +19,7 @@ from api.schemas import SUPPORTED_AI_PROVIDERS  # noqa: E402
 ROOT = Path(__file__).resolve().parents[3]
 REGISTRY = json.loads((ROOT / "config" / "providers.json").read_text(encoding="utf-8"))["providers"]
 KEYS = {p["key"] for p in REGISTRY}
-INIT_SQL = (ROOT / "database" / "init.sql").read_text(encoding="utf-8")
+INIT_SQL = schema_sql()          # every migration in order
 BROWSERS = ("chrome", "firefox")
 
 

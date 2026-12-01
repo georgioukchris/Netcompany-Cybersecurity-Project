@@ -806,5 +806,13 @@
  "site.notfound.heading": "Η σελίδα δεν βρέθηκε",
  "site.notfound.text": "Η διεύθυνση δεν υπάρχει ή έχει μετακινηθεί.",
  "site.notfound.home": "Αρχική σελίδα",
- "site.notfound.login": "Σύνδεση"
+ "site.notfound.login": "Σύνδεση",
+ "admin.case.receipt": "Γιατί αποφασίστηκε έτσι (decision receipt)",
+ "admin.case.stage.scanner": "Scanner",
+ "admin.case.stage.vault": "Vault του extension",
+ "admin.case.stage.honeytokens": "Προστατευμένα έγγραφα",
+ "admin.case.stage.shadow_ai": "Shadow AI",
+ "admin.case.stage.policy": "Πολιτική DLP",
+ "admin.case.stage.image": "Εικόνα",
+ "admin.case.stage.safe_rewrite": "Ασφαλής εκδοχή"
 }

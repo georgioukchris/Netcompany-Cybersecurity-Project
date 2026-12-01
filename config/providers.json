@@ -1,7 +1,7 @@
 {
   "_comment": [
     "Single list of the AI services NexGuard guards. Adding or removing a provider starts here:",
-    "backend/tests/security/test_provider_registry.py fails until the backend, database/init.sql and both",
+    "backend/tests/security/test_provider_registry.py fails until the backend, database/migrations and both",
     "extension manifests + prompt-guard.js agree with this file, and names the place that differs.",
     "status = default catalog status (APPROVED / REVIEW / UNAPPROVED); admins can change it at runtime."
   ],

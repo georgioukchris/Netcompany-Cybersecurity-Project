@@ -38,7 +38,7 @@
 ├── config/providers.json     single list of guarded AI services
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
 ├── scripts/                  set_version.py, init_env.py (make env), package_extension.py, test_report.py
-├── database/init.sql         schema + catalog seed (idempotent, also used for upgrades)
+├── database/migrations/     versioned schema migrations (migrate.sh applies them, with checksums)
 ├── database/app_role.sql     the API's rows-only database role (run by the `migrate` service)
 ├── deploy/Caddyfile          optional HTTPS front (docker compose --profile https)
 ├── frontend/                 static pages, ES modules, no build step
@@ -67,7 +67,7 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 |---|---|
 | `tests/security/test_api_surface.py` + `api_surface.json` | a route is added, removed or loses its auth dependency; middleware order or static mounts change |
 | `tests/security/test_http_smoke.py` (CI, real FastAPI) | unauthenticated calls stop returning 401, host check / security headers / login redirect break |
-| `tests/security/test_provider_registry.py` | backend, `init.sql`, manifests, `prompt-guard.js` or the extension settings page disagree with `config/providers.json` |
+| `tests/security/test_provider_registry.py` | backend, the migrations, manifests, `prompt-guard.js` or the extension settings page disagree with `config/providers.json` |
 | `tests/integration/test_database.py` (CI, real PostgreSQL) | the pool, transactions, session / install "last seen" throttling, incident storage or the retention purge break against a real database |
 | `tests/regression/` | a detection, pseudonymisation, policy-matrix, PDF or intelligence case changes behaviour |
 | `tests/e2e/test_prompt_guard.py` (CI, real browser) | the extension's content script stops holding Enter / click / submit / files, sends on BLOCK or failure, leaks a value on REDACT, or skips WARN / Safe Redirect |
@@ -91,7 +91,7 @@ enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO
 
 1. Add it to `config/providers.json`.
 2. Run `make test-backend`: `test_provider_registry.py` lists every place to update
-   (`api/schemas.py` `SUPPORTED_AI_PROVIDERS`, the three lists and the catalog rows in `database/init.sql`,
+   (`api/schemas.py` `SUPPORTED_AI_PROVIDERS`, the three lists and the catalog rows in a new migration,
    `manifest.json` and `prompt-guard.js` in **both** extension builds).
 3. Check the site's composer with the extension (selectors in `prompt-guard.js`).
 
@@ -102,13 +102,17 @@ and an entry there; the dashboard needs no change.
 
 ## Database accounts and migrations
 
-Docker: the one-shot `migrate` service (database owner) runs `database/init.sql` and `database/app_role.sql`;
-the API connects as `APP_DB_USER` with `DB_MIGRATE=false`, so it only checks that the newest table
-(`database.LATEST_TABLE`) exists and never runs DDL. The app role can SELECT / INSERT / UPDATE / DELETE rows of the
-current and future tables (default privileges) and nothing else. A schema change = edit `init.sql` (idempotent:
-`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS` + `ADD CONSTRAINT`) and update
-`LATEST_TABLE` when you add a table. Without Docker a single account with `DB_MIGRATE=true` (default) applies the
-schema at start-up.
+Versioned migrations: `database/migrations/NNNN_lower_snake.sql`, applied in order, each once and in its own
+transaction, recorded in `schema_migrations` with the SHA-256 of the file. `0001_baseline.sql` is the former
+`init.sql` (idempotent, so a database created by an older release is adopted as is). Never edit an applied
+migration: the run stops when a recorded checksum differs. A schema change = a new file.
+
+Docker: the one-shot `migrate` service (database owner) runs `database/migrate.sh` and `database/app_role.sql`;
+the API connects as `APP_DB_USER` with `DB_MIGRATE=false`, so it only checks that the recorded version equals
+this release's newest migration and never runs DDL. The app role can SELECT / INSERT / UPDATE / DELETE rows of the
+current and future tables (default privileges) and nothing else (`schema_migrations` is read-only for it). Without
+Docker a single account with `DB_MIGRATE=true` (default) applies the pending migrations at start-up
+(`database.migrate()`, same table and checksums as `migrate.sh`).
 
 ## Database access
 
@@ -212,7 +216,7 @@ digest set (evasions included, since the spans already see through them): a hit 
 finding (BLOCK, no "safe version") and a `honeytoken_hits` row linked to the incident. Users only ever see
 "δεδομένα από προστατευμένο εταιρικό έγγραφο". The policy preview does not check honeytokens, so probing a value
 always leaves an incident. New value type: a generator in `GENERATORS`, its canonical form in `CANONICAL`, and the
-type in the `honeytokens.token_type` CHECK in `init.sql`.
+type in the `honeytokens.token_type` CHECK (a new migration).
 
 ## Safe Redirect (Shadow AI → company AI)
 

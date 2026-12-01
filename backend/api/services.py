@@ -1,5 +1,7 @@
 """Scan + policy pipeline shared by every endpoint (NO SCAN - NO SEND)."""
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
@@ -13,20 +15,21 @@ from database import (
     confirm_warning_incident,
     save_incident,
 )
-from policy import CATEGORY_LABELS, REDACT_RULES, evaluate_policy, rule_for
+from policy import CATEGORY_LABELS, POLICY_VERSION, REDACT_RULES, evaluate_policy, rule_for
 from scanner import ScanInputTooLarge, scan_prompt
 
 logger = logging.getLogger("ai_shield")
 
 
-def record_event(user_id, provider, action, risk, findings, content_type="text", install_id=None):
+def record_event(user_id, provider, action, risk, findings, content_type="text", install_id=None, decision=None):
     try:
-        return save_incident(user_id=user_id, tool_name=provider, action=action,
-                             risk=risk, findings=findings, content_type=content_type, install_id=install_id)
+        return save_incident(user_id=user_id, tool_name=provider, action=action, risk=risk, findings=findings,
+                             content_type=content_type, install_id=install_id, decision=decision)
     except Exception as exc:
         logger.exception("Could not save incident")
         raise HTTPException(status_code=503,
                             detail="Database unavailable - security event could not be logged") from exc
+
 
 def merge_vault_findings(findings: list[dict], vault_matches: list["VaultMatch"]) -> list[dict]:
     """Add values the extension will hide because they are already in its vault
@@ -85,67 +88,177 @@ def honeytoken_findings(text: str, entities: list[dict]) -> tuple[list[dict], li
     return [{"type": honeytokens.FINDING_TYPE, "severity": "critical", "count": len(ids)}], ids
 
 
+# ============================================================== decision pipeline
+# A decision runs through three groups of stages (NO SCAN - NO SEND throughout):
+#   SIGNALS  find things in the request    (scanner, extension vault, honeytokens, unapproved AI tool)
+#   DECIDE   apply the DLP policy           (rules; a picture that would need pseudonyms is blocked)
+#   EFFECTS  act on the decision            (safe rewrite, redaction, incident, honeytoken hits, alerts, log)
+# A new capability is one stage function added to its list; nothing else changes. Every stage that
+# changes the outcome writes a line to the decision receipt (types and rule names only, never values),
+# so an analyst can see WHY a request was decided the way it was.
+
+@dataclass
+class Decision:
+    """Everything one request carries through the pipeline."""
+    text: str
+    user_id: str
+    provider: str
+    confirm_warning: bool = False
+    vault_matches: list | None = None
+    warn_incident_id: int | None = None
+    content_type: str = "text"
+    max_chars: int = limits.MAX_SCAN_REQUEST_CHARS
+    image: bool = False
+    offer_rewrite: bool = False
+    unapproved_tool: bool = False
+    install_id: int | None = None
+    # filled by the stages
+    scan: dict = field(default_factory=dict)
+    all_entities: list = field(default_factory=list)
+    honeytoken_ids: list = field(default_factory=list)
+    policy: dict = field(default_factory=dict)
+    allowed: bool = False
+    safe_text: str = ""
+    incident: dict = field(default_factory=dict)      # set by stage_incident (always)
+    receipt: list = field(default_factory=list)
+
+    def note(self, stage: str, **facts) -> None:
+        """One receipt line: which stage did what (finding types, counts, rule names; no values)."""
+        self.receipt.append({"stage": stage, **facts})
+
+    def add_finding(self, stage: str, finding: dict) -> None:
+        self.scan["findings"] = [finding, *self.scan["findings"]]
+        self.note(stage, added=finding["type"], count=finding.get("count", 1))
+
+
+Stage = Callable[[Decision], None]
+
+
+# ---------------------------------------------------------------- signals
+def stage_scan(d: Decision) -> None:
+    d.scan = guarded_scan(d.text, d.max_chars)
+    d.all_entities = d.scan["entities"]
+    d.note("scanner", types=sorted({f["type"] for f in d.scan["findings"]}))
+
+
+def stage_vault(d: Decision) -> None:
+    if d.vault_matches:
+        before = {f["type"] for f in d.scan["findings"]}
+        d.scan["findings"] = merge_vault_findings(d.scan["findings"], d.vault_matches)
+        if added := sorted({f["type"] for f in d.scan["findings"]} - before):
+            d.note("vault", added=added)
+
+
+def stage_honeytokens(d: Decision) -> None:
+    extra, d.honeytoken_ids = honeytoken_findings(d.text, d.all_entities)
+    for finding in extra:
+        d.add_finding("honeytokens", finding)
+
+
+def stage_unapproved_tool(d: Decision) -> None:
+    if d.unapproved_tool:
+        d.add_finding("shadow_ai", {"type": "UNAPPROVED_AI_TOOL", "severity": "high", "count": 1})
+
+
+# ---------------------------------------------------------------- decide
+def stage_policy(d: Decision) -> None:
+    d.policy = evaluate_policy(d.scan["findings"])
+    d.note("policy", action=d.policy["action"], policy_version=POLICY_VERSION,
+           rules=[f"{r['type']}={r['action']}" for r in d.policy["rules"]])
+
+
+def stage_image(d: Decision) -> None:
+    if d.image and d.policy["redact_types"] and d.policy["action"] != "BLOCK":
+        # Values cannot be pseudonymized inside a picture: the image itself must not leave.
+        d.policy = {**d.policy, "action": "BLOCK", "risk": "HIGH",
+                    "reason": "Η εικόνα περιέχει " + ", ".join(str(CATEGORY_LABELS.get(t, t)) for t in d.policy["redact_types"])
+                              + " που δεν μπορούν να αφαιρεθούν από την εικόνα. Δεν επισυνάπτεται."}
+        d.note("image", action="BLOCK", because="values in a picture cannot be pseudonymised")
+    # BLOCK is never forwarded; WARN only after the user confirmed.
+    d.allowed = d.policy["action"] in {"ALLOW", "REDACT"} or (d.policy["action"] == "WARN" and d.confirm_warning)
+
+
+# ---------------------------------------------------------------- effects
+def stage_safe_rewrite(d: Decision) -> None:
+    d.scan["safe_rewrite"] = None
+    # No "safe version" when the whole text is the problem: a protected document stays protected
+    # without its decoy value, and an unapproved service gets the Safe Redirect instead.
+    useful = not (d.honeytoken_ids or d.unapproved_tool)
+    if d.policy["action"] == "BLOCK" and d.offer_rewrite and useful:
+        # Instead of a dead end: the same text without the forbidden values, re-scanned.
+        d.scan["safe_rewrite"] = safe_rewrite.build_safe_rewrite(
+            d.text, d.all_entities, lambda t: guarded_scan(t, d.max_chars))
+        d.note("safe_rewrite", offered=bool(d.scan["safe_rewrite"]))
+
+
+def stage_redact(d: Decision) -> None:
+    d.scan["all_entities"] = d.all_entities
+    d.scan["entities"] = redact_entities(d.scan["entities"])
+    d.safe_text = mask_text(d.text, d.scan["entities"])
+
+
+def stage_incident(d: Decision) -> None:
+    action = d.policy["action"]
+    if action == "WARN" and d.confirm_warning and d.warn_incident_id:
+        try:
+            d.incident = confirm_warning_incident(d.warn_incident_id, d.user_id, d.provider) or {}
+        except Exception:
+            logger.exception("Could not record WARN confirmation")
+    if not d.incident:
+        d.incident = record_event(d.user_id, d.provider, action, d.policy["risk"], d.scan["findings"],
+                                  d.content_type, d.install_id, decision=d.receipt)
+        if action == "WARN" and d.confirm_warning:
+            try:
+                d.incident = confirm_warning_incident(d.incident["id"], d.user_id, d.provider) or d.incident
+            except Exception:
+                logger.exception("Could not record WARN confirmation")
+
+
+def stage_honeytoken_hits(d: Decision) -> None:
+    if not d.honeytoken_ids:
+        return
+    try:
+        honeytokens.record_hits(d.honeytoken_ids, d.incident["id"], d.provider, d.user_id)
+    except Exception:
+        logger.exception("Could not record honeytoken hit")
+    security_log.event("honeytoken_hit", client=d.user_id, provider=d.provider, incident=d.incident["id"],
+                       honeytokens=d.honeytoken_ids)
+
+
+def stage_alerts(d: Decision) -> None:
+    if d.honeytoken_ids:
+        alerts.notify("honeytoken_hit", key=",".join(map(str, sorted(d.honeytoken_ids))), incident_id=d.incident["id"],
+                      provider=d.provider, source=d.user_id, risk=d.policy["risk"], action=d.policy["action"])
+    elif d.policy["risk"] == "CRITICAL":
+        alerts.notify("critical_incident", incident_id=d.incident["id"], provider=d.provider, source=d.user_id,
+                      risk=d.policy["risk"], action=d.policy["action"], finding_types=[f["type"] for f in d.scan["findings"]])
+
+
+def stage_log(d: Decision) -> None:
+    security_log.event("scan", client=d.user_id, provider=d.provider, action=d.policy["action"], risk=d.policy["risk"],
+                       types=[f["type"] for f in d.scan["findings"]], chars=len(d.text), content_type=d.content_type,
+                       incident=d.incident["id"], safe_rewrite=bool(d.scan["safe_rewrite"]))
+
+
+SIGNALS: list[Stage] = [stage_scan, stage_vault, stage_honeytokens, stage_unapproved_tool]
+DECIDE: list[Stage] = [stage_policy, stage_image]
+EFFECTS: list[Stage] = [stage_safe_rewrite, stage_redact, stage_incident, stage_honeytoken_hits, stage_alerts, stage_log]
+
+
+def decide(d: Decision) -> Decision:
+    for stage in (*SIGNALS, *DECIDE, *EFFECTS):
+        stage(d)
+    d.scan["decision"] = d.receipt
+    return d
+
+
 def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
                  content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
                  image: bool = False, offer_rewrite: bool = False, unapproved_tool: bool = False,
                  install_id: int | None = None):
-    """Scan, apply the DLP policy and record the incident.
+    """Scan, apply the DLP policy and record the incident (the decision pipeline above).
     unapproved_tool: the AI service is UNAPPROVED and the policy requires blocking it (Safe Redirect)."""
-    scan = guarded_scan(text, max_chars)
-    all_entities = scan["entities"]
-    if vault_matches:
-        scan["findings"] = merge_vault_findings(scan["findings"], vault_matches)
-    extra, honeytoken_ids = honeytoken_findings(text, all_entities)
-    if unapproved_tool:
-        extra.append({"type": "UNAPPROVED_AI_TOOL", "severity": "high", "count": 1})
-    if extra:
-        scan["findings"] = extra + scan["findings"]
-    policy = evaluate_policy(scan["findings"])
-    if image and policy["redact_types"] and policy["action"] != "BLOCK":
-        # Values cannot be pseudonymized inside a picture: the image itself must not leave.
-        policy = {**policy, "action": "BLOCK", "risk": "HIGH",
-                  "reason": "Η εικόνα περιέχει " + ", ".join(str(CATEGORY_LABELS.get(t, t)) for t in policy["redact_types"])
-                            + " που δεν μπορούν να αφαιρεθούν από την εικόνα. Δεν επισυνάπτεται."}
-    action = policy["action"]
-    # BLOCK is never forwarded; WARN only after the user confirmed.
-    allowed = action in {"ALLOW", "REDACT"} or (action == "WARN" and confirm_warning)
-    scan["safe_rewrite"] = None
-    # No "safe version" when the whole text is the problem: a protected document stays protected
-    # without its decoy value, and an unapproved service gets the Safe Redirect instead.
-    rewrite_useful = not (honeytoken_ids or unapproved_tool)
-    if action == "BLOCK" and offer_rewrite and rewrite_useful:
-        # Instead of a dead end: the same text without the forbidden values, re-scanned.
-        scan["safe_rewrite"] = safe_rewrite.build_safe_rewrite(text, all_entities, lambda t: guarded_scan(t, max_chars))
-    scan["all_entities"] = all_entities
-    scan["entities"] = redact_entities(scan["entities"])
-    safe_text = mask_text(text, scan["entities"])
-    incident = None
-    if action == "WARN" and confirm_warning and warn_incident_id:
-        try:
-            incident = confirm_warning_incident(warn_incident_id, user_id, provider)
-        except Exception:
-            logger.exception("Could not record WARN confirmation")
-    if incident is None:
-        incident = record_event(user_id, provider, action, policy["risk"], scan["findings"], content_type, install_id)
-        if action == "WARN" and confirm_warning:
-            try:
-                incident = confirm_warning_incident(incident["id"], user_id, provider) or incident
-            except Exception:
-                logger.exception("Could not record WARN confirmation")
-    if honeytoken_ids:
-        try:
-            honeytokens.record_hits(honeytoken_ids, incident["id"], provider, user_id)
-        except Exception:
-            logger.exception("Could not record honeytoken hit")
-        security_log.event("honeytoken_hit", client=user_id, provider=provider, incident=incident["id"],
-                           honeytokens=honeytoken_ids)
-        alerts.notify("honeytoken_hit", key=",".join(map(str, sorted(honeytoken_ids))), incident_id=incident["id"],
-                      provider=provider, source=user_id, risk=policy["risk"], action=action)
-    elif policy["risk"] == "CRITICAL":
-        alerts.notify("critical_incident", incident_id=incident["id"], provider=provider, source=user_id,
-                      risk=policy["risk"], action=action, finding_types=[f["type"] for f in scan["findings"]])
-    security_log.event("scan", client=user_id, provider=provider, action=action, risk=policy["risk"],
-                       types=[f["type"] for f in scan["findings"]], chars=len(text), content_type=content_type,
-                       incident=incident["id"], safe_rewrite=bool(scan["safe_rewrite"]))
-    return scan, policy, allowed, safe_text, incident
+    d = decide(Decision(text, user_id, provider, confirm_warning, vault_matches, warn_incident_id, content_type,
+                        max_chars, image, offer_rewrite, unapproved_tool, install_id))
+    return d.scan, d.policy, d.allowed, d.safe_text, d.incident

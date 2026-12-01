@@ -23,7 +23,7 @@ services:
         max-size: "10m"
         max-file: "5"
 
-  # One-shot: schema (init.sql) and the API's least-privilege role (app_role.sql), as the database
+  # One-shot: versioned migrations (migrate.sh) and the API's least-privilege role (app_role.sql), as the database
   # owner. Runs on every `docker compose up` (both scripts are idempotent); the backend starts after it.
   migrate:
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
@@ -41,7 +41,7 @@ services:
     volumes:
       - ./database:/sql:ro
     command: >-
-      sh -c 'psql -v ON_ERROR_STOP=1 -q -f /sql/init.sql &&
+      sh -c 'sh /sql/migrate.sh /sql/migrations &&
              psql -v ON_ERROR_STOP=1 -q -v app_user="$$APP_DB_USER" -v app_password="$$APP_DB_PASSWORD" -f /sql/app_role.sql &&
              echo "migrate: schema and app role ready"'
     security_opt:

@@ -104,3 +104,14 @@ def test_database_errors_are_503_and_bugs_stay_500(api, monkeypatch):
     monkeypatch.setattr(routes_admin, "seed_demo_shadow_events", bug)
     r = admin.post("/api/admin/shadow/demo-seed")
     assert r.status_code == 500 and "executemany" not in r.text
+
+
+def test_case_view_shows_the_decision_receipt(api):
+    """The receipt saved with the incident (migration 0002) comes back in the case view.
+    Expected: same stages / types / rules as stored"""
+    admin = api.admin()
+    receipt = [{"stage": "scanner", "types": ["IBAN"]}, {"stage": "policy", "action": "WARN", "rules": ["IBAN=WARN_REDACT"]}]
+    incident = database.save_incident("team:Receipt", "chatgpt", "WARN", "HIGH", [{"type": "IBAN", "count": 1}],
+                                      decision=receipt)
+    case = admin.get(f"/api/admin/incidents/{incident['id']}").json()
+    assert case["incident"]["decision"] == receipt

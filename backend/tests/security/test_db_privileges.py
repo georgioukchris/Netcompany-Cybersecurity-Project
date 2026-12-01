@@ -27,25 +27,44 @@ def test_database_credentials_rules(case):
 
 
 class _Conn:
-    def __init__(self, found): self.found = found
+    """Answers the two queries of check_schema: is there a migrations table, which version."""
+    def __init__(self, version): self.version, self.sql = version, []
     def __enter__(self): return self
     def __exit__(self, *a): return False
     def execute(self, sql, params=()):
-        return type("R", (), {"fetchone": lambda _s: {"t": self.found}})()
+        self.sql.append(sql)
+        row = {"t": "schema_migrations" if self.version is not None else None, "v": self.version}
+        return type("R", (), {"fetchone": lambda _s: row})()
 
 
-def test_non_migrating_api_checks_the_schema_and_never_runs_ddl(monkeypatch):
-    """DB_MIGRATE=false: init_db only checks for the newest table; it never executes init.sql.
-    Expected: passes when present, RuntimeError naming the migrate service when missing"""
-    executed = []
+def test_non_migrating_api_checks_the_version_and_never_runs_ddl(monkeypatch):
+    """DB_MIGRATE=false: init_db only compares the recorded schema version with this release's;
+    it never executes a migration.
+    Expected: passes at the latest version; RuntimeError naming the migrate service when behind or
+    never migrated; only SELECTs were sent"""
     monkeypatch.setenv("DB_MIGRATE", "false")
-    monkeypatch.setattr(database, "get_connection", lambda: _Conn("user_mfa"))
-    monkeypatch.setattr(database, "SCHEMA_PATH_CANDIDATES", [])          # init.sql would not even be found
+    latest = database.latest_version()
+    conn = _Conn(latest)
+    monkeypatch.setattr(database, "get_connection", lambda: conn)
     database.init_db()
-    monkeypatch.setattr(database, "get_connection", lambda: _Conn(None))
-    with pytest.raises(RuntimeError, match="migrate"):
-        database.init_db()
-    assert executed == []
+    for behind in (latest - 1, None):
+        monkeypatch.setattr(database, "get_connection", lambda b=behind: _Conn(b))
+        with pytest.raises(RuntimeError, match="migrate"):
+            database.init_db()
+    assert all(q.lstrip().upper().startswith("SELECT") for q in conn.sql)
+
+
+def test_migration_files_are_well_formed():
+    """Numbered NNNN_lower_snake.sql, no gaps, no duplicates; the shell runner and the Python runner
+    use the same checksum (SHA-256 of the file bytes).
+    Expected: versions 1..N; checksum = sha256 of the file"""
+    import hashlib
+    found = database.migrations()
+    assert [m.version for m in found] == list(range(1, len(found) + 1))
+    for m in found:
+        assert m.checksum == hashlib.sha256(m.path.read_bytes()).hexdigest()
+    shell = (database.MIGRATION_DIR_CANDIDATES[1].parent / "migrate.sh").read_text(encoding="utf-8")
+    assert "sha256sum" in shell and "schema_migrations" in shell and "-1 -f" in shell
 
 
 def test_app_role_script_grants_rows_only():

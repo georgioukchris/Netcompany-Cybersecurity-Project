@@ -8,6 +8,7 @@ import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 import auth
+from security.helpers import schema_sql
 from api import routes_account, routes_users
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -19,7 +20,7 @@ PERSON_COLUMN_NAMES = {"user_id", "assigned_to", "analyst", "source", "created_b
 
 
 def text_columns_named_like_people():
-    sql = (ROOT / "database" / "init.sql").read_text(encoding="utf-8")
+    sql = schema_sql()
     found = set()
     for table, body in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);", sql, re.S):
         for name, _kind in re.findall(r"^\s+(\w+)\s+(VARCHAR|TEXT|CHAR)", body, re.M):
@@ -33,7 +34,7 @@ def text_columns_named_like_people():
 
 def test_erasure_covers_every_column_that_can_hold_an_email():
     """A new column that stores a person must be added to auth.EMAIL_COLUMNS, or erasure misses it.
-    Expected: init.sql's person-like text columns == EMAIL_COLUMNS"""
+    Expected: the schema's person-like text columns (all migrations) == EMAIL_COLUMNS"""
     assert text_columns_named_like_people() == set(auth.EMAIL_COLUMNS)
 
 

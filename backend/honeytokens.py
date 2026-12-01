@@ -12,7 +12,7 @@ Matching runs only where an incident is recorded (policy_check), so probing valu
 leaves a trace; the policy preview does not check honeytokens.
 
 Extend: add a type to GENERATORS (+ its canonical form in CANONICAL) and to the CHECK list
-of honeytokens.token_type in database/init.sql.
+of honeytokens.token_type in the schema (database/migrations).
 """
 import hashlib
 import hmac

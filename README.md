@@ -24,7 +24,7 @@ Audit and remediation: [`docs/security/`](docs/security/).
 | `backend/` | FastAPI service: `main.py` wires the app, `api/` holds the routers; the DLP engine is `scanner.py`, `policy.py`, `file_scan.py`, `pseudonymizer.py`, `safe_rewrite.py`, `honeytokens.py`, `handoffs.py` |
 | `browser-extension/` | Chrome and Firefox (Manifest V3) builds and their tests |
 | `config/providers.json` | The single list of guarded AI services |
-| `database/init.sql` | Schema and catalog seed (safe to run on every start) |
+| `database/migrations/` | Versioned schema migrations (`migrate.sh` applies each once, with a checksum) |
 | `frontend/` | Website, login, User Dashboard (`/app/`), Admin Console (`/admin/`), shared assets and the i18n catalog |
 | `docs/` | Architecture, extension guide, security reports |
 | `scripts/` | Release helper (`set_version.py`) |
@@ -84,7 +84,7 @@ make up            # docker compose up -d --build
 | http://localhost:8000/health | Liveness (the API answers) | everyone |
 | http://localhost:8000/health/ready | Readiness (the API **and** PostgreSQL answer; used by the container healthcheck) | everyone |
 
-`docker compose up` starts three services: `db` (PostgreSQL), `migrate` (applies `database/init.sql` and creates
+`docker compose up` starts three services: `db` (PostgreSQL), `migrate` (applies the pending `database/migrations` and creates
 the API's limited account from `database/app_role.sql`, then exits) and `backend` (the API, which connects only
 with that limited account). The API documentation (`/docs`) is served only with `DEBUG=true`. The port is bound
 to `127.0.0.1`; for HTTPS see section 9.

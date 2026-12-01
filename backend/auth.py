@@ -387,7 +387,7 @@ def erased_label(email: str) -> str:
 
 # Every column that can hold a user's e-mail outside app_users. Deleting the user replaces it there
 # with erased_label() (GDPR Art. 17), so records stay countable but name nobody. A new column that
-# stores an e-mail = one line here (tests/security/test_gdpr.py checks the list against init.sql).
+# stores an e-mail = one line here (tests/security/test_gdpr.py checks the list against the migrations).
 EMAIL_COLUMNS: tuple[tuple[LiteralString, LiteralString], ...] = (
     ("incidents", "user_id"), ("incidents", "assigned_to"), ("incident_activity", "analyst"),
     ("honeytoken_hits", "source"), ("honeytokens", "created_by"),

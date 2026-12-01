@@ -1,5 +1,5 @@
 /* Admin Console section: Incident Investigation Center (list, filters, live updates) and case view. */
-import { $, esc, NG, t, tn, formatDate, shortDate } from "/assets/app.js";
+import { $, esc, NG, t, tn, has, formatDate, shortDate } from "/assets/app.js";
 import {
   api, state, CAT_ORDER, catLabel, catChip, policyTags, statusLabel, actionLabel,
   setConnection, updateHeroStats, duration, analyst,
@@ -212,6 +212,18 @@ function renderCaseActions() {
   });
 }
 
+/** "Why was this decided?": the decision receipt (pipeline stages, finding types, rules; never values). */
+function receiptHtml(receipt) {
+  if (!Array.isArray(receipt) || !receipt.length) return "";
+  const line = r => {
+    const facts = Object.entries(r).filter(([k]) => k !== "stage")
+      .map(([k, v]) => `${esc(k)}: <code>${esc(Array.isArray(v) ? v.join(", ") || "—" : v)}</code>`).join(" · ");
+    const key = `admin.case.stage.${r.stage}`;
+    return `<li><b>${esc(has(key) ? t(key) : r.stage)}</b> ${facts}</li>`;
+  };
+  return `<h4>${esc(t("admin.case.receipt"))}</h4><ol class="receipt">${receipt.map(line).join("")}</ol>`;
+}
+
 function renderCase(data) {
   caseData = data;
   const x = data.incident, a = data.analysis;
@@ -242,6 +254,7 @@ function renderCase(data) {
     <div class="callout ${exposureOk ? "ok" : "warn"}"><b>${L("exposure")}</b>${esc(a.data_exposure)}</div>
     <h4>${L("findings")}</h4>
     <div class="table-wrap"><table class="mini"><thead><tr>${["th_type", "th_category", "th_severity", "th_action", "th_count", "th_detected_by"].map(k => `<th>${L(k)}</th>`).join("")}</tr></thead><tbody>${fx}</tbody></table></div>
+    ${receiptHtml(x.decision)}
     <h4>${L("correlation")}</h4>
     <div class="kv three">
       <div><span>${L("same_provider")}</span><b>${a.related.same_provider_24h}</b></div>

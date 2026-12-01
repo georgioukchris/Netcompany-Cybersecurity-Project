@@ -19,7 +19,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ .
-COPY database/init.sql ./init.sql
+COPY database/migrations/ ./migrations/
 COPY frontend/ ./frontend/
 COPY browser-extension/chrome/ ./browser-extension/chrome/
 COPY browser-extension/firefox/ ./browser-extension/firefox/

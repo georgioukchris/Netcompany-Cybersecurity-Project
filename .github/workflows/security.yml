@@ -49,10 +49,11 @@ jobs:
         run: bandit -q -r backend -x backend/tests -ll
       - name: Browser for the front-end tests
         run: python -m playwright install --with-deps chromium
-      - name: Database schema + least-privilege API role (same scripts as the migrate service)
+      - name: Database migrations + least-privilege API role (same scripts as the migrate service)
         env: { PGHOST: localhost, PGUSER: nexguard, PGDATABASE: nexguard_test }
         run: |
-          psql -v ON_ERROR_STOP=1 -q -f database/init.sql
+          sh database/migrate.sh
+          sh database/migrate.sh          # a second run applies nothing
           psql -v ON_ERROR_STOP=1 -q -v app_user=nexguard_app -v app_password=ci-only-not-a-secret -f database/app_role.sql
       - name: Security test suite (+ PostgreSQL integration, real-browser front-end tests)
         env:

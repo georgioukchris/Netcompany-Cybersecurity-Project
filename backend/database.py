@@ -1,10 +1,12 @@
 import hashlib
 import os
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, LiteralString, TypeAlias, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, LiteralString, TypeAlias, cast
 from pathlib import Path
 from datetime import datetime, timedelta, UTC
 import random
+import re
 import threading
 import time
 
@@ -89,16 +91,77 @@ def close_pool() -> None:
             _pool = None
 
 
-SCHEMA_PATH_CANDIDATES = [
-    Path(__file__).resolve().parent / "init.sql",
-    Path(__file__).resolve().parent.parent / "database" / "init.sql",
+# Versioned migrations: database/migrations/NNNN_name.sql, applied in order, each once, recorded in
+# schema_migrations with the file's SHA-256 (an applied file that changed stops the run).
+# Docker: the `migrate` service (database owner) runs database/migrate.sh and the API runs as a role that
+# can only read and write rows (database/app_role.sql), so DB_MIGRATE=false there and the API only checks
+# the version. Without Docker (one database account) the API applies the migrations itself at start-up.
+MIGRATION_DIR_CANDIDATES = [
+    Path(__file__).resolve().parent / "migrations",                       # Docker image
+    Path(__file__).resolve().parent.parent / "database" / "migrations",   # source tree
 ]
+_MIGRATION_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
+MIGRATION_LOCK = 72_616_401         # pg_advisory_xact_lock key: one migrator at a time
 
 
-# Docker: the `migrate` service applies init.sql as the database owner and the API runs as a role
-# that can only read and write rows (database/app_role.sql), so DB_MIGRATE=false there. Without
-# Docker (one database account) the API applies the schema itself at start-up.
-LATEST_TABLE = "user_mfa"          # the newest table in init.sql: present = schema is current
+@dataclass(frozen=True)
+class Migration:
+    version: int
+    name: str
+    path: Path
+
+    @property
+    def checksum(self) -> str:      # same as `sha256sum file` in migrate.sh
+        return hashlib.sha256(self.path.read_bytes()).hexdigest()
+
+
+def migrations() -> list[Migration]:
+    for folder in MIGRATION_DIR_CANDIDATES:
+        if folder.is_dir():
+            found = []
+            for path in sorted(folder.glob("*.sql")):
+                m = _MIGRATION_RE.match(path.name)
+                if not m:
+                    raise RuntimeError(f"bad migration file name {path.name} (use NNNN_lower_snake.sql)")
+                found.append(Migration(int(m.group(1)), m.group(2), path))
+            versions = [m.version for m in found]
+            if len(set(versions)) != len(versions):
+                raise RuntimeError("two migrations share a version number")
+            return found
+    raise FileNotFoundError("database/migrations not found")
+
+
+def latest_version() -> int:
+    return max(m.version for m in migrations())
+
+
+_CREATE_MIGRATIONS = """CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    INT          PRIMARY KEY,
+    name       VARCHAR(80)  NOT NULL,
+    checksum   CHAR(64)     NOT NULL,
+    applied_at TIMESTAMPTZ  NOT NULL DEFAULT NOW())"""
+
+
+def migrate() -> list[int]:
+    """Apply the pending migrations (database owner only). Returns the versions applied now."""
+    applied_now = []
+    with get_connection() as conn:
+        conn.execute(_CREATE_MIGRATIONS)
+        conn.commit()
+        for m in migrations():
+            with conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK,))
+                row = conn.execute("SELECT checksum FROM schema_migrations WHERE version = %s", (m.version,)).fetchone()
+                if row is not None:
+                    if row["checksum"] != m.checksum:
+                        raise RuntimeError(f"migration {m.path.name} was changed after it was applied "
+                                           "(checksum differs): add a new migration instead")
+                    continue
+                conn.execute(cast(LiteralString, m.path.read_text(encoding="utf-8")))   # file shipped in the image
+                conn.execute("INSERT INTO schema_migrations (version, name, checksum) VALUES (%s, %s, %s)",
+                             (m.version, m.name, m.checksum))
+                applied_now.append(m.version)
+    return applied_now
 
 
 def migrations_enabled() -> bool:
@@ -106,14 +169,16 @@ def migrations_enabled() -> bool:
 
 
 def check_schema(attempts: int = 1, delay: float = 2.0) -> None:
-    """DB_MIGRATE=false: only verify that the schema is in place (raises RuntimeError if not)."""
+    """DB_MIGRATE=false: only verify that the database is at this release's schema version."""
+    expected = latest_version()
     for attempt in range(1, attempts + 1):
         try:
             with get_connection() as conn:
-                found = one(conn.execute("SELECT to_regclass(%s) AS t", (f"public.{LATEST_TABLE}",)))["t"]
-            if not found:
-                raise RuntimeError("database schema is missing or out of date: run the migrate service "
-                                   "(docker compose up migrate) or start once with DB_MIGRATE=true")
+                table = one(conn.execute("SELECT to_regclass('public.schema_migrations') AS t"))["t"]
+                current = one(conn.execute("SELECT MAX(version) AS v FROM schema_migrations"))["v"] if table else None
+            if current != expected:
+                raise RuntimeError(f"database schema is at version {current}, this release needs {expected}: run the "
+                                   "migrate service (docker compose up migrate) or start once with DB_MIGRATE=true")
             return
         except psycopg.OperationalError:
             if attempt == attempts:
@@ -122,20 +187,14 @@ def check_schema(attempts: int = 1, delay: float = 2.0) -> None:
 
 
 def init_db(attempts: int = 1, delay: float = 2.0) -> None:
-    """Create or upgrade the schema safely (idempotent). Retries while the database is starting."""
+    """Bring the schema to this release (or only check it, DB_MIGRATE=false). Retries while the
+    database is starting."""
     if not migrations_enabled():
         check_schema(attempts, delay)
         return
-    for path in SCHEMA_PATH_CANDIDATES:
-        if path.is_file():
-            sql = path.read_text(encoding="utf-8")
-            break
-    else:
-        raise FileNotFoundError("init.sql not found")
     for attempt in range(1, attempts + 1):
         try:
-            with get_connection() as conn:
-                conn.execute(cast(LiteralString, sql))   # the migration file shipped in the image
+            migrate()
             return
         except psycopg.OperationalError:
             if attempt == attempts:
@@ -143,7 +202,8 @@ def init_db(attempts: int = 1, delay: float = 2.0) -> None:
             time.sleep(delay)
 
 
-INCIDENT_COLUMNS = """id, user_id, tool_name, action, risk, findings, created_at,
+# The incident fields every query returns (one list; the receipt is read only for the case view).
+INCIDENT_COLUMNS: Final = """id, user_id, tool_name, action, risk, findings, created_at,
     status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id"""
 
 
@@ -151,30 +211,29 @@ CONTENT_TYPES = {"text", "pdf", "image", "office", "data", "file"}
 
 
 def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings: list[dict],
-                  content_type: str = "text", install_id: int | None = None) -> dict:
+                  content_type: str = "text", install_id: int | None = None, decision: list[dict] | None = None) -> dict:
+    """decision: the receipt of the decision pipeline (stage names, types, rules; never values)."""
     # ALLOW (clean, or only low-risk basic data such as names) is logged for statistics
     # but needs no investigation.
     status = "AUTO_CLOSED" if action == "ALLOW" else "OPEN"
-    query = """
-        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type, install_id)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id;
-    """
+    query = f"""
+        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type, install_id, decision)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING {INCIDENT_COLUMNS};"""  # noqa: S608  # nosec B608 - constant column list
     with get_connection() as conn:
         return one(conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
-                                        content_type if content_type in CONTENT_TYPES else "file", install_id)))
+                                        content_type if content_type in CONTENT_TYPES else "file", install_id,
+                                        Jsonb(decision) if decision is not None else None)))
 
 
 def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> dict | None:
     """Mark a recent WARN incident as confirmed by the user (same source/provider, last 15 min)."""
     with get_connection() as conn:
         return conn.execute(
-            """UPDATE incidents SET user_confirmed_at = NOW()
+            f"""UPDATE incidents SET user_confirmed_at = NOW()
                 WHERE id = %s AND user_id = %s AND tool_name = %s AND action = 'WARN'
                   AND user_confirmed_at IS NULL AND created_at > NOW() - INTERVAL '15 minutes'
-                RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id""",
+                RETURNING {INCIDENT_COLUMNS}""",  # noqa: S608  # nosec B608 - constant column list
             (incident_id, user_id, tool_name),
         ).fetchone()
 
@@ -242,8 +301,8 @@ class TransitionError(Exception):
 
 def get_incident(incident_id: int) -> dict | None:
     with get_connection() as conn:
-        return conn.execute("""SELECT id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id FROM incidents WHERE id = %s""", (incident_id,)).fetchone()
+        return conn.execute(f"SELECT {INCIDENT_COLUMNS}, decision FROM incidents WHERE id = %s",  # noqa: S608  # nosec B608 - constant column list
+                            (incident_id,)).fetchone()
 
 
 def get_incident_activity(incident_id: int) -> list[dict]:
@@ -287,12 +346,11 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
         if row["status"] not in allowed_from:
             raise TransitionError(f"Δεν επιτρέπεται {action} από κατάσταση {row['status']}.")
         updated = conn.execute(
-            """UPDATE incidents SET status = %s, status_updated_at = NOW(),
+            f"""UPDATE incidents SET status = %s, status_updated_at = NOW(),
                         assigned_to = COALESCE(assigned_to, %s),
                         resolution_category = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_category END,
                         resolution_note = CASE WHEN %s = 'RESOLVED' THEN %s ELSE resolution_note END
-                    WHERE id = %s RETURNING id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id""",
+                    WHERE id = %s RETURNING {INCIDENT_COLUMNS}""",  # noqa: S608  # nosec B608 - constant column list
             (to_status, analyst, to_status, resolution_category, to_status, note, incident_id),
         ).fetchone()
         conn.execute(

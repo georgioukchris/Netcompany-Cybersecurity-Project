@@ -23,3 +23,10 @@ def hidden_values_leak(text, values):
     """True if any of `values` would still be visible after redaction."""
     redacted = scan_prompt(text)["redacted_prompt"]
     return any(v in redacted for v in values)
+
+
+def schema_sql() -> str:
+    """The whole schema: every migration in order (database/migrations)."""
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[3] / "database" / "migrations"
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(folder.glob("[0-9][0-9][0-9][0-9]_*.sql")))

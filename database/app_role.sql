@@ -1,4 +1,4 @@
--- Least privilege for the API (run by the `migrate` service as the database owner, after init.sql).
+-- Least privilege for the API (run by the `migrate` service as the database owner, after migrate.sh).
 --   psql -v app_user=nexguard_app -v app_password=... -f app_role.sql
 -- The API connects as this role: it can read and write rows, nothing else. It cannot create,
 -- alter or drop tables, create roles or databases, run COPY ... PROGRAM / read server files,
@@ -23,3 +23,6 @@ SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, U
               :'app_user') \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I',
               :'app_user') \gexec
+
+-- The migration history is read-only for the API (it checks the version; only the owner migrates).
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON schema_migrations FROM %I', :'app_user') \gexec

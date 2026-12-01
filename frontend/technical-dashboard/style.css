@@ -293,3 +293,8 @@ table.mini{min-width:560px}
 .alert-channels span{border:1px solid var(--edge-2);border-radius:999px;padding:3px 10px;color:var(--muted)}
 .alert-channels span.on{color:var(--text);border-color:rgba(64,214,160,.55);background:rgba(64,214,160,.12)}
 .callout.install-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* Decision receipt in the case view (stages, types, rules; never values) */
+.receipt { margin: 0 0 1rem; padding-left: 1.2rem; font-size: .9rem; }
+.receipt li { margin: .2rem 0; }
+.receipt code { font-size: .8rem; }

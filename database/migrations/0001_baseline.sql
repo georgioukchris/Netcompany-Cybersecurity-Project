@@ -1,3 +1,7 @@
+-- Baseline: the whole schema as of 2.7.0 (formerly database/init.sql). Idempotent, so an existing
+-- database created by init.sql is adopted as is. NEVER edit an applied migration (its checksum is
+-- recorded): a schema change is a new file NNNN_short_name.sql in this folder.
+
 -- AI Shield schema. Safe to run on every startup; existing volumes are upgraded.
 CREATE TABLE IF NOT EXISTS incidents (
     id          BIGSERIAL PRIMARY KEY,

@@ -26,7 +26,8 @@ Layout and extension points (new endpoint, AI provider, detector): see [`docs/ar
 - A test that needs the database or the HTTP API asks for the `real_database` / `api` fixtures
   (`backend/tests/integration/conftest.py`); it needs no set-up of its own.
 - Database errors are answered centrally (`main.py`: 503); routes do not wrap queries in try/except.
-- Schema changes go to `database/init.sql` and must be idempotent; the API runs with a rows-only role,
+- Schema changes are a new numbered file in `database/migrations/` (`NNNN_lower_snake.sql`; never edit an
+  applied one, its checksum is recorded); the API runs with a rows-only role,
   so it never applies them itself (see `docs/architecture.md` → *Database accounts and migrations*).
 - A column that stores a person's e-mail goes into `auth.EMAIL_COLUMNS` (GDPR erasure; a test checks it).
 - Optional local hooks: `pip install pre-commit && pre-commit install`.
