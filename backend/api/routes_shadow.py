@@ -10,6 +10,7 @@ import access
 import file_scan
 import handoffs
 import limits
+import policy_versions
 import safe_rewrite
 import security_log
 from api.deps import enforce_rate, require_extension
@@ -98,6 +99,7 @@ def shadow_scan_prompt(request: ShadowPromptScanRequest, http_request: Request,
         vault_matches=request.vault_matches,
         warn_incident_id=request.warn_incident_id,
         offer_rewrite=True,
+        team=client.team,
         install_id=client.install_id,
         unapproved_tool=blocked_provider,
     )
@@ -233,7 +235,7 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
         text, user_id=client.audit_id, provider=request.provider_key,
         confirm_warning=request.confirm_warning, warn_incident_id=request.warn_incident_id,
         content_type=content_type, max_chars=file_scan.MAX_TEXT_CHARS, image=is_image, install_id=client.install_id,
-        unapproved_tool=blocked_provider)
+        unapproved_tool=blocked_provider, team=client.team)
     entities = scan_result["entities"] if allowed else []
     return {
         **base,
@@ -262,8 +264,9 @@ class PolicyPreviewRequest(BaseModel):
 
 @router.get("/api/shadow/policy")
 def shadow_policy(client: access.InstallClient = Depends(require_extension)):
-    """DLP matrix for the extension's settings page."""
-    return {"rows": policy_rows()}
+    """DLP matrix for the extension's settings page (the policy in force for this install's team)."""
+    rules, version = policy_versions.effective(client.team if client else None)
+    return {"rows": policy_rows(rules), "version": version}
 
 
 @router.post("/api/shadow/policy-preview")
@@ -273,13 +276,14 @@ def shadow_policy_preview(request: PolicyPreviewRequest, http_request: Request,
     Nothing is stored (no incident) and nothing is sent to any AI provider."""
     enforce_rate(limits.scan_rate, client, http_request)
     scan = guarded_scan(request.prompt)
-    policy = evaluate_policy(scan["findings"])
-    entities = redact_entities(scan["entities"]) if policy["action"] != "BLOCK" else []
+    rules, version = policy_versions.effective(client.team)
+    policy = evaluate_policy(scan["findings"], rules)
+    entities = redact_entities(scan["entities"], rules) if policy["action"] != "BLOCK" else []
     rewrite = (safe_rewrite.build_safe_rewrite(request.prompt, scan["entities"], guarded_scan)
                if policy["action"] == "BLOCK" else None)
     return {
         "safe_rewrite": rewrite,
         "action": policy["action"], "risk": policy["risk"], "reason": policy["reason"],
         "rules": [{**r, "label": CATEGORY_LABELS.get(r["type"], r["type"])} for r in policy["rules"]],
-        "findings": scan["findings"], "entities": entities, "stored": False,
+        "findings": scan["findings"], "entities": entities, "stored": False, "policy_version": version,
     }

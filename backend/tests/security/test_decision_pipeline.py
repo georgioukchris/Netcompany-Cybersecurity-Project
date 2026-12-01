@@ -3,7 +3,7 @@
 stored with every incident (stage names, types and rules only; never the text or the values)."""
 from security.test_api_endpoints import db  # noqa: F401
 from api import services
-from policy import POLICY_VERSION
+import policy_versions
 
 SECRET_TEXT = "ΑΦΜ: 094014201 και IBAN GR16 0110 1250 0000 0001 2300 695"
 
@@ -17,7 +17,8 @@ def test_receipt_explains_the_decision_without_values(db):
     assert stages[0] == "scanner" and "policy" in stages
     by_stage = {line["stage"]: line for line in receipt}
     assert {"AFM", "IBAN"} <= set(by_stage["scanner"]["types"])
-    assert by_stage["policy"]["policy_version"] == POLICY_VERSION and by_stage["policy"]["action"] == policy["action"]
+    assert by_stage["policy"]["policy_version"] == policy_versions.effective(None)[1]
+    assert by_stage["policy"]["action"] == policy["action"]
     assert db.incidents[-1]["decision"] == receipt
     flat = repr(receipt)
     for value in ("094014201", "GR16", "0110"):

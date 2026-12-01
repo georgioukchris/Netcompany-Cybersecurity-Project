@@ -397,6 +397,7 @@ EMAIL_COLUMNS: tuple[tuple[LiteralString, LiteralString], ...] = (
     ("honeytoken_hits", "source"), ("honeytokens", "created_by"),
     ("account_activity", "actor"), ("account_activity", "target_email"),
     ("security_policy_audit", "actor"), ("enrollment_codes", "created_by"), ("extension_installs", "created_by"),
+    ("policy_versions", "created_by"),
 )
 # Before 2.7.0 the analyst of an incident action was stored by display name: those two columns are
 # also cleared of the person's display name (an identical name of someone else is anonymised too,

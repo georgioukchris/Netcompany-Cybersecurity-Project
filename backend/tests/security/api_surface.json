@@ -77,6 +77,20 @@
   ],
   [
    "GET",
+   "/api/admin/policy/versions",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
+   "/api/admin/policy/versions/{version_id}/simulate",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "GET",
    "/api/admin/safe-redirect",
    [
     "require_admin"
@@ -191,6 +205,13 @@
   ],
   [
    "PATCH",
+   "/api/admin/policy/versions/{version_id}",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "PATCH",
    "/api/admin/shadow/tools/{tool_id}",
    [
     "require_admin"
@@ -248,6 +269,34 @@
   [
    "POST",
    "/api/admin/installs/{install_id}/revoke",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/policy/versions",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/policy/versions/{version_id}/activate",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/policy/versions/{version_id}/canary",
+   [
+    "require_admin"
+   ]
+  ],
+  [
+   "POST",
+   "/api/admin/policy/versions/{version_id}/rollback",
    [
     "require_admin"
    ]

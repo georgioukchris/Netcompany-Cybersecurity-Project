@@ -15,16 +15,19 @@ from database import (
     confirm_warning_incident,
     save_incident,
 )
-from policy import CATEGORY_LABELS, POLICY_VERSION, REDACT_RULES, evaluate_policy, rule_for
+import policy_versions
+from policy import CATEGORY_LABELS, REDACT_RULES, evaluate_policy, rule_for
 from scanner import ScanInputTooLarge, scan_prompt
 
 logger = logging.getLogger("ai_shield")
 
 
-def record_event(user_id, provider, action, risk, findings, content_type="text", install_id=None, decision=None):
+def record_event(user_id, provider, action, risk, findings, content_type="text", install_id=None, decision=None,
+                 policy_version=None):
     try:
         return save_incident(user_id=user_id, tool_name=provider, action=action, risk=risk, findings=findings,
-                             content_type=content_type, install_id=install_id, decision=decision)
+                             content_type=content_type, install_id=install_id, decision=decision,
+                             policy_version=policy_version)
     except Exception as exc:
         logger.exception("Could not save incident")
         raise HTTPException(status_code=503,
@@ -48,10 +51,10 @@ def merge_vault_findings(findings: list[dict], vault_matches: list["VaultMatch"]
     return sorted(merged.values(), key=lambda f: (-SEVERITY_ORDER.get(f["severity"], 0), f["type"]))
 
 
-def redact_entities(entities: list[dict]) -> list[dict]:
+def redact_entities(entities: list[dict], rules: dict[str, str] | None = None) -> list[dict]:
     """Only values whose DLP rule is REDACT or WARN_REDACT are hidden; ALLOW/WARN-only data
-    (names, addresses, health text, contracts) is sent as it is."""
-    return [e for e in entities if rule_for(e["type"]) in REDACT_RULES]
+    (names, addresses, health text, contracts) is sent as it is. rules: the policy version in force."""
+    return [e for e in entities if rule_for(e["type"], rules) in REDACT_RULES]
 
 
 def mask_text(text: str, entities: list[dict]) -> str:
@@ -112,11 +115,14 @@ class Decision:
     offer_rewrite: bool = False
     unapproved_tool: bool = False
     install_id: int | None = None
+    team: str | None = None                          # selects the policy (canary / team overrides)
     # filled by the stages
     scan: dict = field(default_factory=dict)
     all_entities: list = field(default_factory=list)
     honeytoken_ids: list = field(default_factory=list)
     policy: dict = field(default_factory=dict)
+    rules: dict | None = None                        # the DLP rules of the policy version in force
+    policy_version: str = ""
     allowed: bool = False
     safe_text: str = ""
     incident: dict = field(default_factory=dict)      # set by stage_incident (always)
@@ -162,8 +168,9 @@ def stage_unapproved_tool(d: Decision) -> None:
 
 # ---------------------------------------------------------------- decide
 def stage_policy(d: Decision) -> None:
-    d.policy = evaluate_policy(d.scan["findings"])
-    d.note("policy", action=d.policy["action"], policy_version=POLICY_VERSION,
+    d.rules, d.policy_version = policy_versions.effective(d.team)
+    d.policy = evaluate_policy(d.scan["findings"], d.rules)
+    d.note("policy", action=d.policy["action"], policy_version=d.policy_version,
            rules=[f"{r['type']}={r['action']}" for r in d.policy["rules"]])
 
 
@@ -193,7 +200,7 @@ def stage_safe_rewrite(d: Decision) -> None:
 
 def stage_redact(d: Decision) -> None:
     d.scan["all_entities"] = d.all_entities
-    d.scan["entities"] = redact_entities(d.scan["entities"])
+    d.scan["entities"] = redact_entities(d.scan["entities"], d.rules)
     d.safe_text = mask_text(d.text, d.scan["entities"])
 
 
@@ -206,7 +213,7 @@ def stage_incident(d: Decision) -> None:
             logger.exception("Could not record WARN confirmation")
     if not d.incident:
         d.incident = record_event(d.user_id, d.provider, action, d.policy["risk"], d.scan["findings"],
-                                  d.content_type, d.install_id, decision=d.receipt)
+                                  d.content_type, d.install_id, decision=d.receipt, policy_version=d.policy_version)
         if action == "WARN" and d.confirm_warning:
             try:
                 d.incident = confirm_warning_incident(d.incident["id"], d.user_id, d.provider) or d.incident
@@ -256,9 +263,9 @@ def policy_check(text: str, user_id: str, provider: str, confirm_warning: bool,
                  vault_matches: list | None = None, warn_incident_id: int | None = None,
                  content_type: str = "text", max_chars: int = limits.MAX_SCAN_REQUEST_CHARS,
                  image: bool = False, offer_rewrite: bool = False, unapproved_tool: bool = False,
-                 install_id: int | None = None):
+                 install_id: int | None = None, team: str | None = None):
     """Scan, apply the DLP policy and record the incident (the decision pipeline above).
     unapproved_tool: the AI service is UNAPPROVED and the policy requires blocking it (Safe Redirect)."""
     d = decide(Decision(text, user_id, provider, confirm_warning, vault_matches, warn_incident_id, content_type,
-                        max_chars, image, offer_rewrite, unapproved_tool, install_id))
+                        max_chars, image, offer_rewrite, unapproved_tool, install_id, team))
     return d.scan, d.policy, d.allowed, d.safe_text, d.incident

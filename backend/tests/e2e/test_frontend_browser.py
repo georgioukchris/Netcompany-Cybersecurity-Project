@@ -161,7 +161,13 @@ class FakeApi:
         if p == "/api/admin/intelligence":
             return 200, intelligence()
         if p == "/api/admin/policy":
-            return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}]}
+            return 200, {"rows": [{"category": "Οικονομικά", "type_labels": ["Κάρτα"], "action": "BLOCK", "why": "PCI-DSS"}],
+                         "version": "v2-0123456789abcdef", "rules": {"CREDIT_CARD": "BLOCK", "EMAIL": "REDACT"},
+                         "floors": {"CREDIT_CARD": "BLOCK"}, "labels": {"CREDIT_CARD": "Κάρτα", "EMAIL": "email"}}
+        if p == "/api/admin/policy/versions":
+            return 200, {"in_force": "v2-0123456789abcdef", "versions": [
+                {"id": 2, "state": "active", "note": "PCI", "fingerprint": "0123456789abcdef", "canary_teams": []},
+                {"id": 1, "state": "retired", "note": None, "fingerprint": "fedcba9876543210", "canary_teams": []}]}
         if p == "/api/auth/mfa" and method == "GET":
             return 200, {"enabled": True, "recovery_codes_left": 7, "required": True}
         if p == "/api/public/config":
@@ -177,7 +183,8 @@ class FakeApi:
             return 200, {"queued": True}
         if p == "/api/policy":
             return 200, {"rows": [{"category": "Οικονομικά & Πληρωμές", "type_labels": ["Κάρτα", "CVV"], "action": "BLOCK", "why": "PCI-DSS"},
-                                  {"category": "Τραπεζικοί Λογαριασμοί", "type_labels": ["IBAN"], "action": "WARN_REDACT", "why": "x"}]}
+                                  {"category": "Τραπεζικοί Λογαριασμοί", "type_labels": ["IBAN"], "action": "WARN_REDACT", "why": "x"}],
+                         "version": "v3-0123456789abcdef"}
         if p == "/api/providers":
             return 200, {"providers": {"gemini": {"name": "Google Gemini", "models": ["gemini-2.5-flash", "gemini-2.5-pro"]}}}
         if p == "/api/admin/shadow/inventory":
@@ -578,3 +585,21 @@ def test_contact_button_follows_the_deployment(browser, site):
     page2.wait_for_timeout(500)
     assert page2.locator("#contactBtn").is_hidden()
     assert [m for m in problems if "401" not in m] == []
+
+
+def test_policy_versions_panel_and_guardrails(browser, site):
+    """The DLP section lists the versions, and the draft editor never offers a weaker action than a type's
+    floor (card numbers stay BLOCK). Expected: v2 in force; CREDIT_CARD select = [BLOCK]; EMAIL has all five"""
+    api = FakeApi()
+    page, problems = open_page(browser, site, "/admin/#dlp-policy", api)
+    for _ in range(50):
+        if page.locator("#policyVersions tbody tr").count():
+            break
+        page.wait_for_timeout(100)
+    assert "v2-0123456789abcdef" in page.locator("#policyVersions").text_content()
+    assert page.locator("#policyVersions tbody tr").count() == 2
+    card = page.locator('select[data-type="CREDIT_CARD"] option').all_text_contents()
+    email = page.locator('select[data-type="EMAIL"] option').all_text_contents()
+    assert card == ["BLOCK"] and len(email) == 5
+    assert problems == []
+    page.close()

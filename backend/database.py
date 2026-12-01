@@ -204,26 +204,29 @@ def init_db(attempts: int = 1, delay: float = 2.0) -> None:
 
 # The incident fields every query returns (one list; the receipt is read only for the case view).
 INCIDENT_COLUMNS: Final = """id, user_id, tool_name, action, risk, findings, created_at,
-    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id"""
+    status, assigned_to, resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id,
+    policy_version"""
 
 
 CONTENT_TYPES = {"text", "pdf", "image", "office", "data", "file"}
 
 
 def save_incident(user_id: str, tool_name: str, action: str, risk: str, findings: list[dict],
-                  content_type: str = "text", install_id: int | None = None, decision: list[dict] | None = None) -> dict:
+                  content_type: str = "text", install_id: int | None = None, decision: list[dict] | None = None,
+                  policy_version: str | None = None) -> dict:
     """decision: the receipt of the decision pipeline (stage names, types, rules; never values)."""
     # ALLOW (clean, or only low-risk basic data such as names) is logged for statistics
     # but needs no investigation.
     status = "AUTO_CLOSED" if action == "ALLOW" else "OPEN"
     query = f"""
-        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type, install_id, decision)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, content_type, install_id, decision,
+                               policy_version)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING {INCIDENT_COLUMNS};"""  # noqa: S608  # nosec B608 - constant column list
     with get_connection() as conn:
         return one(conn.execute(query, (user_id, tool_name, action, risk, Jsonb(findings), status,
                                         content_type if content_type in CONTENT_TYPES else "file", install_id,
-                                        Jsonb(decision) if decision is not None else None)))
+                                        Jsonb(decision) if decision is not None else None, (policy_version or None))))
 
 
 def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> dict | None:

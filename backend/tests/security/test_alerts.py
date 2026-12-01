@@ -155,3 +155,22 @@ def test_admin_status_shows_channels_without_addresses(fresh, monkeypatch):
     assert {"name": "webhook", "configured": True} in out["channels"]
     assert "secret-path" not in json.dumps(out)
     assert {e["key"] for e in out["events"]} == set(alerts.EVENTS)
+
+
+def test_admin_test_alert_goes_through_the_outbox(fresh, monkeypatch):
+    """POST /api/admin/alerts/test queues a delivery (it used a thread pool that no longer exists).
+    Expected: queued; the channel receives the test alert"""
+    from security.test_api_endpoints import req as make_req
+    got = []
+
+    class Ok:
+        name = "ok"
+        def configured(self): return True
+        def send(self, alert): got.append(alert)
+    monkeypatch.setattr(alerts, "CHANNELS", [Ok()])
+    monkeypatch.setattr(routes_alerts, "admin_actor", lambda r: ("admin@example.com", 1))
+    import state
+    assert routes_alerts.alert_test(make_req(path="/api/admin/alerts/test"))["queued"] is True
+    store = state.get_store()
+    store._pool.shutdown(wait=True)
+    assert got and got[0]["provider"] == "test"

@@ -38,9 +38,11 @@ class FakeDB:
         self.sessions = {"good-session": {"id": 1, "email": "maria@corp.gr", "display_name": "Μαρία", "role": "user"},
                          "admin-session": {"id": 2, "email": "admin@corp.gr", "display_name": "Admin", "role": "admin"}}
 
-    def save_incident(self, user_id, tool_name, action, risk, findings, content_type="text", install_id=None, decision=None):
+    def save_incident(self, user_id, tool_name, action, risk, findings, content_type="text", install_id=None, decision=None,
+                      policy_version=None):
         row = {"id": next(self.ids), "user_id": user_id, "tool_name": tool_name, "action": action, "risk": risk,
-               "findings": findings, "content_type": content_type, "install_id": install_id, "decision": decision}
+               "findings": findings, "content_type": content_type, "install_id": install_id, "decision": decision,
+               "policy_version": policy_version}
         self.incidents.append(row)
         return row
 

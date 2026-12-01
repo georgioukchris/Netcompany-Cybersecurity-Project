@@ -32,6 +32,7 @@ from api import (
     routes_downloads,
     routes_extension,
     routes_honeytokens,
+    routes_policy,
     routes_public,
     routes_account,
     routes_redirect,
@@ -78,14 +79,14 @@ async def lifespan(_: FastAPI):
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts
     purger = asyncio.create_task(retention.run_daily())   # data retention: now, then daily
     store = state.get_store()
-    if store.persistent:
+    if isinstance(store, state.PostgresStore):
         store.start()                                      # durable outbox worker (alerts) + housekeeping
         logger.info("Shared state in PostgreSQL (STATE_BACKEND=postgres): several workers are supported.")
     try:
         yield
     finally:
         purger.cancel()
-        if store.persistent:
+        if isinstance(store, state.PostgresStore):
             store.stop()
         await run_in_threadpool(close_pool)
 
@@ -212,7 +213,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
                        routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account,
-                       routes_public):
+                       routes_public, routes_policy):
     app.include_router(_router_module.router)
 
 

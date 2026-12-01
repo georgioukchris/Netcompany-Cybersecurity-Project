@@ -144,6 +144,11 @@ def _run_memory_item(topic: str, handler: Handler, payload: dict) -> None:
         logger.exception("Outbox item %s failed (memory backend: not retried)", topic)
 
 
+def one(cursor):
+    from database import one as _one          # lazy, as above
+    return _one(cursor)
+
+
 # ====================================================================== PostgreSQL
 class PostgresStore:
     """Shared by every worker / container. Uses the tables of migration 0004."""
@@ -197,8 +202,8 @@ class PostgresStore:
 
     def count(self, ns):
         with self._conn() as conn:
-            return int(conn.execute("SELECT COUNT(*) AS n FROM state_kv WHERE ns = %s AND expires_at > NOW()",
-                                    (ns,)).fetchone()["n"])
+            return int(one(conn.execute("SELECT COUNT(*) AS n FROM state_kv WHERE ns = %s AND expires_at > NOW()",
+                                        (ns,)))["n"])
 
     def first(self, ns, key, ttl):
         with self._conn() as conn:
@@ -212,9 +217,9 @@ class PostgresStore:
         with self._conn() as conn:
             if add:
                 conn.execute("INSERT INTO state_hits (ns, key) VALUES (%s, %s)", (ns, key))
-            return int(conn.execute("""SELECT COUNT(*) AS n FROM state_hits
-                                       WHERE ns = %s AND key = %s AND at > NOW() - make_interval(secs => %s)""",
-                                    (ns, key, window)).fetchone()["n"])
+            return int(one(conn.execute("""SELECT COUNT(*) AS n FROM state_hits
+                                           WHERE ns = %s AND key = %s AND at > NOW() - make_interval(secs => %s)""",
+                                        (ns, key, window)))["n"])
 
     def clear_hits(self, ns, key):
         with self._conn() as conn:

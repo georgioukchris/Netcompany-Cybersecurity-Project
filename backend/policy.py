@@ -3,7 +3,7 @@ from typing import Any
 import hashlib
 import json
 
-from datatypes import BY_KEY, POLICY_ROWS, TYPES
+from datatypes import BY_KEY, POLICY_ROWS, STRICTNESS, TYPES
 
 # Everything below is derived from the type catalogue (datatypes.py): one declaration per type.
 # Human-readable (Greek) labels for the block reason shown to the user.
@@ -23,7 +23,7 @@ POLICY_RULES: dict[str, str] = {t.key: t.action for t in TYPES}
 ACTION_RANK = {"ALLOW": 0, "REDACT": 1, "WARN": 2, "BLOCK": 3}
 REDACT_RULES = {"REDACT", "WARN_REDACT"}
 WARN_RULES = {"WARN", "WARN_REDACT"}
-_STRICTNESS = {"ALLOW": 0, "REDACT": 1, "WARN_REDACT": 2, "WARN": 3, "BLOCK": 4}
+_STRICTNESS = STRICTNESS
 
 
 def build_table(rules: dict[str, str]) -> list[dict[str, Any]]:
@@ -50,34 +50,36 @@ def policy_fingerprint(rules: dict[str, str]) -> str:
 POLICY_VERSION = policy_fingerprint(POLICY_RULES)
 
 
-def policy_rows() -> list[dict[str, Any]]:
+def policy_rows(rules: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """The DLP matrix in force (category -> types -> action), with readable type labels.
     One builder for the Admin Console, the User Dashboard and the extension's settings page."""
-    return [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]} for row in POLICY_TABLE]
+    table = POLICY_TABLE if rules is None else build_table(rules)
+    return [{**row, "type_labels": [CATEGORY_LABELS.get(t, t) for t in row["types"]]} for row in table]
 
 
-def rule_for(finding_type: str) -> str:
+def rule_for(finding_type: str, rules: dict[str, str] | None = None) -> str:
     # Unknown future detector types are handled safely (warned), never silently allowed.
-    return POLICY_RULES.get(finding_type, "WARN")
+    return (POLICY_RULES if rules is None else rules).get(finding_type, "WARN")
 
 
-def redact_types(findings: list[dict[str, Any]]) -> set[str]:
+def redact_types(findings: list[dict[str, Any]], rules: dict[str, str] | None = None) -> set[str]:
     """Finding types whose values must be replaced by pseudonyms before sending."""
-    return {f["type"] for f in findings if rule_for(f["type"]) in REDACT_RULES}
+    return {f["type"] for f in findings if rule_for(f["type"], rules) in REDACT_RULES}
 
 
 def _labels(types: list[str]) -> str:
     return ", ".join(CATEGORY_LABELS.get(t, t) for t in types)
 
 
-def evaluate_policy(findings: list[dict[str, Any]]) -> dict[str, Any]:
-    """Apply the DLP matrix. The strictest action wins: BLOCK > WARN > REDACT > ALLOW."""
+def evaluate_policy(findings: list[dict[str, Any]], rules: dict[str, str] | None = None) -> dict[str, Any]:
+    """Apply the DLP matrix (the catalogue defaults, or the given rules of a policy version).
+    The strictest action wins: BLOCK > WARN > REDACT > ALLOW."""
     types = [t for t in list(CATEGORY_LABELS) if t in {f["type"] for f in findings}]
     types += sorted({f["type"] for f in findings} - set(types))
-    block = [t for t in types if rule_for(t) == "BLOCK"]
-    warn = [t for t in types if rule_for(t) in WARN_RULES]
-    redact = [t for t in types if rule_for(t) in REDACT_RULES]
-    allow = [t for t in types if rule_for(t) == "ALLOW"]
+    block = [t for t in types if rule_for(t, rules) == "BLOCK"]
+    warn = [t for t in types if rule_for(t, rules) in WARN_RULES]
+    redact = [t for t in types if rule_for(t, rules) in REDACT_RULES]
+    allow = [t for t in types if rule_for(t, rules) == "ALLOW"]
     action = "BLOCK" if block else "WARN" if warn else "REDACT" if redact else "ALLOW"
     found = set(types)
 
@@ -101,6 +103,6 @@ def evaluate_policy(findings: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "action": action, "reason": reason, "risk": risk,
-        "rules": [{"type": t, "action": rule_for(t)} for t in types],
+        "rules": [{"type": t, "action": rule_for(t, rules)} for t in types],
         "block_types": block, "warn_types": warn, "redact_types": redact, "allow_types": allow,
     }

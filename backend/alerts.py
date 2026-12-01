@@ -181,6 +181,18 @@ def _deliver(event: str, fields: dict) -> None:
                     time.sleep(wait)
 
 
+def enqueue(event: str, fields: dict) -> None:
+    """Hand an alert to the outbox (no de-duplication here; notify() does that)."""
+    store = state.get_store()
+    if store.persistent:
+        # Durable outbox: one item per channel, so a retry never re-sends to a channel that got it.
+        for channel in CHANNELS:
+            if channel.configured():
+                store.enqueue("alert", {"event": event, "fields": dict(fields), "channel": channel.name})
+    else:
+        store.enqueue("alert", {"event": event, "fields": dict(fields)})
+
+
 def notify(event: str, key: str = "", **fields) -> bool:
     """Queue an alert. Returns True when it was queued (enabled, a channel configured, not
     deduplicated or rate-limited). Never raises and never blocks the caller."""
@@ -190,14 +202,7 @@ def notify(event: str, key: str = "", **fields) -> bool:
         if not _allowed(event, key or str(fields.get("incident_id", "")), time.monotonic()):
             logger.info("Alert %s suppressed (duplicate or hourly limit)", event)
             return False
-        store = state.get_store()
-        if store.persistent:
-            # Durable outbox: one item per channel, so a retry never re-sends to a channel that got it.
-            for channel in CHANNELS:
-                if channel.configured():
-                    store.enqueue("alert", {"event": event, "fields": dict(fields), "channel": channel.name})
-        else:
-            store.enqueue("alert", {"event": event, "fields": dict(fields)})
+        enqueue(event, fields)
         return True
     except Exception:
         logger.exception("Alert could not be queued")

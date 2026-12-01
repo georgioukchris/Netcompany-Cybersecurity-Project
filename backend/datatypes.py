@@ -15,6 +15,7 @@ from typing import Literal
 Action = Literal["BLOCK", "WARN", "WARN_REDACT", "REDACT", "ALLOW"]
 Category = Literal["PERSONAL", "FINANCIAL", "CREDENTIALS", "BUSINESS", "MEDICAL", "THREAT"]
 ACTIONS: tuple[str, ...] = ("BLOCK", "WARN", "WARN_REDACT", "REDACT", "ALLOW")
+STRICTNESS = {"ALLOW": 0, "REDACT": 1, "WARN_REDACT": 2, "WARN": 3, "BLOCK": 4}
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class DataType:
     prefix: str | None = None   # pseudonym prefix: [AFM_001]; None = never pseudonymised
     critical: bool = False      # makes a WARN incident CRITICAL
     source: Literal["scanner", "pipeline"] = "scanner"   # found in text, or added by a pipeline stage
+    floor: Action | None = None  # no policy version may set a weaker action than this (guardrail)
 
 
 @dataclass(frozen=True)
@@ -55,16 +57,17 @@ POLICY_ROWS: tuple[PolicyRow, ...] = (
 T = DataType
 TYPES: tuple[DataType, ...] = (
     # Secrets & credentials -> BLOCK
-    T("PRIVATE_KEY", "ιδιωτικό κλειδί", "BLOCK", "CREDENTIALS", "credentials", "PRIVATE_KEY", critical=True),
-    T("API_SECRET", "API key / token", "BLOCK", "CREDENTIALS", "credentials", "SECRET", critical=True),
-    T("CONNECTION_STRING", "connection string με κωδικό", "BLOCK", "CREDENTIALS", "credentials", "CONNECTION", critical=True),
-    T("PASSWORD", "κωδικός πρόσβασης", "BLOCK", "CREDENTIALS", "credentials", "PASSWORD", critical=True),
+    T("PRIVATE_KEY", "ιδιωτικό κλειδί", "BLOCK", "CREDENTIALS", "credentials", "PRIVATE_KEY", critical=True, floor="BLOCK"),
+    T("API_SECRET", "API key / token", "BLOCK", "CREDENTIALS", "credentials", "SECRET", critical=True, floor="BLOCK"),
+    T("CONNECTION_STRING", "connection string με κωδικό", "BLOCK", "CREDENTIALS", "credentials", "CONNECTION", critical=True,
+      floor="BLOCK"),
+    T("PASSWORD", "κωδικός πρόσβασης", "BLOCK", "CREDENTIALS", "credentials", "PASSWORD", critical=True, floor="BLOCK"),
     # Banking / payments
     T("IBAN", "IBAN", "WARN_REDACT", "FINANCIAL", "banking", "IBAN", critical=True),
     T("ACCOUNT_NUMBER", "αριθμός λογαριασμού", "WARN_REDACT", "FINANCIAL", "banking", "ACCOUNT"),
-    T("CREDIT_CARD", "αριθμός κάρτας", "BLOCK", "FINANCIAL", "payments", "CARD", critical=True),
+    T("CREDIT_CARD", "αριθμός κάρτας", "BLOCK", "FINANCIAL", "payments", "CARD", critical=True, floor="BLOCK"),   # PCI
     T("CARD_MASKED", "καλυμμένος αριθμός κάρτας", "REDACT", "FINANCIAL", "pii", "CARD"),   # already masked
-    T("CARD_CVV", "CVV κάρτας", "BLOCK", "FINANCIAL", "payments", "CVV", critical=True),
+    T("CARD_CVV", "CVV κάρτας", "BLOCK", "FINANCIAL", "payments", "CVV", critical=True, floor="BLOCK"),
     T("CARD_EXPIRY", "λήξη κάρτας", "BLOCK", "FINANCIAL", "payments", "CARD_EXPIRY"),     # part of full card data
     T("FINANCIAL_SALARY", "μισθοδοτικά στοιχεία", "WARN_REDACT", "FINANCIAL", "banking", "AMOUNT"),
     # Personal identifiers -> REDACT (reversible pseudonyms)
@@ -96,9 +99,9 @@ TYPES: tuple[DataType, ...] = (
       "corporate"),
     # Added by pipeline stages, not found in text by the scanner:
     T("UNINSPECTABLE_FILE", "αρχείο που δεν μπορεί να ελεγχθεί με ασφάλεια", "BLOCK", "THREAT", "uninspectable",
-      source="pipeline"),                                        # NO SCAN - NO SEND
+      source="pipeline", floor="BLOCK"),                         # NO SCAN - NO SEND
     T("PROTECTED_DOCUMENT", "δεδομένα από προστατευμένο εταιρικό έγγραφο", "BLOCK", "BUSINESS", "protected",
-      critical=True, source="pipeline"),                         # honeytoken found (never named so to users)
+      critical=True, source="pipeline", floor="BLOCK"),                         # honeytoken found (never named so to users)
     T("UNAPPROVED_AI_TOOL", "μη εγκεκριμένο AI εργαλείο (χρησιμοποίησε το εταιρικό Secure AI Chat)", "BLOCK", "THREAT",
       "unapproved_ai", source="pipeline"),                       # only when UNAPPROVED_AI_MODE=require
 )
@@ -114,6 +117,8 @@ def _check() -> None:
     if len(BY_KEY) != len(TYPES):
         problems.append("duplicate type key")
     for t in TYPES:
+        if t.floor is not None and STRICTNESS[t.action] < STRICTNESS[t.floor]:
+            problems.append(f"{t.key}: default action weaker than its floor")
         if t.action not in ACTIONS:
             problems.append(f"{t.key}: unknown action {t.action}")
         if t.row not in rows:

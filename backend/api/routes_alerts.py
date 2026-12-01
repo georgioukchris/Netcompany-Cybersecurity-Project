@@ -23,6 +23,6 @@ def alert_test(http_request: Request):
     actor, _ = admin_actor(http_request)
     queued = any(c.configured() for c in alerts.CHANNELS)
     if queued:
-        alerts._pool.submit(alerts._deliver, "critical_incident", {"provider": "test", "source": f"test από {actor}"})
+        alerts.enqueue("critical_incident", {"provider": "test", "source": f"test από {actor}"})
     security_log.event("alert_test", actor=actor, queued=queued)
     return {"queued": queued}

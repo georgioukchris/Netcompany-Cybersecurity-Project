@@ -298,3 +298,11 @@ table.mini{min-width:560px}
 .receipt { margin: 0 0 1rem; padding-left: 1.2rem; font-size: .9rem; }
 .receipt li { margin: .2rem 0; }
 .receipt code { font-size: .8rem; }
+
+/* Policy versions */
+.policy-versions { margin-top: 1.5rem; }
+.pv-actions { white-space: nowrap; }
+.pv-actions .btn { margin-left: .25rem; }
+.pv-rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .4rem 1rem; margin: .8rem 0; }
+.pv-rule { display: flex; justify-content: space-between; gap: .5rem; align-items: center; font-size: .85rem; }
+.pv-note input { width: 100%; max-width: 30rem; }

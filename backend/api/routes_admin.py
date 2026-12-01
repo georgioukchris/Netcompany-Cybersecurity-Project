@@ -14,6 +14,7 @@ import handoffs
 import honeytokens
 import installs
 import ledger
+import policy_versions
 import security_log
 from api.deps import admin_actor, require_admin, session_user_from
 from api.incident_filters import parse_filters
@@ -40,7 +41,8 @@ from intelligence import (
     build_intelligence,
     categorize_findings,
 )
-from policy import policy_rows
+from datatypes import TYPES
+from policy import CATEGORY_LABELS, policy_rows
 
 router = APIRouter()
 
@@ -158,7 +160,9 @@ INTEL_WINDOWS = {1: 300, 24: 3600, 168: 86400}   # 1 h -> 5 min, 24 h -> 1 h, 7 
 @router.get("/api/admin/policy", dependencies=[Depends(require_admin)])
 def admin_policy():
     """The DLP matrix in force (category -> types -> action), for the dashboard."""
-    return {"rows": policy_rows()}
+    rules, version = policy_versions.effective(None)
+    return {"rows": policy_rows(rules), "version": version, "rules": rules,
+            "floors": {t.key: t.floor for t in TYPES if t.floor}, "labels": CATEGORY_LABELS}
 
 
 @router.get("/api/admin/intelligence", dependencies=[Depends(require_admin)])

@@ -15,6 +15,7 @@ from api.services import guarded_scan, mask_text, policy_check, redact_entities
 from api.settings import DEBUG as _DEBUG
 from database import get_connection
 from version import __version__
+import policy_versions
 from policy import evaluate_policy, policy_rows
 from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
 
@@ -46,7 +47,8 @@ def providers():
 @router.get("/api/policy", dependencies=[Depends(require_user)])
 def user_policy():
     """The DLP matrix in force, for the User Dashboard's "how it protects you" panel."""
-    return {"rows": policy_rows()}
+    rules, version = policy_versions.effective(None)
+    return {"rows": policy_rows(rules), "version": version}
 
 
 @router.post("/api/scan")
@@ -57,7 +59,7 @@ def scan(request: ScanRequest, http_request: Request, client: access.Client = De
     scan_result, policy, allowed, safe_prompt, incident = policy_check(
         request.prompt, client.audit_id, request.tool_name,
         request.confirm_warning, warn_incident_id=request.warn_incident_id, offer_rewrite=True,
-        install_id=client.install_id)
+        install_id=client.install_id, team=client.team)
     return {
         "incident_id": incident["id"], "action": policy["action"],
         "risk": policy["risk"], "reason": policy["reason"],
@@ -100,7 +102,7 @@ def chat(request: ChatRequest, http_request: Request):
     combined = CHAT_SEPARATOR.join(m.content for m in request.messages)
     scan_result, policy, allowed, _, incident = policy_check(
         combined, client.audit_id, provider, request.confirm_warning,
-        warn_incident_id=request.warn_incident_id)
+        warn_incident_id=request.warn_incident_id, team=client.team)
     action = policy["action"]
     if not allowed:
         return {
