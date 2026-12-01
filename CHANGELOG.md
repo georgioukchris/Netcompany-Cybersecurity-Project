@@ -36,6 +36,7 @@ Accounts, installs, admin console (review of auth.py / installs.py / routes_admi
 - Tests: real password hashing (never faked), sign-in / lock-out / reset / invitation over HTTP, admin
   console and extension installs against PostgreSQL, the concurrent-demotion race, start-up accounts.
   Shared integration fixtures in `tests/integration/conftest.py`.
+  Coverage 82% -> 88% (auth.py 55% -> 92%, installs.py 58% -> 97%, routes_admin.py 67% -> 99%); CI floor 80% -> 86%.
 
 Checks (CI, all must pass): ruff with bug + security rules for the whole repo (`ruff.toml`), pyright on the
 backend, ESLint core rules incl. no-eval for front end and extension (`eslint.config.mjs`), actionlint, hadolint.
