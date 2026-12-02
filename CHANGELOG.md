@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased — December 2026 security audit (docs/security/AUDIT_2026-12.md)
+
+**Start-up: `docker compose up --build` on a fresh clone, nothing else.**
+- New one-shot `bootstrap` service: missing secrets are generated (256-bit random) as `0400` files in the private
+  `nexguard_secrets` volume, each owned by the only account that reads it; values in `.env` win and are copied into
+  the volume, so existing installations keep their passwords. Idempotent, atomic writes, recovers from an
+  interrupted run. In development a first administrator `admin@nexguard.local` gets a generated password
+  (`make admin-password`); MFA is still set up at the first sign-in.
+- `NEXGUARD_ENV=production`: nothing is generated (missing secrets stop the stack, by name), and the API also
+  requires `SIGNING_KEY` and an https `PUBLIC_BASE_URL` and forbids `DEBUG` / unlimited file workers.
+- PostgreSQL reads its password from a file and sits on an internal network (`data`): no route out, not reachable
+  from the Caddy front. `migrate` explains a password that does not match an existing volume.
+- The API reads `NAME_FILE` secrets and builds `DATABASE_URL` from its parts (`runtime_secrets.py`). It still never
+  receives the owner password. A warning is logged when `SIGNING_KEY` is missing (development).
+- `make backup-secrets` (encrypted copy of the secrets volume). CI job `compose-smoke`: fresh start without `.env`,
+  pages / readiness, generated admin sign-in, secret separation, restart persistence, production refusal.
+
+**DLP fixes (each with regression tests in `tests/security/test_audit_2026_12.py`):**
+- HIGH — credentials and card / account numbers encoded as **hex**, **URL percent-encoding** or **HTML character
+  references** were not detected (ALLOW). They are now decoded like base64 (`scanner.ENCODED_BLOB_DECODERS`, one
+  table for all encodings) and the whole blob is flagged. The decoding bound counts only blobs that really decode,
+  so padding with long words cannot push a secret past it.
+- HIGH — Office files: text in parts the extractor skipped (cell comments, sheet names, custom XML, custom
+  properties, charts, SmartArt, masters) was not inspected and the **original file was attached on ALLOW**. Every
+  XML part except layout-only ones is now read; a package with an embedded object, ActiveX or a VBA project is
+  uninspectable and blocked.
+- MEDIUM — the Secure AI Chat judged the AI's answer (and the safe-rewrite check) with the built-in default rules
+  instead of the policy version in force; an admin's stricter rule did not apply to answers. Fixed.
+- MEDIUM — browser extension: the guard was injected at `document_idle` and listened on `document`, leaving an
+  unguarded window while the page loaded and letting listeners on `window` run first. Now `document_start` and
+  `window` capture listeners. Editors with `contenteditable="plaintext-only"` or a bare `contenteditable` were not
+  recognised as composers (Enter was not held); every editable element is now a composer.
+
+Docs: README (start, development vs production, upgrade, secrets volume, scaling corrected), SECURITY.md,
+architecture (start-up and new extension points), browser-extension guide, `.env.example`.
+
 ## Unreleased — whole-repo static checks
 
 Fixes found by the new checks:

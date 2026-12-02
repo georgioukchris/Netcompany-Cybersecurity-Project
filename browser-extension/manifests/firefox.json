@@ -53,7 +53,7 @@
         "pseudonym-core.js",
         "prompt-guard.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ],
   "action": {

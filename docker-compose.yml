@@ -1,22 +1,80 @@
+# Fresh clone:   docker compose up --build        (no .env, no `make env`, nothing to install)
+#
+# The one-shot `bootstrap` service creates any missing secret (database passwords, encryption key,
+# signing key; in development also a first administrator) as a file in the private `nexguard_secrets`
+# volume; the other services read the files they need through NAME_FILE variables. Values set in .env
+# always win, so existing installations keep their secrets. NEXGUARD_ENV=production generates nothing:
+# every secret must then be given explicitly (see README "Development vs production").
+x-secrets-volume: &secrets-volume
+  type: volume
+  source: nexguard_secrets
+  target: /run/nexguard-secrets
+  read_only: true
 
 services:
+  bootstrap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: nexguard-backend:local
+    # Root only to hand each secret file to the one account that may read it (chown); no other capability,
+    # no network, read-only image.
+    user: "0:0"
+    restart: "no"
+    command: ["python", "bootstrap_secrets.py", "--dir", "/run/nexguard-secrets"]
+    environment:
+      NEXGUARD_ENV: ${NEXGUARD_ENV:-development}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      SIGNING_KEY: ${SIGNING_KEY:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    volumes:
+      - nexguard_secrets:/run/nexguard-secrets
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+
   db:
     # Pinned by digest (multi-arch index); Dependabot proposes updates as pull requests.
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     restart: unless-stopped
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_shield}
       POSTGRES_USER: ${POSTGRES_USER:-ai_shield}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env (32+ random characters)}
+      # Owner password from the secrets volume (only uid 999 = postgres can read it). Used by PostgreSQL
+      # only when the data volume is initialised for the first time.
+      POSTGRES_PASSWORD_FILE: /run/nexguard-secrets/postgres_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - *secrets-volume
+    # Internal network only: no published port, no route to the internet.
+    networks:
+      - data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ai_shield} -d ${POSTGRES_DB:-ai_shield}"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
     security_opt:
       - no-new-privileges:true
+    shm_size: 128m
+    mem_limit: ${DB_MEM_LIMIT:-1g}
+    pids_limit: 512
     logging:
       driver: json-file
       options:
@@ -35,15 +93,30 @@ services:
       PGHOST: db
       PGUSER: ${POSTGRES_USER:-ai_shield}
       PGDATABASE: ${POSTGRES_DB:-ai_shield}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env (32+ random characters)}
       APP_DB_USER: ${APP_DB_USER:-nexguard_app}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set a strong APP_DB_PASSWORD in .env (32+ random characters, different from POSTGRES_PASSWORD)}
     volumes:
       - ./database:/sql:ro
-    command: >-
-      sh -c 'sh /sql/migrate.sh /sql/migrations &&
-             psql -v ON_ERROR_STOP=1 -q -v app_user="$$APP_DB_USER" -v app_password="$$APP_DB_PASSWORD" -f /sql/app_role.sql &&
-             echo "migrate: schema and app role ready"'
+      - *secrets-volume
+    networks:
+      - data
+    # The passwords are read from the secrets volume inside the container (never interpolated by Compose,
+    # never on the command line of the host). A wrong owner password = a database volume created with
+    # other secrets: the message says what to do instead of a bare "authentication failed".
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        PGPASSWORD="$$(cat /run/nexguard-secrets/postgres_password)"; export PGPASSWORD
+        APP_DB_PASSWORD="$$(cat /run/nexguard-secrets/app_db_password)"
+        if ! psql -Atq -c 'SELECT 1' >/dev/null; then
+          echo "migrate: cannot sign in to PostgreSQL as $$PGUSER. The database volume was created with a different" >&2
+          echo "migrate: POSTGRES_PASSWORD: put the original one in .env (POSTGRES_PASSWORD=...) and run again." >&2
+          exit 1
+        fi
+        sh /sql/migrate.sh /sql/migrations
+        psql -v ON_ERROR_STOP=1 -q -v app_user="$$APP_DB_USER" -v app_password="$$APP_DB_PASSWORD" -f /sql/app_role.sql
+        echo "migrate: schema and app role ready"
     security_opt:
       - no-new-privileges:true
     logging:
@@ -56,6 +129,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: nexguard-backend:local
     restart: unless-stopped
     env_file:
       - path: .env
@@ -68,8 +142,18 @@ services:
       # Addresses allowed to set X-Forwarded-For (your reverse proxy). Never "*" on an exposed port.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-365}
-      # The API uses the limited role (rows only); it never receives the owner password.
-      DATABASE_URL: postgresql://${APP_DB_USER:-nexguard_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-ai_shield}
+      # The API uses the limited role (rows only); it never receives the owner password. DATABASE_URL is
+      # built from these parts and the app password file (runtime_secrets.py). Values in .env still win.
+      NEXGUARD_ENV: ${NEXGUARD_ENV:-development}
+      DB_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-ai_shield}
+      APP_DB_USER: ${APP_DB_USER:-nexguard_app}
+      APP_DB_PASSWORD_FILE: /run/nexguard-secrets/app_db_password
+      DATA_ENCRYPTION_KEY_FILE: /run/nexguard-secrets/data_encryption_key
+      SIGNING_KEY_FILE: /run/nexguard-secrets/signing_key
+      # First administrator: ADMIN_EMAIL / ADMIN_PASSWORD from .env, otherwise (development) the generated one.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@nexguard.local}
+      ADMIN_PASSWORD_FILE: /run/nexguard-secrets/admin_password
       DB_MIGRATE: "false"
       POSTGRES_PASSWORD: ""
       # Short-lived shared state (MFA sign-ins, Safe Redirect, rate limits, alert outbox) in PostgreSQL:
@@ -77,6 +161,11 @@ services:
       STATE_BACKEND: ${STATE_BACKEND:-postgres}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - *secrets-volume
+    networks:
+      - default
+      - data
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -103,6 +192,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 40s
+    stop_grace_period: 20s
 
   # Optional HTTPS front (docker compose --profile https up -d): Caddy gets and renews a certificate
   # for NEXGUARD_DOMAIN and forwards to the API. Set in .env: NEXGUARD_DOMAIN, PUBLIC_BASE_URL=https://<domain>,
@@ -139,13 +230,20 @@ services:
         max-file: "5"
 
 # Fixed subnet so FORWARDED_ALLOW_IPS can name the proxy's address (172.30.0.10).
+# `data` is internal (no route outside): only the database, the migration job and the API are on it,
+# so the optional Caddy front cannot reach PostgreSQL.
 networks:
   default:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+  data:
+    internal: true
 
 volumes:
   postgres_data:
+  # Generated secrets (one file each, 0400, owned by the account that needs it). Keep it: the database
+  # volume and the encrypted MFA secrets depend on it. Back it up separately from the database.
+  nexguard_secrets:
   caddy_data:
   caddy_config:

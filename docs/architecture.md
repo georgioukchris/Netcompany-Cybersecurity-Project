@@ -150,7 +150,9 @@ Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`,
 | A table to purge | one line in `retention.PURGES` | the daily purge |
 | A secret stored in the database | `crypto_box.encrypt(value, "<table>:<id>")` / `decrypt` | key rotation via `DATA_ENCRYPTION_KEY_OLD` |
 | A block in the account card | a `mount…` function in `frontend/shared/account-panel.js` | Admin Console and User Dashboard |
-| A required secret | `config_check.ALWAYS_REQUIRED` + `scripts/init_env.py` `GENERATED` | start-up check, `make env` |
+| A required secret | `config_check.ALWAYS_REQUIRED` + `scripts/init_env.py` `GENERATED` + `bootstrap_secrets.SECRETS` (owner uid) + `runtime_secrets.FILE_BACKED` + its `NAME_FILE` in `docker-compose.yml` | start-up check, `make env`, `docker compose up` |
+| A text encoding to look inside (like base64) | one line in `scanner.ENCODED_BLOB_DECODERS` (blob regex, decoder -> text or None) | every scan; the whole blob is flagged when it decodes to a protected value |
+| An Office part to skip as layout-only | `file_scan._OOXML_LAYOUT_PART` (every other XML part is read) | DOCX / XLSX / PPTX extraction |
 | A column that stores a person's e-mail | `auth.EMAIL_COLUMNS` (`tests/security/test_gdpr.py` fails until it is listed) | GDPR erasure |
 | A public, non-secret setting for the website | `api/routes_public.public_config` | `frontend/website/site.js` |
 | A Shadow-AI site | `config/providers.json` (see *Add an AI provider*) | extension, catalog, backend |
@@ -296,3 +298,19 @@ findings per type, security events per name, scan latency, outbox backlog, pool 
 `event_catalog.py` lists every security-log event with its ECS fields (`event.category`, `event.type`,
 `event.outcome`); `security_log.event()` adds them, so a SIEM needs no per-event parsing. A new event = one entry
 there (a test fails for an event that is logged but not catalogued).
+
+## Start-up and secrets (Docker)
+
+```
+docker compose up --build
+  bootstrap (one-shot, root + CHOWN only, no network)  -> nexguard_secrets volume: one 0400 file per secret
+  db        (waits for bootstrap; internal network)    <- POSTGRES_PASSWORD_FILE (uid 999 only)
+  migrate   (waits for db healthy)                     <- owner + app passwords; migrate.sh + app_role.sql
+  backend   (waits for migrate; uid 10001)             <- APP_DB_PASSWORD_FILE, DATA_ENCRYPTION_KEY_FILE, SIGNING_KEY_FILE
+```
+
+Compose interpolates `${VARS}` before any container starts, so secrets cannot be generated as environment variables;
+they are files, and `runtime_secrets.apply()` (first import of `main.py`, also in `database.py`) turns `NAME_FILE`
+into `NAME` and builds `DATABASE_URL` from `DB_HOST` + the app password. A variable set explicitly (from `.env`) always
+wins, and `bootstrap` copies it into the volume, so both paths agree. `NEXGUARD_ENV=production` makes `bootstrap`
+generate nothing and `config_check.production_problems()` require the public settings.

@@ -32,6 +32,8 @@
     '[contenteditable="true"][aria-label*="prompt" i]',      // claude.ai "Write your prompt to Claude"
     'div.ProseMirror[contenteditable="true"]',
     '[contenteditable="true"][role="textbox"]',
+    '[contenteditable="plaintext-only"]',                   // editors that accept plain text only
+    '[contenteditable=""]',                                 // bare attribute = editable too
     'textarea[placeholder]',
     'textarea'
   ];
@@ -67,8 +69,15 @@
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
   }
+  // Any editable element is a composer, whatever its contenteditable value ("true", "", "plaintext-only"):
+  // an editor that matched none of the selectors must still be guarded, never skipped (NO SCAN - NO SEND).
+  function editableRoot(el) {
+    let root = el;
+    while (root && root.parentElement && root.parentElement.isContentEditable) root = root.parentElement;
+    return root;
+  }
   function isComposer(el) {
-    return !!el && el.matches('textarea, input[type="text"], [contenteditable="true"], [role="textbox"]');
+    return !!el && el.nodeType === 1 && (el.matches('textarea, input[type="text"], [role="textbox"]') || el.isContentEditable === true);
   }
   function readText(el) {
     return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
@@ -83,7 +92,7 @@
       }
     }
     const active = document.activeElement;
-    if (isComposer(active) && visible(active)) return active;
+    if (isComposer(active) && visible(active)) return active.isContentEditable ? editableRoot(active) : active;
     for (const selector of selectors) {
       const matches = [...document.querySelectorAll(selector)].filter(el => visible(el) && isComposer(el));
       if (matches.length) return matches[matches.length - 1];
@@ -403,7 +412,9 @@
   }
   const normalize = text => String(text || "").replace(/\s+/g, " ").trim();
 
-  document.addEventListener("click", event => {
+  // Listeners on WINDOW in the capture phase run before every listener the page registers on document or
+  // on its own elements; with run_at=document_start they are also in place before the page's scripts run.
+  window.addEventListener("click", event => {
     const button = event.target?.closest?.('button,[role="button"]');
     if (!button) return;
     if (bypassButton === button) { bypassButton = null; return; }
@@ -412,12 +423,12 @@
     if (composer) runGuard(event, composer, button);
   }, true);
 
-  document.addEventListener("keydown", event => {
+  window.addEventListener("keydown", event => {
     // Ctrl/⌘+Enter also sends on several AI sites, so it is guarded too (only Shift+Enter = newline).
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     if (bypassEnterTarget && event.target === bypassEnterTarget) return; // our own replay
     const target = event.target;
-    const composer = isComposer(target) ? target : findComposer(null);
+    const composer = isComposer(target) ? (target.isContentEditable ? editableRoot(target) : target) : findComposer(null);
     if (!composer || !visible(composer) || !readText(composer).trim()) return;
     const button = findSendButton(composer, null);
     // Fail closed: a chat composer (textarea / contenteditable) is guarded even when
@@ -428,7 +439,7 @@
 
   // A form submit that did not come from a guarded click/Enter (e.g. a site shortcut) is
   // also held and checked. Our own requestSubmit() after a successful check is let through.
-  document.addEventListener("submit", event => {
+  window.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (bypassSubmitForm === form) { bypassSubmitForm = null; return; }
@@ -631,8 +642,8 @@
       }
     }, () => { input.value = ""; });
   }
-  document.addEventListener("input", onFileInput, true);
-  document.addEventListener("change", onFileInput, true);
+  window.addEventListener("input", onFileInput, true);
+  window.addEventListener("change", onFileInput, true);
 
   // 2) Drag & drop onto the chat.
   window.addEventListener("drop", event => {

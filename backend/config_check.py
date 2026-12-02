@@ -154,6 +154,30 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     problems.extend(admin_token_problems(env))
     if env.get("DEBUG", "").lower() == "true" and env.get("PUBLIC_BASE_URL", "").startswith("https://"):
         problems.append("DEBUG=true δεν επιτρέπεται σε δημόσια (HTTPS) εγκατάσταση")
+    problems.extend(production_problems(env))
+    return problems
+
+
+DEPLOYMENT_MODES = ("development", "production")
+
+
+def production_problems(env: dict[str, str]) -> list[str]:
+    """NEXGUARD_ENV=production: the settings a public deployment cannot run without. Development (the
+    default of `docker compose up`) is unchanged; its secrets are still strong (generated), never defaults."""
+    mode = (env.get("NEXGUARD_ENV") or "development").strip().lower()
+    if mode not in DEPLOYMENT_MODES:
+        return ["NEXGUARD_ENV πρέπει να είναι development ή production"]
+    if mode != "production":
+        return []
+    problems = []
+    if not (env.get("SIGNING_KEY") or "").strip():
+        problems.append("NEXGUARD_ENV=production: απαιτείται SIGNING_KEY (υπογεγραμμένες αποφάσεις για το extension)")
+    if env.get("DEBUG", "").lower() == "true":
+        problems.append("NEXGUARD_ENV=production: DEBUG=true δεν επιτρέπεται")
+    if env.get("FILE_SCAN_ALLOW_UNLIMITED", "").lower() == "true":
+        problems.append("NEXGUARD_ENV=production: FILE_SCAN_ALLOW_UNLIMITED=true δεν επιτρέπεται")
+    if not env.get("PUBLIC_BASE_URL", "").startswith("https://"):
+        problems.append("NEXGUARD_ENV=production: απαιτείται PUBLIC_BASE_URL=https://… (cookies Secure, σωστοί σύνδεσμοι)")
     return problems
 
 

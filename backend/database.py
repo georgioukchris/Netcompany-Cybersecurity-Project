@@ -14,6 +14,8 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 
+import runtime_secrets
+
 if TYPE_CHECKING:
     from psycopg_pool import ConnectionPool as Pool
 
@@ -22,8 +24,9 @@ try:
 except ImportError:          # offline unit-test sandbox only; the Docker image always has it
     ConnectionPool = None
 
-# No built-in default credentials: DATABASE_URL must be provided (docker-compose builds it
-# from POSTGRES_PASSWORD, which the API validates at start-up).
+# No built-in default credentials: DATABASE_URL must be provided, or built by runtime_secrets from
+# DB_HOST + APP_DB_PASSWORD(_FILE) (docker-compose); the API validates the password at start-up.
+runtime_secrets.apply()          # idempotent (also applied on import)
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 # Connection pool: connections are opened once and reused instead of one new PostgreSQL connection

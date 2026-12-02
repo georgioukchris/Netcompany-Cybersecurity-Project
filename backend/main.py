@@ -3,6 +3,7 @@
 The endpoints live in api/ (one router per area). This file only wires the application:
 lifespan (config check + database), error handlers, middlewares, routers and static pages.
 """
+import runtime_secrets  # noqa: F401 - FIRST: NAME_FILE secrets (bootstrap volume) -> environment on import
 import asyncio
 import logging
 import os
@@ -24,6 +25,7 @@ import config_check
 import limits
 import retention
 import security_log
+import signing
 import state
 from api import (
     routes_admin,
@@ -75,6 +77,9 @@ def prepare_database(attempts: int = 1) -> bool:
 async def lifespan(_: FastAPI):
     # Secure defaults: refuse to start with placeholder / weak secrets.
     config_check.enforce()
+    if not signing.enabled():
+        logger.warning("SIGNING_KEY is not set: scan verdicts and the extension policy are NOT signed. "
+                       "`docker compose up` generates one; set it in .env for other deployments.")
     if security_log.configure_forwarding():
         logger.info("Security events are also forwarded to the SIEM (SECURITY_LOG_SYSLOG).")
     await run_in_threadpool(prepare_database, 15)   # up to ~30 s while PostgreSQL starts

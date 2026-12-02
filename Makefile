@@ -1,7 +1,7 @@
 # Developer shortcuts. Run from the repository root.
 PY ?= python3
 
-.PHONY: help setup env up down logs backup restore package test test-backend test-extension lint audit version extension
+.PHONY: help setup env up down logs admin-password backup backup-secrets restore package test test-backend test-extension lint audit version extension
 
 help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -9,11 +9,14 @@ help:            ## List the targets
 setup:           ## Install backend dev dependencies into the current Python environment
 	$(PY) -m pip install -r backend/requirements-dev.txt
 
-env:             ## Create / complete .env with random secrets (never changes an existing value)
+env:             ## Optional: write all secrets into .env (never changes an existing value); not needed for `up`
 	@$(PY) scripts/init_env.py
 
-up:              ## Build and start the stack (db + backend)
+up:              ## Build and start the stack (secrets bootstrap + db + migrate + backend); no .env needed
 	docker compose up -d --build
+
+admin-password:  ## Development: the generated password of admin@nexguard.local
+	@docker compose exec backend cat /run/nexguard-secrets/admin_password && echo
 
 down:            ## Stop the stack (data volume is kept)
 	docker compose down
@@ -29,6 +32,14 @@ backup:          ## Encrypted database backup into backups/ (needs BACKUP_PASSPH
 	  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out $$f \
 	  && test -s $$f && openssl dgst -sha256 -r $$f | cut -d' ' -f1 > $$f.sha256 \
 	  && echo "Backup: $$f (+ .sha256)" || (rm -f $$f $$f.sha256; echo "Backup FAILED"; exit 1)
+
+backup-secrets:  ## Encrypted copy of the generated secrets volume into backups/ (needs BACKUP_PASSPHRASE)
+	@test -n "$$BACKUP_PASSPHRASE" || (echo 'Set BACKUP_PASSPHRASE first' && exit 1)
+	@mkdir -p backups
+	@f=backups/nexguard-secrets-$$(date +%Y%m%d-%H%M%S).tar.enc; umask 077; \
+	docker compose run --rm --no-deps --cap-add DAC_READ_SEARCH --entrypoint sh bootstrap -c 'tar -C /run/nexguard-secrets -cf - .' \
+	  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE -out $$f \
+	  && test -s $$f && echo "Secrets backup: $$f" || (rm -f $$f; echo "Secrets backup FAILED"; exit 1)
 
 restore:         ## Restore an encrypted backup (REPLACES current data): make restore FILE=backups/x.dump.enc CONFIRM=yes
 	@test -n "$(FILE)" -a -f "$(FILE)" || (echo "usage: make restore FILE=backups/<name>.dump.enc CONFIRM=yes" && exit 1)

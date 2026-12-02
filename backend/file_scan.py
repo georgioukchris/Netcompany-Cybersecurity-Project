@@ -203,26 +203,66 @@ def _ooxml_text(zf: zipfile.ZipFile, members: list[str], text_tags: set[str], pa
     return "".join(out)
 
 
+# Parts of an OOXML package that only describe looks or structure (no user text). Every OTHER XML part
+# is read too (comments, text boxes, SmartArt, charts, custom properties, customXml, sheet names, slide
+# masters ...): a value hidden in a part the extractor skipped would otherwise leave with the original
+# file unchecked (audit 2026-12).
+_OOXML_LAYOUT_PART = re.compile(
+    r"(?:^\[Content_Types\]\.xml$|(?:^|/)_rels/|/(?:styles|stylesWithEffects|theme\d*|fontTable|settings|webSettings|"
+    r"numbering|calcChain|presProps|viewProps|tableStyles|printerSettings\d*)\.xml$|/theme/)", re.I)
+# Embedded objects (another workbook / document / OLE blob, ActiveX, VBA): their content cannot be
+# inspected from here, so a package that carries one is not inspectable as a whole.
+_OOXML_EMBEDDED_PART = re.compile(r"(?:^|/)(?:embeddings|activeX)/|(?:^|/)vbaProject\.bin$", re.I)
+
+
+def _ooxml_guard(zf: zipfile.ZipFile) -> None:
+    if any(_OOXML_EMBEDDED_PART.search(n) for n in zf.namelist()):
+        raise FileInspectionError("embedded_object", "Το έγγραφο περιέχει ενσωματωμένο αρχείο ή αντικείμενο που δεν "
+                                                     "μπορεί να ελεγχθεί.")
+
+
+def _ooxml_other_parts_text(zf: zipfile.ZipFile, already: set[str]) -> str:
+    """All text of the XML parts the specific extractor did not read (layout-only parts excepted)."""
+    out: list[str] = []
+    for name in sorted(zf.namelist()):
+        if name in already or not name.lower().endswith(".xml") or _OOXML_LAYOUT_PART.search(name):
+            continue
+        root = _xml_root(_read_member(zf, name))
+        texts = [t.strip() for t in root.itertext() if t and t.strip()]
+        # Attribute values can carry text too (sheet / defined names, alt text of pictures, custom properties).
+        for el in root.iter():
+            texts += [v.strip() for k, v in el.attrib.items()
+                      if v and v.strip() and _local(k) in {"name", "descr", "title", "val"} and not v.strip().isdigit()]
+        if texts:
+            out.append("\n".join(texts))
+    return "\n".join(out)
+
+
 def _docx_text(data: bytes) -> str:
     zf = _safe_zip(data)
+    _ooxml_guard(zf)
     names = zf.namelist()
     members = [n for n in names if re.fullmatch(
         r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", n)]
     members += [n for n in names if n == "docProps/core.xml"]
-    return _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title", "subject", "description",
+    text = _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title", "subject", "description",
                                      "keywords"}, {"p", "br", "cr"})
+    return text + "\n" + _ooxml_other_parts_text(zf, set(members))
 
 
 def _pptx_text(data: bytes) -> str:
     zf = _safe_zip(data)
+    _ooxml_guard(zf)
     names = zf.namelist()
     members = sorted(n for n in names if re.fullmatch(r"ppt/(slides/slide|notesSlides/notesSlide)\d+\.xml", n))
     members += [n for n in names if n == "docProps/core.xml"]
-    return _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title"}, {"p", "br"})
+    text = _ooxml_text(zf, members, {"t", "creator", "lastModifiedBy", "title"}, {"p", "br"})
+    return text + "\n" + _ooxml_other_parts_text(zf, set(members))
 
 
 def _xlsx_text(data: bytes) -> str:
     zf = _safe_zip(data)
+    _ooxml_guard(zf)
     names = set(zf.namelist())
     shared: list[str] = []
     if "xl/sharedStrings.xml" in names:
@@ -254,8 +294,11 @@ def _xlsx_text(data: bytes) -> str:
                 cells.append(value)
             out.append("\t".join(cells))
         out.append("\n")
+    read = set(sheets) | {"xl/sharedStrings.xml"}
     if "docProps/core.xml" in names:
         out.append(_ooxml_text(zf, ["docProps/core.xml"], {"creator", "lastModifiedBy", "title"}, set()))
+        read.add("docProps/core.xml")
+    out.append(_ooxml_other_parts_text(zf, read))
     return "\n".join(out)
 
 

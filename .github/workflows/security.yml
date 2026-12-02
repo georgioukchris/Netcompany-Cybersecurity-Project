@@ -81,3 +81,63 @@ jobs:
         run: |
           docker build -t nexguard:ci .
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL nexguard:ci
+
+  # The primary fresh-install path, exactly as a user runs it: no .env, `docker compose up --build`.
+  # Then restart (data and secrets must survive `down` / `up`) and check the security properties.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - name: Fresh start without .env
+        run: |
+          test ! -e .env
+          docker compose up -d --build --wait --wait-timeout 300
+          docker compose ps
+          docker compose logs bootstrap migrate
+      - name: Pages, health and readiness
+        run: |
+          for path in / /login/ /health /health/ready; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8000$path")
+            echo "$path -> $code"; test "$code" = 200
+          done
+          # Dashboards need a session: they redirect to /login/.
+          for path in /app/ /admin/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8000$path")
+            echo "$path -> $code"; test "$code" = 303
+          done
+      - name: Generated first admin can sign in (password step; MFA set-up follows)
+        run: |
+          pw=$(docker compose exec -T backend cat /run/nexguard-secrets/admin_password)
+          body=$(python3 -c 'import json,sys; print(json.dumps({"email":"admin@nexguard.local","password":sys.argv[1]}))' "$pw")
+          answer=$(curl -s -H 'Content-Type: application/json' -H 'Origin: http://localhost:8000' -d "$body" http://localhost:8000/api/auth/login)
+          echo "$answer" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("mfa") == "setup", d.get("detail"); print("admin sign-in: MFA set-up required (ok)")'
+      - name: Secret separation and least privilege
+        run: |
+          # The API cannot read the database owner password; PostgreSQL is not published on the host.
+          # (`if` and not `!`: bash -e ignores the status of a negated command)
+          if docker compose exec -T backend cat /run/nexguard-secrets/postgres_password; then exit 1; fi
+          if docker compose port db 5432; then exit 1; fi
+          test -z "$(docker compose exec -T backend printenv POSTGRES_PASSWORD)"
+          docker compose exec -T db psql -U ai_shield -d ai_shield -Atc "SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = 'nexguard_app'" | grep -qx 'f|f'
+      - name: Restart keeps data and secrets
+        run: |
+          docker compose exec -T db psql -U ai_shield -d ai_shield -Atc "SELECT COUNT(*) FROM app_users" > before.txt
+          sha_before=$(docker compose exec -T backend sha256sum /run/nexguard-secrets/data_encryption_key)
+          docker compose down
+          docker compose up -d --build --wait --wait-timeout 300
+          docker compose logs bootstrap | grep -q "DATA_ENCRYPTION_KEY: kept"
+          test "$(docker compose exec -T backend sha256sum /run/nexguard-secrets/data_encryption_key)" = "$sha_before"
+          docker compose exec -T db psql -U ai_shield -d ai_shield -Atc "SELECT COUNT(*) FROM app_users" | diff - before.txt
+          curl -fsS http://localhost:8000/health/ready
+      - name: Production mode refuses to generate secrets
+        run: |
+          # A separate project = an empty secrets volume, as on a new production host.
+          if NEXGUARD_ENV=production docker compose -p nexguard-prodcheck run --rm --no-deps bootstrap; then exit 1; fi
+          docker compose -p nexguard-prodcheck down -v
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Clean up (CI only; never part of a normal start or upgrade)
+        if: always()
+        run: docker compose down -v

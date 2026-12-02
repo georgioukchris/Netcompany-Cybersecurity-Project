@@ -43,6 +43,11 @@ If the backend cannot be reached, the extension is not enrolled, or anything in 
 (NO SCAN — NO SEND). Before sending, the guard waits for the site's editor to settle and checks that exactly the
 checked text is in the composer; if the text changed, nothing is sent.
 
+The content script is injected at `document_start` and listens on `window` in the capture phase, so it is in place
+before the AI site's own scripts run and before any listener the site registers on `document` or its elements.
+Every editable element counts as a composer (`contenteditable` = `true`, empty or `plaintext-only`, `textarea`,
+`role=textbox`), so an editor that none of the site selectors match is still guarded.
+
 ## Attached files
 
 Every file attached by picker, drag & drop or paste (including screenshots) is held and sent only to the NexGuard
