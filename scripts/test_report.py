@@ -52,7 +52,8 @@ def main() -> None:
     ap.add_argument("--node", help="TAP output of node --test")
     args = ap.parse_args()
     results = json.loads(Path(args.report).read_text(encoding="utf-8"))
-    node = node_results(Path(args.node).read_text(encoding="utf-8")) if args.node else []
+    # The node step does not run when pytest already failed; the report must still show the pytest results.
+    node = node_results(Path(args.node).read_text(encoding="utf-8")) if args.node and Path(args.node).is_file() else []
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     try:
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"],  # noqa: S607 - git from PATH (CI runner)

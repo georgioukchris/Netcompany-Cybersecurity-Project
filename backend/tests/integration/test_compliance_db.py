@@ -95,14 +95,15 @@ def test_retention_purge_removes_expired_items(real_database):
 def test_end_to_end_over_http(api, monkeypatch):
     monkeypatch.setenv("COMPLIANCE_MFA", "optional")
     admin_row = api.new_user("admin")
-    legal_row, auditor_row = api.new_user(), api.new_user()
+    legal_row, auditor_row, dpo_row = api.new_user(), api.new_user(), api.new_user()
     admin = api.sign_in(admin_row["email"])
     slug = unique_email("org").split("@")[0].replace(".", "-").replace("_", "-").lower()[:30]
     assert admin.post("/api/v1/compliance/tenants", json={"slug": slug, "name": "Org"}).status_code == 201
     base = f"/api/v1/compliance/t/{slug}"
-    for email, role in ((legal_row["email"], "legal_reviewer"), (auditor_row["email"], "internal_auditor")):
+    for email, role in ((legal_row["email"], "legal_reviewer"), (auditor_row["email"], "internal_auditor"),
+                        (dpo_row["email"], "dpo")):
         assert admin.post(f"{base}/members", json={"email": email, "role": role}).status_code == 201
-    legal, auditor = api.sign_in(legal_row["email"]), api.sign_in(auditor_row["email"])
+    legal, auditor, dpo = api.sign_in(legal_row["email"]), api.sign_in(auditor_row["email"]), api.sign_in(dpo_row["email"])
     outsider = api.sign_in(api.new_user()["email"])
     assert outsider.get(f"{base}/overview").status_code == 404
 
@@ -130,11 +131,16 @@ def test_end_to_end_over_http(api, monkeypatch):
     rows = {r["id"]: r for r in admin.get(f"{base}/requirements?framework=gdpr").json()["requirements"]}
     assert rows["GDPR-32"]["status"] == "VERIFIED" and rows["GDPR-44"]["applies"] is None   # transfers: unanswered
 
-    created = admin.post(f"{base}/registers/gdpr_breach", json={"data": {
-        "title": "Λάθος αποστολή", "detected_at": "2026-12-01T09:00:00Z", "description": "x", "risk": "risk"}})
+    # Breaches are a sensitive register: the compliance admin (no "sensitive" permission) can neither create nor
+    # see them; the DPO can, and sees the 72-hour deadline.
+    breach = {"data": {"title": "Λάθος αποστολή", "detected_at": "2026-12-01T09:00:00Z", "description": "x",
+                       "risk": "risk"}}
+    assert admin.post(f"{base}/registers/gdpr_breach", json=breach).status_code == 403
+    created = dpo.post(f"{base}/registers/gdpr_breach", json=breach)
     assert created.status_code == 201
-    ov = admin.get(f"{base}/overview").json()
-    assert any(d["key"] == "breach_dpa" for d in ov["deadlines"])
+    assert any(d["key"] == "breach_dpa" for d in dpo.get(f"{base}/overview").json()["deadlines"])
+    assert not any(d["key"] == "breach_dpa" for d in admin.get(f"{base}/overview").json()["deadlines"])
+    assert admin.get(f"{base}/records/{created.json()['id']}").status_code == 404
 
     csv = admin.get(f"{base}/reports/unified.csv")
     assert csv.status_code == 200 and "GDPR-32" in csv.text
