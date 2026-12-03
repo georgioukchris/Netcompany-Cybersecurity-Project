@@ -10,7 +10,7 @@ import pytest
 from dlp import file_scan as fs
 from dlp.policy import evaluate_policy
 from dlp.scanner import scan_prompt
-from security.helpers import AFM, CARD, IBAN
+from security.helpers import AFM, CARD, IBAN, each
 
 SENSITIVE = f"Πελάτης Μαρία, ΑΦΜ {AFM}, IBAN {IBAN}, κάρτα {CARD}"
 
@@ -86,39 +86,41 @@ def make_pptx(text):
 
 
 # ------------------------------------------------------------------ supported types
-@pytest.mark.parametrize("case", [
-    {"desc": "PDF with text", "name": "a.pdf", "build": lambda: make_pdf(f"IBAN {IBAN} AFM {AFM}"), "kind": "pdf"},
-    {"desc": "DOCX", "name": "a.docx", "build": lambda: make_docx(SENSITIVE), "kind": "docx"},
-    {"desc": "XLSX (card stored as a number)", "name": "a.xlsx", "build": lambda: make_xlsx([["name", "card"], ["Maria", int(CARD)]]), "kind": "xlsx"},
-    {"desc": "PPTX", "name": "a.pptx", "build": lambda: make_pptx(f"IBAN {IBAN}"), "kind": "pptx"},
-    {"desc": "CSV", "name": "a.csv", "build": lambda: f"name,afm\nMaria,{AFM}\n".encode(), "kind": "csv"},
-    {"desc": "TXT (UTF-8 Greek)", "name": "a.txt", "build": lambda: SENSITIVE.encode("utf-8"), "kind": "txt"},
-    {"desc": "TXT (UTF-16 with BOM)", "name": "a.txt", "build": lambda: SENSITIVE.encode("utf-16"), "kind": "txt"},
-    {"desc": "JSON", "name": "a.json", "build": lambda: json.dumps({"iban": IBAN}).encode(), "kind": "json"},
-    {"desc": "XML (value in attribute)", "name": "a.xml", "build": lambda: f'<c iban="{IBAN}"><n>Maria</n></c>'.encode(), "kind": "xml"},
-])
-def test_supported_documents_are_extracted_and_scanned(case):
+def test_supported_documents_are_extracted_and_scanned():
     """Each supported document type is detected by content, its text extracted and scanned.
     Expected: correct kind, sensitive data found (not ALLOW)"""
-    r, act = decide(case["build"](), case["name"])
-    assert r["kind"] == case["kind"]
-    assert act in ("BLOCK", "WARN", "REDACT")
+    def check(case):
+        r, act = decide(case["build"](), case["name"])
+        assert r["kind"] == case["kind"]
+        assert act in ("BLOCK", "WARN", "REDACT")
+    each([
+        {"desc": "PDF with text", "name": "a.pdf", "build": lambda: make_pdf(f"IBAN {IBAN} AFM {AFM}"), "kind": "pdf"},
+        {"desc": "DOCX", "name": "a.docx", "build": lambda: make_docx(SENSITIVE), "kind": "docx"},
+        {"desc": "XLSX (card stored as a number)", "name": "a.xlsx", "build": lambda: make_xlsx([["name", "card"], ["Maria", int(CARD)]]), "kind": "xlsx"},
+        {"desc": "PPTX", "name": "a.pptx", "build": lambda: make_pptx(f"IBAN {IBAN}"), "kind": "pptx"},
+        {"desc": "CSV", "name": "a.csv", "build": lambda: f"name,afm\nMaria,{AFM}\n".encode(), "kind": "csv"},
+        {"desc": "TXT (UTF-8 Greek)", "name": "a.txt", "build": lambda: SENSITIVE.encode("utf-8"), "kind": "txt"},
+        {"desc": "TXT (UTF-16 with BOM)", "name": "a.txt", "build": lambda: SENSITIVE.encode("utf-16"), "kind": "txt"},
+        {"desc": "JSON", "name": "a.json", "build": lambda: json.dumps({"iban": IBAN}).encode(), "kind": "json"},
+        {"desc": "XML (value in attribute)", "name": "a.xml", "build": lambda: f'<c iban="{IBAN}"><n>Maria</n></c>'.encode(), "kind": "xml"},
+    ], check)
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "PNG screenshot with a card number", "fmt": "PNG", "name": "s.png", "kind": "png"},
-    {"desc": "JPEG photo of a card number", "fmt": "JPEG", "name": "s.jpg", "kind": "jpeg"},
-    {"desc": "WEBP image of a card number", "fmt": "WEBP", "name": "s.webp", "kind": "webp"},
-])
-def test_images_are_ocr_scanned(case):
+def test_images_are_ocr_scanned():
     """Images are read with local OCR and the text goes through the DLP policy.
     Expected: card found -> BLOCK"""
-    if not fs.ocr_available():
-        pytest.skip("tesseract not installed")
-    data, _ = text_image("Card 4111 1111 1111 1111", case["fmt"])
-    r, act = decide(data, case["name"])
-    assert r["kind"] == case["kind"] and r.get("ocr")
-    assert act == "BLOCK"
+    def check(case):
+        if not fs.ocr_available():
+            pytest.skip("tesseract not installed")
+        data, _ = text_image("Card 4111 1111 1111 1111", case["fmt"])
+        r, act = decide(data, case["name"])
+        assert r["kind"] == case["kind"] and r.get("ocr")
+        assert act == "BLOCK"
+    each([
+        {"desc": "PNG screenshot with a card number", "fmt": "PNG", "name": "s.png", "kind": "png"},
+        {"desc": "JPEG photo of a card number", "fmt": "JPEG", "name": "s.jpg", "kind": "jpeg"},
+        {"desc": "WEBP image of a card number", "fmt": "WEBP", "name": "s.webp", "kind": "webp"},
+    ], check)
 
 
 def test_scanned_pdf_is_ocr_scanned():
@@ -186,15 +188,16 @@ BLOCK_CASES = [
 ]
 
 
-@pytest.mark.parametrize("case", BLOCK_CASES)
-def test_uninspectable_files_are_blocked(case):
+def test_uninspectable_files_are_blocked():
     """Files that cannot be inspected completely or safely are rejected (NO SCAN - NO SEND).
     Expected: FileInspectionError with the given code"""
-    if case["code"] == "unreadable" and case["name"].endswith(".png") and not fs.ocr_available():
-        pytest.skip("tesseract not installed")
-    with pytest.raises(fs.FileInspectionError) as e:
-        fs.inspect_file(case["data"](), case["name"])
-    assert e.value.code == case["code"]
+    def check(case):
+        if case["code"] == "unreadable" and case["name"].endswith(".png") and not fs.ocr_available():
+            pytest.skip("tesseract not installed")
+        with pytest.raises(fs.FileInspectionError) as e:
+            fs.inspect_file(case["data"](), case["name"])
+        assert e.value.code == case["code"]
+    each(BLOCK_CASES, check)
 
 
 def test_image_decompression_bomb_blocked():

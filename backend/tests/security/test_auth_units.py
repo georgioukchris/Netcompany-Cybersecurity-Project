@@ -5,6 +5,7 @@ from typing import ClassVar
 import pytest
 
 from identity import auth
+from security.helpers import each
 
 PASSWORD = "Unit-Test-Passw0rd!!"
 
@@ -23,12 +24,13 @@ def test_verify_password(stored, case):
     assert auth.verify_password(case["password"], stored) is case["ok"]
 
 
-@pytest.mark.parametrize("bad", [None, "", "scrypt$bad", "bcrypt$16384$8$1$c2FsdA$aGFzaA", "scrypt$x$8$1$c2FsdA$aGFzaA",
-                                 "scrypt$16384$8$1$!!!$!!!"])
-def test_malformed_or_missing_hash_never_matches(bad):
+def test_malformed_or_missing_hash_never_matches():
     """No account (None), a damaged or foreign hash: always False, never an exception.
     Expected: False"""
-    assert auth.verify_password(PASSWORD, bad) is False
+    def check(bad):
+        assert auth.verify_password(PASSWORD, bad) is False
+    each([None, "", "scrypt$bad", "bcrypt$16384$8$1$c2FsdA$aGFzaA", "scrypt$x$8$1$c2FsdA$aGFzaA",
+                                     "scrypt$16384$8$1$!!!$!!!"], check)
 
 
 def test_no_account_still_does_the_hash_work(monkeypatch):

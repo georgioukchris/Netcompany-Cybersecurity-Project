@@ -4,11 +4,10 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 from identity import auth
-from security.helpers import schema_sql
+from security.helpers import schema_sql, each
 from api import routes_account, routes_users
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -106,6 +105,7 @@ def test_user_can_download_own_data(monkeypatch):
     expect_status(lambda: routes_account.my_data(req(method="GET")), 401)
 
 
-@pytest.mark.parametrize("key", ["account", "sessions", "incidents", "account_activity", "mfa_enabled_at"])
-def test_export_has_every_part(key):
-    assert key in DATA
+def test_export_has_every_part():
+    def check(key):
+        assert key in DATA
+    each(["account", "sessions", "incidents", "account_activity", "mfa_enabled_at"], check)

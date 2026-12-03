@@ -3,13 +3,13 @@
 import re
 from pathlib import Path
 
-import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 from observability import event_catalog
 from observability import metrics
 from observability import security_log
 from api import routes_metrics, services
+from security.helpers import each
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -51,8 +51,9 @@ def test_metrics_endpoint_needs_its_token(monkeypatch):
     assert b"nexguard_up 1" in r.body and b"nexguard_build_info" in r.body
 
 
-@pytest.mark.parametrize("value", ['a"b', "a\\b"])
-def test_label_values_are_escaped(value):
-    metrics.reset()
-    metrics.inc("t_total", "test", kind=value)
-    assert value.replace("\\", "\\\\").replace('"', '\\"') in metrics.render()
+def test_label_values_are_escaped():
+    def check(value):
+        metrics.reset()
+        metrics.inc("t_total", "test", kind=value)
+        assert value.replace("\\", "\\\\").replace('"', '\\"') in metrics.render()
+    each(['a"b', "a\\b"], check)

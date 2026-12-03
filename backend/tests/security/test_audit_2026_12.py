@@ -22,6 +22,7 @@ from dlp import file_scan  # noqa: E402
 from core import runtime_secrets  # noqa: E402
 from dlp.policy import evaluate_policy  # noqa: E402
 from dlp.scanner import scan_prompt  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 CARD_SPACED = "4111 1111 1111 1111"
 OPENAI_KEY = "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zQ7rT0uV3"
@@ -82,17 +83,18 @@ def test_encoded_blob_entity_replaces_the_whole_blob():
     assert any(e["start"] <= text.index(blob) and e["end"] >= text.index(blob) + len(blob) for e in ents)
 
 
-@pytest.mark.parametrize("text", [
-    "sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    "commit 3a7bd3e2360a3d29eea436fcfb7e44c735d117c4 fixed it",
-    "https://example.com/search?q=hello%20world%20and%20more%20words&lang=el",
-    "Tom &amp; Jerry &lt;3 &quot;classic&quot; cartoons from the forties",
-    "uuid 123e4567-e89b-12d3-a456-426614174000 and color #ff00ff",
-])
-def test_ordinary_encoded_text_is_not_blocked(text):
+def test_ordinary_encoded_text_is_not_blocked():
     """F-01: hashes, ids, ordinary URLs and HTML text are not flagged (no new false BLOCK).
     Expected: not BLOCK"""
-    assert action(text) != "BLOCK"
+    def check(text):
+        assert action(text) != "BLOCK"
+    each([
+        "sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "commit 3a7bd3e2360a3d29eea436fcfb7e44c735d117c4 fixed it",
+        "https://example.com/search?q=hello%20world%20and%20more%20words&lang=el",
+        "Tom &amp; Jerry &lt;3 &quot;classic&quot; cartoons from the forties",
+        "uuid 123e4567-e89b-12d3-a456-426614174000 and color #ff00ff",
+    ], check)
 
 
 def test_many_decodable_blobs_cannot_push_a_secret_past_the_bound():

@@ -3,19 +3,20 @@ import json
 import logging
 import socket
 
-import pytest
 
 from core import config_check
 from observability import security_log
+from security.helpers import each
 
 
-@pytest.mark.parametrize("case", [{"v": "udp://siem.local:514", "ok": True, "desc": "udp"},
-                                  {"v": "tcp://10.0.0.5:6514", "ok": True, "desc": "tcp"},
-                                  {"v": "http://siem.local", "ok": False, "desc": "wrong scheme"},
-                                  {"v": "udp://", "ok": False, "desc": "no host"}])
-def test_syslog_target_is_validated_at_startup(case):
-    problems = config_check.validate_environment({"SECURITY_LOG_SYSLOG": case["v"]})
-    assert (not any("SECURITY_LOG_SYSLOG" in p for p in problems)) == case["ok"]
+def test_syslog_target_is_validated_at_startup():
+    def check(case):
+        problems = config_check.validate_environment({"SECURITY_LOG_SYSLOG": case["v"]})
+        assert (not any("SECURITY_LOG_SYSLOG" in p for p in problems)) == case["ok"]
+    each([{"v": "udp://siem.local:514", "ok": True, "desc": "udp"},
+                                      {"v": "tcp://10.0.0.5:6514", "ok": True, "desc": "tcp"},
+                                      {"v": "http://siem.local", "ok": False, "desc": "wrong scheme"},
+                                      {"v": "udp://", "ok": False, "desc": "no host"}], check)
 
 
 def test_events_reach_a_real_syslog_receiver_sanitized(monkeypatch):

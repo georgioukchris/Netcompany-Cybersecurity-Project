@@ -5,6 +5,7 @@ import pytest
 
 from core import crypto_box
 from identity import mfa
+from security.helpers import each
 
 
 def test_round_trip_and_ciphertext_is_not_the_secret():
@@ -68,14 +69,15 @@ def test_mfa_secret_is_stored_encrypted(monkeypatch):
     assert crypto_box.decrypt(store["secret"], "user_mfa:42") == secret
 
 
-@pytest.mark.parametrize("value", ["v1:!!!not-base64!!!", "v1:", "v1:AAAA"])
-def test_damaged_value_is_a_decrypt_error(value):
+def test_damaged_value_is_a_decrypt_error():
     """A damaged stored value is reported as DecryptError (not a crash with another error type),
     and counts as 'needs rewrite'.
     Expected: DecryptError; needs_rewrite True"""
-    with pytest.raises(crypto_box.DecryptError):
-        crypto_box.decrypt(value, "user_mfa:1")
-    assert crypto_box.needs_rewrite(value, "user_mfa:1")
+    def check(value):
+        with pytest.raises(crypto_box.DecryptError):
+            crypto_box.decrypt(value, "user_mfa:1")
+        assert crypto_box.needs_rewrite(value, "user_mfa:1")
+    each(["v1:!!!not-base64!!!", "v1:", "v1:AAAA"], check)
 
 
 class Rows(Conn):

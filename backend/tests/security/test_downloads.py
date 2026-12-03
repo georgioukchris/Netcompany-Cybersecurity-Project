@@ -12,6 +12,7 @@ fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 from api import routes_downloads  # noqa: E402
 from security.test_api_endpoints import expect_status  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -24,15 +25,16 @@ def unzip(browser):
     return zipfile.ZipFile(io.BytesIO(routes_downloads._extension_zip(browser)))
 
 
-@pytest.mark.parametrize("browser", ["chrome", "firefox"])
-def test_local_download_is_the_repository_build(browser):
+def test_local_download_is_the_repository_build():
     """No HTTPS deployment: the zip is the folder as it is (manifest at the root, no server file).
     Expected: same manifest, no nexguard-server.json"""
-    z = unzip(browser)
-    names = z.namelist()
-    assert "manifest.json" in names and "prompt-guard.js" in names and "nexguard-server.json" not in names
-    import extension_build
-    assert json.loads(z.read("manifest.json")) == extension_build.manifest(routes_downloads.EXTENSION_DIR, browser)
+    def check(browser):
+        z = unzip(browser)
+        names = z.namelist()
+        assert "manifest.json" in names and "prompt-guard.js" in names and "nexguard-server.json" not in names
+        import extension_build
+        assert json.loads(z.read("manifest.json")) == extension_build.manifest(routes_downloads.EXTENSION_DIR, browser)
+    each(["chrome", "firefox"], check)
 
 
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])

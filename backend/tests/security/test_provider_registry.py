@@ -6,9 +6,8 @@ import os
 import re
 from pathlib import Path
 
-import pytest
 
-from security.helpers import schema_sql
+from security.helpers import schema_sql, each
 
 from security import fastapi_shim
 
@@ -50,31 +49,34 @@ def test_init_sql_catalog_rows_match():
     assert rows == expected
 
 
-@pytest.mark.parametrize("browser", BROWSERS)
-def test_manifest_guards_every_registered_site(browser):
-    import extension_build
-    manifest = extension_build.manifest(ROOT / "browser-extension", browser)
-    expected = [m for p in REGISTRY for m in p["extension_matches"]]
-    content_matches = [m for cs in manifest["content_scripts"] for m in cs["matches"]]
-    assert sorted(set(content_matches)) == sorted(expected)
-    assert set(expected) <= set(manifest["host_permissions"])
+def test_manifest_guards_every_registered_site():
+    def check(browser):
+        import extension_build
+        manifest = extension_build.manifest(ROOT / "browser-extension", browser)
+        expected = [m for p in REGISTRY for m in p["extension_matches"]]
+        content_matches = [m for cs in manifest["content_scripts"] for m in cs["matches"]]
+        assert sorted(set(content_matches)) == sorted(expected)
+        assert set(expected) <= set(manifest["host_permissions"])
+    each(BROWSERS, check)
 
 
-@pytest.mark.parametrize("browser", BROWSERS)
-def test_prompt_guard_maps_every_site_to_its_key(browser):
-    js = (ROOT / "browser-extension" / "src" / "prompt-guard.js").read_text(encoding="utf-8")
-    mapping = js[js.index("const provider ="):js.index('"unknown-ai"')]
-    for p in REGISTRY:
-        assert f'? "{p["key"]}"' in mapping, p["key"]
-        for m in p["extension_matches"]:
-            host = m[len("https://"):-2]
-            assert f'"{host}"' in mapping, host
+def test_prompt_guard_maps_every_site_to_its_key():
+    def check(browser):
+        js = (ROOT / "browser-extension" / "src" / "prompt-guard.js").read_text(encoding="utf-8")
+        mapping = js[js.index("const provider ="):js.index('"unknown-ai"')]
+        for p in REGISTRY:
+            assert f'? "{p["key"]}"' in mapping, p["key"]
+            for m in p["extension_matches"]:
+                host = m[len("https://"):-2]
+                assert f'"{host}"' in mapping, host
+    each(BROWSERS, check)
 
 
-@pytest.mark.parametrize("browser", BROWSERS)
-def test_options_page_lists_every_registered_site(browser):
+def test_options_page_lists_every_registered_site():
     """The extension's settings page tells the user which AI sites are guarded.
     Expected: every catalog domain of the registry is listed there"""
-    html = (ROOT / "browser-extension" / "src" / "options.html").read_text(encoding="utf-8")
-    missing = [d for p in REGISTRY for d in p["catalog_domains"] if d not in html]
-    assert not missing, f"{browser}/options.html does not list: {missing}"
+    def check(browser):
+        html = (ROOT / "browser-extension" / "src" / "options.html").read_text(encoding="utf-8")
+        missing = [d for p in REGISTRY for d in p["catalog_domains"] if d not in html]
+        assert not missing, f"{browser}/options.html does not list: {missing}"
+    each(BROWSERS, check)

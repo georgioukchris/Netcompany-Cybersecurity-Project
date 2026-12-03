@@ -5,29 +5,32 @@ import pytest
 
 from core import config_check
 from core import retention
+from security.helpers import each
 
 
-@pytest.mark.parametrize("case", [
-    {"raw": None, "days": 365, "desc": "unset -> default 365"},
-    {"raw": "", "days": 365, "desc": "empty -> default 365"},
-    {"raw": "0", "days": 0, "desc": "0 -> keep everything"},
-    {"raw": "30", "days": 30, "desc": "minimum"},
-    {"raw": " 730 ", "days": 730, "desc": "spaces ignored"},
-])
-def test_valid_retention_values(case):
+def test_valid_retention_values():
     """DATA_RETENTION_DAYS accepts 0 or a whole number of days >= 30.
     Expected: the parsed value"""
-    assert retention.parse_days(case["raw"]) == case["days"]
+    def check(case):
+        assert retention.parse_days(case["raw"]) == case["days"]
+    each([
+        {"raw": None, "days": 365, "desc": "unset -> default 365"},
+        {"raw": "", "days": 365, "desc": "empty -> default 365"},
+        {"raw": "0", "days": 0, "desc": "0 -> keep everything"},
+        {"raw": "30", "days": 30, "desc": "minimum"},
+        {"raw": " 730 ", "days": 730, "desc": "spaces ignored"},
+    ], check)
 
 
-@pytest.mark.parametrize("case", [{"raw": r, "desc": f"rejected: {r!r}"} for r in ("3", "29", "-1", "1.5", "abc", "365d")])
-def test_invalid_retention_values_stop_the_server(case):
+def test_invalid_retention_values_stop_the_server():
     """A value that could wipe history by mistake (e.g. "3") or is not a number refuses start-up.
     Expected: ValueError and a config problem"""
-    with pytest.raises(ValueError):
-        retention.parse_days(case["raw"])
-    env = {"POSTGRES_PASSWORD": "Zq8!" * 10, "DATA_RETENTION_DAYS": case["raw"]}
-    assert any("DATA_RETENTION_DAYS" in p for p in config_check.validate_environment(env))
+    def check(case):
+        with pytest.raises(ValueError):
+            retention.parse_days(case["raw"])
+        env = {"POSTGRES_PASSWORD": "Zq8!" * 10, "DATA_RETENTION_DAYS": case["raw"]}
+        assert any("DATA_RETENTION_DAYS" in p for p in config_check.validate_environment(env))
+    each([{"raw": r, "desc": f"rejected: {r!r}"} for r in ("3", "29", "-1", "1.5", "abc", "365d")], check)
 
 
 def test_purge_statements_are_fixed_and_parameterised():

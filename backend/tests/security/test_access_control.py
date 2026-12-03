@@ -6,6 +6,7 @@ import pytest
 
 from identity import access
 from identity import credentials as cred
+from security.helpers import each
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
@@ -25,18 +26,19 @@ def test_no_identity_is_rejected():
     assert e.value.status == 401
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "empty", "value": ""}, {"desc": "old shared token", "value": "my_token"},
-    {"desc": "wrong prefix", "value": "ngx0." + "U" * 24 + "." + "s" * 43},
-    {"desc": "missing secret", "value": "ngx1." + "U" * 24},
-    {"desc": "short secret", "value": "ngx1." + "U" * 24 + ".abc"},
-    {"desc": "illegal characters", "value": "ngx1." + "U" * 24 + "." + "s" * 40 + "<script>"},
-    {"desc": "too long", "value": "Bearer ngx1." + "U" * 24 + "." + "s" * 300},
-])
-def test_malformed_credentials_rejected(case):
+def test_malformed_credentials_rejected():
     """Malformed or legacy credentials never reach the database lookup.
     Expected: None (rejected)"""
-    assert cred.parse_credential(case["value"]) is None
+    def check(case):
+        assert cred.parse_credential(case["value"]) is None
+    each([
+        {"desc": "empty", "value": ""}, {"desc": "old shared token", "value": "my_token"},
+        {"desc": "wrong prefix", "value": "ngx0." + "U" * 24 + "." + "s" * 43},
+        {"desc": "missing secret", "value": "ngx1." + "U" * 24},
+        {"desc": "short secret", "value": "ngx1." + "U" * 24 + ".abc"},
+        {"desc": "illegal characters", "value": "ngx1." + "U" * 24 + "." + "s" * 40 + "<script>"},
+        {"desc": "too long", "value": "Bearer ngx1." + "U" * 24 + "." + "s" * 300},
+    ], check)
 
 
 def test_valid_credential_accepted_and_team_bound_server_side():
@@ -49,20 +51,21 @@ def test_valid_credential_accepted_and_team_bound_server_side():
     assert c.kind == "install" and c.team == "Finance" and c.audit_id == "team:Finance"
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "wrong secret", "over": {}, "secret": "other", "code": "invalid"},
-    {"desc": "revoked install", "over": {"revoked_at": NOW}, "secret": None, "code": "revoked"},
-    {"desc": "expired credential", "over": {"expires_at": NOW - timedelta(seconds=1)}, "secret": None, "code": "expired"},
-    {"desc": "unknown install", "over": None, "secret": None, "code": "invalid"},
-])
-def test_rejected_install_states(case):
+def test_rejected_install_states():
     """Revoked, expired, unknown installs and wrong secrets are rejected.
     Expected: CredentialError with the given code"""
-    secret = cred.new_secret()
-    row = None if case["over"] is None else install_row(secret, **case["over"])
-    with pytest.raises(cred.CredentialError) as e:
-        cred.check_install(row, case["secret"] or secret, now=NOW)
-    assert e.value.code == case["code"]
+    def check(case):
+        secret = cred.new_secret()
+        row = None if case["over"] is None else install_row(secret, **case["over"])
+        with pytest.raises(cred.CredentialError) as e:
+            cred.check_install(row, case["secret"] or secret, now=NOW)
+        assert e.value.code == case["code"]
+    each([
+        {"desc": "wrong secret", "over": {}, "secret": "other", "code": "invalid"},
+        {"desc": "revoked install", "over": {"revoked_at": NOW}, "secret": None, "code": "revoked"},
+        {"desc": "expired credential", "over": {"expires_at": NOW - timedelta(seconds=1)}, "secret": None, "code": "expired"},
+        {"desc": "unknown install", "over": None, "secret": None, "code": "invalid"},
+    ], check)
 
 
 def test_reused_rotated_secret_revokes_install():
@@ -105,16 +108,17 @@ def test_secrets_are_stored_hashed_and_unique():
     assert len(cred.sha256("x")) == 64 and cred.sha256("x") != "x"
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "valid code normalised", "code": "abcd-efgh-jkmn-pqrs", "ok": True},
-    {"desc": "valid code without dashes", "code": "ABCDEFGHJKMNPQRS", "ok": False},
-    {"desc": "too short", "code": "ABCD-EFGH", "ok": False},
-    {"desc": "symbols", "code": "AB$D-EFGH-JKMN-PQRS", "ok": False},
-])
-def test_enrollment_code_format(case):
+def test_enrollment_code_format():
     """Enrolment codes must match the strict one-time-code format.
     Expected: accepted only in the XXXX-XXXX-XXXX-XXXX form"""
-    assert (cred.normalize_code(case["code"]) is not None) == case["ok"]
+    def check(case):
+        assert (cred.normalize_code(case["code"]) is not None) == case["ok"]
+    each([
+        {"desc": "valid code normalised", "code": "abcd-efgh-jkmn-pqrs", "ok": True},
+        {"desc": "valid code without dashes", "code": "ABCDEFGHJKMNPQRS", "ok": False},
+        {"desc": "too short", "code": "ABCD-EFGH", "ok": False},
+        {"desc": "symbols", "code": "AB$D-EFGH-JKMN-PQRS", "ok": False},
+    ], check)
 
 
 def test_old_secret_accepted_briefly_after_rotation():

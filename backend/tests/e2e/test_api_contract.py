@@ -5,7 +5,6 @@ When an API response changes, this fails until FakeApi follows, so the browser t
 testing the pages against what the server really sends."""
 import os
 
-import pytest
 
 from security import fastapi_shim
 
@@ -17,6 +16,7 @@ from api import routes_admin, routes_alerts, routes_account, routes_honeytokens,
 from security.test_api_endpoints import req  # noqa: E402
 
 from .test_frontend_browser import FakeApi, incident  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 NOW = "2026-11-30T10:00:00+00:00"
 
@@ -85,7 +85,8 @@ def test_public_config_contract():
     assert keys(routes_public.public_config()) == keys(fake("/api/public/config"))
 
 
-@pytest.mark.parametrize("path", ["/api/public/config", "/api/admin/incidents", "/api/admin/alerts", "/api/auth/mfa", "/api/policy",
-                                  "/api/providers", "/api/admin/safe-redirect", "/api/admin/honeytokens"])
-def test_every_contracted_endpoint_has_a_fixture(path):
-    assert fake(path)
+def test_every_contracted_endpoint_has_a_fixture():
+    def check(path):
+        assert fake(path)
+    each(["/api/public/config", "/api/admin/incidents", "/api/admin/alerts", "/api/auth/mfa", "/api/policy",
+                                      "/api/providers", "/api/admin/safe-redirect", "/api/admin/honeytokens"], check)

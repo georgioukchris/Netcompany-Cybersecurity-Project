@@ -23,6 +23,10 @@
   fake role headers, HTML comments, exfiltration links, authority claims). English, Greek and greeklish, on the
   look-alike-folded views. The receipt and the scan result name the signals (`injection_signals`), never text.
   Realistic cases: `tests/regression/data/injection_cases.json` (attacks + work text that must stay clean).
+- **Leaner, realistic tests.** 1,200 collected tests became about 600 with the same checks: case lists are
+  table-driven (`security.helpers.each`, all failing rows reported together) instead of one test per row. New
+  end-to-end corpus of realistic workplace prompts (`realistic_prompts.json`: action, finding types, values that
+  must not reach the AI, exact restore); version strings in tests follow the current release.
 - **Clean-up of leftovers.** Removed: the undocumented `DEMO_USER_*` start-up account (the old demo user;
   only `ADMIN_*` creates an account now), `make extension` / `package_extension.py --unpacked` (the source
   folder loads directly), unused constants (`POLICY_VERSION`, `ACTION_RANK`, `MAX_PENDING`, `SEP`), test-only

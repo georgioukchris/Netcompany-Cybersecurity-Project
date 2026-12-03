@@ -10,7 +10,7 @@ import pytest
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401  (fixture + helpers)
 from dlp import handoffs
 from core import state
-from security.helpers import expire_state
+from security.helpers import expire_state, each
 from dlp import honeytokens
 from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings
 from dlp.policy import evaluate_policy
@@ -21,31 +21,33 @@ REAL_FIND = honeytokens.find   # the db fixture stubs find(); the honeytoken tes
 
 
 # ================================================================== honeytokens: values
-@pytest.mark.parametrize("token_type", honeytokens.TYPES)
-def test_generated_value_is_realistic_and_detected_as_its_type(token_type):
+def test_generated_value_is_realistic_and_detected_as_its_type():
     """Every decoy passes the real validators and the scanner recognises it.
     Expected: entity of the same type"""
-    value = honeytokens.generate(token_type)
-    assert any(e["type"] == token_type for e in scan_prompt(f"στοιχεία: {value}")["entities"])
-    digits = "".join(c for c in value if c.isdigit())
-    if token_type == "AFM":
-        assert afm_ok(value)
-    if token_type == "IBAN":
-        assert iban_ok(value) and value.startswith("GR")
-    if token_type == "CREDIT_CARD":
-        assert luhn_ok(digits) and len(digits) == 16
+    def check(token_type):
+        value = honeytokens.generate(token_type)
+        assert any(e["type"] == token_type for e in scan_prompt(f"στοιχεία: {value}")["entities"])
+        digits = "".join(c for c in value if c.isdigit())
+        if token_type == "AFM":
+            assert afm_ok(value)
+        if token_type == "IBAN":
+            assert iban_ok(value) and value.startswith("GR")
+        if token_type == "CREDIT_CARD":
+            assert luhn_ok(digits) and len(digits) == 16
+    each(honeytokens.TYPES, check)
 
 
 def test_values_are_unique():
     assert len({honeytokens.generate("AFM") for _ in range(30)}) == 30
 
 
-@pytest.mark.parametrize("token_type", honeytokens.TYPES)
-def test_hint_does_not_reveal_the_value(token_type):
-    value = honeytokens.generate(token_type)
-    h = honeytokens.hint(token_type, value)
-    assert len([c for c in h if c.isalnum()]) <= max(4, len(h.split("@")[-1]) + 2)
-    assert honeytokens.CANONICAL[token_type](value) not in h
+def test_hint_does_not_reveal_the_value():
+    def check(token_type):
+        value = honeytokens.generate(token_type)
+        h = honeytokens.hint(token_type, value)
+        assert len([c for c in h if c.isalnum()]) <= max(4, len(h.split("@")[-1]) + 2)
+        assert honeytokens.CANONICAL[token_type](value) not in h
+    each(honeytokens.TYPES, check)
 
 
 # ================================================================== honeytokens: detection
@@ -150,11 +152,12 @@ def test_honeytoken_admin_api_returns_value_once_and_requires_admin(db, monkeypa
     assert out["value"] == "094014201" and created["actor"] == "admin@corp.gr"
 
 
-@pytest.mark.parametrize("bad", [{"token_type": "SSN", "label": "x doc"}, {"token_type": "AFM", "label": "ab"},
-                                 {"token_type": "AFM", "label": "\x00\x01 "}])
-def test_honeytoken_request_validation(bad):
-    with pytest.raises(pydantic.ValidationError):
-        schemas.HoneytokenCreateRequest(**bad)
+def test_honeytoken_request_validation():
+    def check(bad):
+        with pytest.raises(pydantic.ValidationError):
+            schemas.HoneytokenCreateRequest(**bad)
+    each([{"token_type": "SSN", "label": "x doc"}, {"token_type": "AFM", "label": "ab"},
+                                     {"token_type": "AFM", "label": "\x00\x01 "}], check)
 
 
 def test_honeytoken_value_never_reaches_the_logs(db, planted, monkeypatch, caplog):
@@ -268,10 +271,11 @@ def test_handoff_disabled_when_mode_off(db, memory_handoffs, monkeypatch):
         schemas.HandoffCreateRequest(prompt="x", provider_key="deepseek"), req(), client), 409)
 
 
-@pytest.mark.parametrize("token", ["short", "../../etc/passwd" + "a" * 20, "a" * 65, "abc def" + "x" * 20])
-def test_malformed_tokens_are_rejected(token):
-    with pytest.raises(pydantic.ValidationError):
-        schemas.HandoffRedeemRequest(token=token)
+def test_malformed_tokens_are_rejected():
+    def check(token):
+        with pytest.raises(pydantic.ValidationError):
+            schemas.HandoffRedeemRequest(token=token)
+    each(["short", "../../etc/passwd" + "a" * 20, "a" * 65, "abc def" + "x" * 20], check)
 
 
 def test_provider_status_takes_the_most_restrictive_domain(monkeypatch):

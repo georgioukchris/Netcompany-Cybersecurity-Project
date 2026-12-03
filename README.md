@@ -344,6 +344,11 @@ make test          # backend (pytest) + extension (node --test)
 make lint          # bandit + ruff
 ```
 
+About 600 tests, organised around how the product is used: realistic workplace prompts and pasted documents
+(`backend/tests/regression/data/realistic_prompts.json`, `injection_cases.json`), the API, the database, the
+pages in a real browser and the extension. Case lists are table-driven (`security.helpers.each`): one test
+checks every row and reports all failing rows together.
+
 Every CI run also publishes the full per-test results as the `security-test-results` artifact
 ([`docs/security/SECURITY_TEST_RESULTS.md`](docs/security/SECURITY_TEST_RESULTS.md) is the copy from the latest
 release). CI (`.github/workflows/security.yml`) also runs the pre-commit hooks, gitleaks, pip-audit, the PostgreSQL

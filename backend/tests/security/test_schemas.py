@@ -7,6 +7,7 @@ from security import fastapi_shim
 
 fastapi_shim.install()
 from api import schemas  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 PROVIDER_MODELS = [
     lambda key: schemas.ShadowPromptScanRequest(prompt="γεια", provider_key=key),
@@ -20,23 +21,25 @@ def test_every_supported_provider_is_accepted_and_normalised(make, key):
     assert make(f"  {key.upper()} ").provider_key == key
 
 
-@pytest.mark.parametrize("make", PROVIDER_MODELS)
-def test_unknown_provider_error_lists_all_supported_ones(make):
-    with pytest.raises(ValidationError) as err:
-        make("unknown-ai")
-    message = str(err.value)
-    assert "Μη υποστηριζόμενος AI provider" in message
-    assert all(key in message for key in schemas.SUPPORTED_AI_PROVIDERS)
+def test_unknown_provider_error_lists_all_supported_ones():
+    def check(make):
+        with pytest.raises(ValidationError) as err:
+            make("unknown-ai")
+        message = str(err.value)
+        assert "Μη υποστηριζόμενος AI provider" in message
+        assert all(key in message for key in schemas.SUPPORTED_AI_PROVIDERS)
+    each(PROVIDER_MODELS, check)
 
 
-@pytest.mark.parametrize(("payload", "model"), [
-    ({"prompt": "γεια", "provider_key": "chatgpt", "team_label": "HR"}, schemas.ShadowPromptScanRequest),
-    ({"content_base64": "QUJDRA==", "provider_key": "claude", "team_label": "HR"}, schemas.ShadowFileScanRequest),
-    ({"domain": "chatgpt.com", "install_id": "abcdefgh1234", "team_label": "Finance"}, schemas.ShadowEventRequest),
-])
-def test_removed_fields_from_old_extensions_are_ignored(payload, model):
-    body = model(**payload)
-    assert not hasattr(body, "team_label") and not hasattr(body, "install_id")
+def test_removed_fields_from_old_extensions_are_ignored():
+    def check(payload, model):
+        body = model(**payload)
+        assert not hasattr(body, "team_label") and not hasattr(body, "install_id")
+    each([
+        ({"prompt": "γεια", "provider_key": "chatgpt", "team_label": "HR"}, schemas.ShadowPromptScanRequest),
+        ({"content_base64": "QUJDRA==", "provider_key": "claude", "team_label": "HR"}, schemas.ShadowFileScanRequest),
+        ({"domain": "chatgpt.com", "install_id": "abcdefgh1234", "team_label": "Finance"}, schemas.ShadowEventRequest),
+    ], check)
 
 
 def test_team_label_rules():

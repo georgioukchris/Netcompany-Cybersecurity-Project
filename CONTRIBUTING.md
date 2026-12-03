@@ -21,6 +21,8 @@ Layout and extension points (new endpoint, AI provider, detector): see [`docs/ar
   Chrome and Firefox. Store packages drop the other browser's keys (`FOREIGN_KEYS` in
   `backend/extension_build.py`). New guarded site: add it to `config/providers.json`, then to `manifest.json`
   (`host_permissions` + `content_scripts`); the provider-registry test names anything left out.
+- Tests: a list of cases is one table-driven test (`security.helpers.each`), not one test per row; prefer
+  realistic inputs (a real-looking prompt or document) over bare values.
 - Every new endpoint is listed in `backend/tests/security/api_surface.json` with its auth dependency.
 - CI (`.github/workflows/security.yml`) must be green before merging: pre-commit hooks (incl. ruff with the
   rules in `ruff.toml`), pyright, ESLint, actionlint, hadolint, gitleaks, pip-audit, bandit, pytest (with

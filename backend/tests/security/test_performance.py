@@ -6,6 +6,7 @@ import pytest
 
 from dlp import scanner
 from dlp.scanner import scan_prompt
+from security.helpers import each
 
 NORMAL = "Καλημέρα, θα ήθελα ένα email για τη συνάντηση της Τρίτης με τον πελάτη. "
 
@@ -26,12 +27,13 @@ ADVERSARIAL = [*string.digits[:3], "a", "!", "_", "`", "{", "1,", "1/", "1 ", "a
               "AKIA", "eyJ", "server=a;", "λ ", "διάγνωση ", "1\u2063", "\u200b", "a\"+\""]
 
 
-@pytest.mark.parametrize("case", [{"unit": u, "desc": f"20k chars of {u!r}"} for u in ADVERSARIAL])
-def test_adversarial_shapes_under_one_second(case):
+def test_adversarial_shapes_under_one_second():
     """Worst-case repeated patterns (former catastrophic-backtracking triggers) stay linear.
     Expected: < 1.0 s"""
-    u = case["unit"]
-    assert timed((u * (20000 // len(u) + 1))[:20000]) < 1.0
+    def check(case):
+        u = case["unit"]
+        assert timed((u * (20000 // len(u) + 1))[:20000]) < 1.0
+    each([{"unit": u, "desc": f"20k chars of {u!r}"} for u in ADVERSARIAL], check)
 
 
 def test_100k_text_is_linear():

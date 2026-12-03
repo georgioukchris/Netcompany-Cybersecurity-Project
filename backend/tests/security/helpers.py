@@ -39,3 +39,16 @@ def expire_state() -> None:
     for space in store._kv.values():
         for key, (_, value) in list(space.items()):
             space[key] = (0.0, value)
+
+
+def each(cases, check, label=None) -> None:
+    """Table-driven test: run `check` on every case and report ALL failing cases at once (one test, not one
+    test per row). A tuple case is unpacked into check's arguments."""
+    failed = []
+    for case in cases:
+        try:
+            check(*case) if isinstance(case, tuple) else check(case)
+        except AssertionError as exc:
+            name = label(case) if label else (case.get("desc") if isinstance(case, dict) and "desc" in case else repr(case)[:120])
+            failed.append(f"{name}: {exc}".strip())
+    assert not failed, f"{len(failed)} of {len(cases)} cases failed:\n" + "\n".join(failed)

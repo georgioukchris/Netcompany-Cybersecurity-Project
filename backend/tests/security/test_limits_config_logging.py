@@ -9,6 +9,7 @@ from datetime import timedelta
 from core import config_check
 from core import limits
 from observability import security_log
+from security.helpers import each
 
 
 def run_asgi(middleware_app, headers, chunks):
@@ -95,21 +96,22 @@ def test_concurrency_gate_rejects_when_full():
         pass
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "old example admin token", "env": {"POSTGRES_PASSWORD": "x" * 40, "ADMIN_API_TOKEN": "change_this_admin_token"}},
-    {"desc": "short database password", "env": {"POSTGRES_PASSWORD": "short"}},
-    {"desc": "placeholder database password", "env": {"POSTGRES_PASSWORD": "replace_with_a_long_random_database_password"}},
-    {"desc": "missing database password", "env": {}},
-    {"desc": "low-entropy long secret", "env": {"POSTGRES_PASSWORD": "a" * 40}},
-    {"desc": "legacy shared extension token", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "SHADOW_INGEST_TOKEN": "my_token"}},
-    {"desc": "weak demo password switch", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "DEMO_ALLOW_WEAK_PASSWORD": "true"}},
-    {"desc": "DEBUG on a public HTTPS deployment", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "DEBUG": "true", "PUBLIC_BASE_URL": "https://x.gr"}},
-])
-def test_insecure_configuration_refused(case):
+def test_insecure_configuration_refused():
     """The API refuses to start with weak, placeholder or legacy security settings.
     Expected: ConfigError"""
-    with pytest.raises(config_check.ConfigError):
-        config_check.enforce(case["env"])
+    def check(case):
+        with pytest.raises(config_check.ConfigError):
+            config_check.enforce(case["env"])
+    each([
+        {"desc": "old example admin token", "env": {"POSTGRES_PASSWORD": "x" * 40, "ADMIN_API_TOKEN": "change_this_admin_token"}},
+        {"desc": "short database password", "env": {"POSTGRES_PASSWORD": "short"}},
+        {"desc": "placeholder database password", "env": {"POSTGRES_PASSWORD": "replace_with_a_long_random_database_password"}},
+        {"desc": "missing database password", "env": {}},
+        {"desc": "low-entropy long secret", "env": {"POSTGRES_PASSWORD": "a" * 40}},
+        {"desc": "legacy shared extension token", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "SHADOW_INGEST_TOKEN": "my_token"}},
+        {"desc": "weak demo password switch", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "DEMO_ALLOW_WEAK_PASSWORD": "true"}},
+        {"desc": "DEBUG on a public HTTPS deployment", "env": {"POSTGRES_PASSWORD": "Zq8!" * 10, "DEBUG": "true", "PUBLIC_BASE_URL": "https://x.gr"}},
+    ], check)
 
 
 def test_strong_configuration_accepted():
@@ -122,29 +124,31 @@ def test_strong_configuration_accepted():
                                               "DATA_ENCRYPTION_KEY": secrets.token_urlsafe(32)}) == []
 
 
-@pytest.mark.parametrize("case", [{"v": None, "desc": "missing"}, {"v": "short", "desc": "too short"},
-                                  {"v": "change_me", "desc": "placeholder"}])
-def test_encryption_key_is_required(case):
+def test_encryption_key_is_required():
     """Encryption at rest cannot be switched off: no strong DATA_ENCRYPTION_KEY, no start.
     Expected: a DATA_ENCRYPTION_KEY problem"""
-    import secrets
-    env = {"POSTGRES_PASSWORD": secrets.token_urlsafe(32)}
-    if case["v"] is not None:
-        env["DATA_ENCRYPTION_KEY"] = case["v"]
-    assert any("DATA_ENCRYPTION_KEY" in p for p in config_check.validate_environment(env))
+    def check(case):
+        import secrets
+        env = {"POSTGRES_PASSWORD": secrets.token_urlsafe(32)}
+        if case["v"] is not None:
+            env["DATA_ENCRYPTION_KEY"] = case["v"]
+        assert any("DATA_ENCRYPTION_KEY" in p for p in config_check.validate_environment(env))
+    each([{"v": None, "desc": "missing"}, {"v": "short", "desc": "too short"},
+                                      {"v": "change_me", "desc": "placeholder"}], check)
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "test", "pw": "test", "ok": False}, {"desc": "11 chars", "pw": "Abcdefgh12x", "ok": False},
-    {"desc": "no digit", "pw": "Abcdefghijklm", "ok": False}, {"desc": "no upper", "pw": "abcdefghij12", "ok": False},
-    {"desc": "common password", "pw": "Password123", "ok": False}, {"desc": "repetitive", "pw": "Aaaaaaaaaaa1", "ok": False},
-    {"desc": "strong", "pw": "Vx7-kelp-Orbit-92", "ok": True},
-])
-def test_password_policy(case):
+def test_password_policy():
     """Weak passwords (including the old test/test demo account) are rejected.
     Expected: only the strong password passes"""
-    from identity import auth
-    assert (auth.password_problem(case["pw"]) is None) == case["ok"]
+    def check(case):
+        from identity import auth
+        assert (auth.password_problem(case["pw"]) is None) == case["ok"]
+    each([
+        {"desc": "test", "pw": "test", "ok": False}, {"desc": "11 chars", "pw": "Abcdefgh12x", "ok": False},
+        {"desc": "no digit", "pw": "Abcdefghijklm", "ok": False}, {"desc": "no upper", "pw": "abcdefghij12", "ok": False},
+        {"desc": "common password", "pw": "Password123", "ok": False}, {"desc": "repetitive", "pw": "Aaaaaaaaaaa1", "ok": False},
+        {"desc": "strong", "pw": "Vx7-kelp-Orbit-92", "ok": True},
+    ], check)
 
 
 def test_security_log_never_contains_content():

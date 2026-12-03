@@ -4,10 +4,10 @@
 Each sensitive case must be detected, pseudonymized and restored exactly; each benign case
 must produce no finding.
 """
-import pytest
 
 from dlp.pseudonymizer import Vault, pseudonymize, restore
 from dlp.scanner import scan_prompt
+from security.helpers import each
 
 POS = {
  "1 ΑΦΜ": "Ο ΑΦΜ του είναι 094014201", "1 ΑΜΚΑ": "ΑΜΚΑ: 15038501234",
@@ -54,23 +54,25 @@ POS.update({"personal health question": "Ποια φάρμακα παίρνω γ
 
 
 
-@pytest.mark.parametrize("case", [{"name": k, "text": v, "desc": f"detect + round-trip: {k}"} for k, v in POS.items()])
-def test_sensitive_case_detected_and_round_trips(case):
+def test_sensitive_case_detected_and_round_trips():
     """Every requested category is detected and the pseudonymized text restores exactly.
     Expected: findings, changed text, exact restore"""
-    r = scan_prompt(case["text"])
-    v = Vault()
-    p = pseudonymize(case["text"], r["entities"], v)
-    assert r["findings"], case["name"]
-    assert p != case["text"]
-    assert restore(p, v) == case["text"]
+    def check(case):
+        r = scan_prompt(case["text"])
+        v = Vault()
+        p = pseudonymize(case["text"], r["entities"], v)
+        assert r["findings"], case["name"]
+        assert p != case["text"]
+        assert restore(p, v) == case["text"]
+    each([{"name": k, "text": v, "desc": f"detect + round-trip: {k}"} for k, v in POS.items()], check)
 
 
-@pytest.mark.parametrize("case", [{"text": t, "desc": f"benign: {t[:40]}"} for t in NEG])
-def test_benign_case_has_no_findings(case):
+def test_benign_case_has_no_findings():
     """Questions about a topic are not leaks of it.
     Expected: no findings"""
-    assert not scan_prompt(case["text"])["findings"]
+    def check(case):
+        assert not scan_prompt(case["text"])["findings"]
+    each([{"text": t, "desc": f"benign: {t[:40]}"} for t in NEG], check)
 
 
 def test_address_does_not_swallow_next_line():

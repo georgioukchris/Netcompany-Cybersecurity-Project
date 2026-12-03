@@ -14,7 +14,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-import pytest
+from security.helpers import each
 
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
@@ -67,28 +67,31 @@ def js_code(path):
     return re.sub(r"(?<![:\"'`])//.*", "", s)
 
 
-@pytest.mark.parametrize("path", PAGES, ids=rel)
-def test_html_keys_exist_and_no_text_is_left_in_html(path):
-    c = Collect()
-    c.feed(path.read_text(encoding="utf-8"))
-    assert c.keys, "page not translated"
-    assert sorted(c.keys - EL.keys()) == []
-    assert c.text == [], f"text outside the catalog: {c.text[:5]}"
+def test_html_keys_exist_and_no_text_is_left_in_html():
+    def check(path):
+        c = Collect()
+        c.feed(path.read_text(encoding="utf-8"))
+        assert c.keys, "page not translated"
+        assert sorted(c.keys - EL.keys()) == []
+        assert c.text == [], f"text outside the catalog: {c.text[:5]}"
+    each(PAGES, check)
 
 
-@pytest.mark.parametrize("path", PAGES, ids=rel)
-def test_crawler_title_matches_catalog(path):
-    m = re.search(r'<title data-i18n="([^"]+)">([^<]*)</title>', path.read_text(encoding="utf-8"))
-    assert m and EL[m.group(1)] == m.group(2)
+def test_crawler_title_matches_catalog():
+    def check(path):
+        m = re.search(r'<title data-i18n="([^"]+)">([^<]*)</title>', path.read_text(encoding="utf-8"))
+        assert m and EL[m.group(1)] == m.group(2)
+    each(PAGES, check)
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=rel)
-def test_js_keys_exist_and_no_greek_ui_strings(path):
-    code = js_code(path)
-    for key in re.findall(r"\b(?:t|tn|has)\(\s*\"([a-z]+\.[\w.]+)\"", code):
-        if path.name != "i18n.js":
-            assert key in EL or (f"{key}_one" in EL and f"{key}_other" in EL), key
-    assert not GREEK.search(code), f"Greek text in code: move it to el.json ({GREEK.search(code).group(0)}…)"
+def test_js_keys_exist_and_no_greek_ui_strings():
+    def check(path):
+        code = js_code(path)
+        for key in re.findall(r"\b(?:t|tn|has)\(\s*\"([a-z]+\.[\w.]+)\"", code):
+            if path.name != "i18n.js":
+                assert key in EL or (f"{key}_one" in EL and f"{key}_other" in EL), key
+        assert not GREEK.search(code), f"Greek text in code: move it to el.json ({GREEK.search(code).group(0)}…)"
+    each(SCRIPTS, check)
 
 
 def test_dynamic_keys_used_by_the_code_exist():
@@ -108,14 +111,15 @@ def test_html_options_with_windows_match_catalog():
         assert f"admin.window.{hours}" in EL
 
 
-@pytest.mark.parametrize("catalog", CATALOGS, ids=rel)
-def test_catalogs_are_complete_and_consistent(catalog):
-    data = json.loads(catalog.read_text(encoding="utf-8"))
-    assert data.keys() == EL.keys(), f"{rel(catalog)}: keys differ from el.json"
-    for key, text in data.items():
-        assert isinstance(text, str) and text.strip(), key
-        assert sorted(re.findall(r"\{\w+\}", text)) == sorted(re.findall(r"\{\w+\}", EL[key])), f"{key}: placeholders differ"
-        assert not re.search(r"<[a-zA-Z/]", text), f"{key}: no markup in catalog texts"
+def test_catalogs_are_complete_and_consistent():
+    def check(catalog):
+        data = json.loads(catalog.read_text(encoding="utf-8"))
+        assert data.keys() == EL.keys(), f"{rel(catalog)}: keys differ from el.json"
+        for key, text in data.items():
+            assert isinstance(text, str) and text.strip(), key
+            assert sorted(re.findall(r"\{\w+\}", text)) == sorted(re.findall(r"\{\w+\}", EL[key])), f"{key}: placeholders differ"
+            assert not re.search(r"<[a-zA-Z/]", text), f"{key}: no markup in catalog texts"
+    each(CATALOGS, check)
 
 
 def test_every_catalog_key_is_used():

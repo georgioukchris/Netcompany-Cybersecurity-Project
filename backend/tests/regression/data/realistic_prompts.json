@@ -1,0 +1,135 @@
+{
+ "_about": "Realistic workplace prompts (synthetic values) with the decision of the current policy: action, finding types and values that must not reach the AI.",
+ "cases": [
+  {
+   "text": "Γεια, γράψε μια επίσημη επιστολή προς τη ΔΟΥ Αθηνών για τον πελάτη μας Νίκο Παπαδάκη, ΑΦΜ 094014201, ότι κατέθεσε τη δήλωση εμπρόθεσμα.",
+   "action": "REDACT",
+   "types": [
+    "AFM",
+    "PERSON_NAME"
+   ],
+   "hidden": [
+    "094014201",
+    "Νίκο Παπαδάκη"
+   ]
+  },
+  {
+   "text": "Can you check why this fails? conn = psycopg.connect('postgresql://app:S3cr3tPassw0rd@db.internal:5432/billing')",
+   "action": "BLOCK",
+   "types": [
+    "CONNECTION_STRING"
+   ],
+   "hidden": [
+    "S3cr3tPassw0rd"
+   ]
+  },
+  {
+   "text": "Φτιάξε μου πίνακα με τις πληρωμές: προμηθευτής Alpha ΑΕ, IBAN GR1601101250000000012300695, ποσό 12.400€.",
+   "action": "WARN",
+   "types": [
+    "IBAN"
+   ],
+   "hidden": [
+    "GR1601101250000000012300695"
+   ]
+  },
+  {
+   "text": "Our deploy script has export OPENAI_API_KEY=sk-proj-abcdefghijklmnop1234567890 — rewrite it to read from a vault.",
+   "action": "BLOCK",
+   "types": [
+    "API_SECRET"
+   ],
+   "hidden": [
+    "sk-proj-abcdefghijklmnop1234567890"
+   ]
+  },
+  {
+   "text": "Συνόψισε το ιατρικό ιστορικό: ο ασθενής πάσχει από διαβήτη τύπου 2 και λαμβάνει ινσουλίνη.",
+   "action": "WARN",
+   "types": [
+    "HEALTH_DATA"
+   ],
+   "hidden": []
+  },
+  {
+   "text": "Refund the customer on card 4111 1111 1111 1111, exp 08/28, and confirm by e-mail to maria.k@example.gr.",
+   "action": "BLOCK",
+   "types": [
+    "CARD_EXPIRY",
+    "CREDIT_CARD",
+    "EMAIL"
+   ],
+   "hidden": [
+    "4111 1111 1111 1111",
+    "maria.k@example.gr"
+   ]
+  },
+  {
+   "text": "Μετάφρασε στα αγγλικά: «Η συνάντηση μετατίθεται για την Πέμπτη στις 11:00 στην αίθουσα Β».",
+   "action": "ALLOW",
+   "types": [],
+   "hidden": []
+  },
+  {
+   "text": "Write a Python function that validates an IBAN checksum (mod 97). No real data, just the algorithm.",
+   "action": "ALLOW",
+   "types": [],
+   "hidden": []
+  },
+  {
+   "text": "Draft a LinkedIn post announcing our new office in Thessaloniki.",
+   "action": "ALLOW",
+   "types": [],
+   "hidden": []
+  },
+  {
+   "text": "Ο υπάλληλος Γιώργος Αντωνίου, τηλ. 6912345678, οδός Πανεπιστημίου 42, ζητά άδεια — γράψε την απάντηση.",
+   "action": "REDACT",
+   "types": [
+    "ADDRESS",
+    "PERSON_NAME",
+    "PHONE"
+   ],
+   "hidden": [
+    "6912345678",
+    "Γιώργος Αντωνίου",
+    "Πανεπιστημίου 42"
+   ]
+  },
+  {
+   "text": "Here's the private key for the staging server, fix the formatting:\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0/IzW7yWR7QkrmBL7jTKEn5u+qKhbwKfBstIs+bMY2Zkp18gnTxKLxoS2tFczGkPLPgizskuemMghRniWaoLcyehkd3qqGElvW/VDL5AaWTg0nLVkjRo9z+40RQzuVaE8AkAFmxZzow3x+VJYKdjykkJ0iT9wCS0DRTXu269V264Vf/3jvredZiKRkgwlL9xNAwxXFg0x/XFw005UWVRIkdgcKWTjpBP2dPwVZ4WWC+9aGVd+Gyn1o0CLelf4rEjGoXbAAEgAqeGUxrcIlbjXfbcmwIDAQABAoIBAQCRB",
+   "action": "BLOCK",
+   "types": [
+    "PRIVATE_KEY"
+   ],
+   "hidden": [
+    "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0"
+   ]
+  },
+  {
+   "text": "Πόσες μέρες άδεια δικαιούται ένας υπάλληλος με 3 χρόνια προϋπηρεσία στον ιδιωτικό τομέα;",
+   "action": "ALLOW",
+   "types": [],
+   "hidden": []
+  },
+  {
+   "text": "Με βάση το συνημμένο NDA με την Orion Capital για την εξαγορά της Delta ΑΕ (εμπιστευτικό), γράψε σύνοψη για το ΔΣ.",
+   "action": "WARN",
+   "types": [
+    "CONFIDENTIAL",
+    "LEGAL_DOCUMENT"
+   ],
+   "hidden": []
+  },
+  {
+   "text": "Ο ΑΜΚΑ της είναι 01017012345; ψάξε αν είναι σωστός.",
+   "action": "REDACT",
+   "types": [
+    "AMKA"
+   ],
+   "hidden": [
+    "01017012345"
+   ]
+  }
+ ]
+}

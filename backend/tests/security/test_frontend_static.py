@@ -11,7 +11,7 @@ strict CSP (no 'unsafe-inline') valid:
 import re
 from pathlib import Path
 
-import pytest
+from security.helpers import each
 
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
@@ -41,51 +41,57 @@ def test_large_images_are_compressed():
         assert image.stat().st_size <= 100_000, f"{rel(image)} is over 100 KB: export a smaller WebP"
 
 
-@pytest.mark.parametrize("path", TEXT_FILES, ids=rel)
-def test_cache_keys_match_version(path):
-    keys = set(re.findall(r"\?v=([\w.]+)", path.read_text(encoding="utf-8")))
-    assert keys <= {VERSION}, f"{rel(path)}: ?v={keys} (run: make version VERSION={VERSION})"
+def test_cache_keys_match_version():
+    def check(path):
+        keys = set(re.findall(r"\?v=([\w.]+)", path.read_text(encoding="utf-8")))
+        assert keys <= {VERSION}, f"{rel(path)}: ?v={keys} (run: make version VERSION={VERSION})"
+    each(TEXT_FILES, check)
 
 
-@pytest.mark.parametrize("path", PAGES + SCRIPTS, ids=rel)
-def test_no_inline_styles_or_scripts(path):
-    text = path.read_text(encoding="utf-8")
-    assert not re.search(r"""\sstyle\s*=\s*["'`$]""", text), "inline style attribute: use a CSS class (strict CSP)"
-    assert "<style" not in text, "inline <style>: move it to a .css file"
-    assert not re.search(r"""\son[a-z]+\s*=\s*["']""", text), "inline event handler: use addEventListener"
-    assert 'setAttribute("style"' not in text
-    if path.suffix == ".html":
-        assert not re.search(r"<script(?![^>]*\ssrc=)[^>]*>", text), "inline <script>: use an external file"
+def test_no_inline_styles_or_scripts():
+    def check(path):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"""\sstyle\s*=\s*["'`$]""", text), "inline style attribute: use a CSS class (strict CSP)"
+        assert "<style" not in text, "inline <style>: move it to a .css file"
+        assert not re.search(r"""\son[a-z]+\s*=\s*["']""", text), "inline event handler: use addEventListener"
+        assert 'setAttribute("style"' not in text
+        if path.suffix == ".html":
+            assert not re.search(r"<script(?![^>]*\ssrc=)[^>]*>", text), "inline <script>: use an external file"
+    each(PAGES + SCRIPTS, check)
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=rel)
-def test_no_blocking_browser_dialogs(path):
-    text = path.read_text(encoding="utf-8")
-    assert not re.search(r"(?<![\w.])(alert|confirm|prompt)\(", text), "use NG.toast / NG.confirmDialog"
+def test_no_blocking_browser_dialogs():
+    def check(path):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"(?<![\w.])(alert|confirm|prompt)\(", text), "use NG.toast / NG.confirmDialog"
+    each(SCRIPTS, check)
 
 
-@pytest.mark.parametrize("path", PAGES, ids=rel)
-def test_page_links_are_real_and_fonts_shared(path):
-    text = path.read_text(encoding="utf-8")
-    assert 'href="#"' not in text, "placeholder link: use a real URL or a <button>"
-    assert "/assets/fonts.css" in text
+def test_page_links_are_real_and_fonts_shared():
+    def check(path):
+        text = path.read_text(encoding="utf-8")
+        assert 'href="#"' not in text, "placeholder link: use a real URL or a <button>"
+        assert "/assets/fonts.css" in text
+    each(PAGES, check)
 
 
-@pytest.mark.parametrize("path", PAGES, ids=rel)
-def test_each_page_has_one_module_entry_point(path):
-    scripts = re.findall(r"<script[^>]*>", path.read_text(encoding="utf-8"))
-    assert len(scripts) == 1 and 'type="module"' in scripts[0], "one <script type=module>; it imports the rest"
+def test_each_page_has_one_module_entry_point():
+    def check(path):
+        scripts = re.findall(r"<script[^>]*>", path.read_text(encoding="utf-8"))
+        assert len(scripts) == 1 and 'type="module"' in scripts[0], "one <script type=module>; it imports the rest"
+    each(PAGES, check)
 
 
-@pytest.mark.parametrize("page", ["user-dashboard", "technical-dashboard", "compliance-center"])
-def test_dashboards_use_the_shared_client_and_keep_no_credentials(page):
-    code = {p: p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js")}
-    assert any('from "/assets/app.js"' in c for c in code.values())
-    joined = "\n".join(code.values())
-    assert "localStorage" not in joined and "sessionStorage" not in joined
-    assert "X-Admin-Token" not in joined
-    assert "fetch(" not in joined, "use NG.api (session cookie, 401 -> login, error details)"
-    assert not re.search(r"\bwindow\.\w+\s*=", joined), "modules export what they share; no globals"
+def test_dashboards_use_the_shared_client_and_keep_no_credentials():
+    def check(page):
+        code = {p: p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js")}
+        assert any('from "/assets/app.js"' in c for c in code.values())
+        joined = "\n".join(code.values())
+        assert "localStorage" not in joined and "sessionStorage" not in joined
+        assert "X-Admin-Token" not in joined
+        assert "fetch(" not in joined, "use NG.api (session cookie, 401 -> login, error details)"
+        assert not re.search(r"\bwindow\.\w+\s*=", joined), "modules export what they share; no globals"
+    each(["user-dashboard", "technical-dashboard", "compliance-center"], check)
 
 
 def test_status_messages_are_announced():

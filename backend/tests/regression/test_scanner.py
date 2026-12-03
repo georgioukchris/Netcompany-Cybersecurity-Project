@@ -1,11 +1,11 @@
 """Detection, evasion resistance and the reversible privacy engine. Synthetic data only."""
 import os
 
-import pytest
 
 from dlp.policy import evaluate_policy
 from dlp.pseudonymizer import Vault, pseudonymize, restore
 from dlp.scanner import scan_prompt
+from security.helpers import each
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_sensitive.txt"), encoding="utf-8") as _f:
     SAMPLE = _f.read()
@@ -46,18 +46,20 @@ def act(t):
     return evaluate_policy(r["findings"])["action"], [f["type"] for f in r["findings"]]
 
 
-@pytest.mark.parametrize("case", [{"text": t, "desc": f"detect: {t[:40]!r}"} for t in must_block])
-def test_sensitive_value_detected(case):
+def test_sensitive_value_detected():
     """Sensitive values are found, including zero-width, full-width and homoglyph evasions.
     Expected: at least one finding"""
-    assert act(case["text"])[1]
+    def check(case):
+        assert act(case["text"])[1]
+    each([{"text": t, "desc": f"detect: {t[:40]!r}"} for t in must_block], check)
 
 
-@pytest.mark.parametrize("case", [{"text": t, "desc": f"allow: {t[:40]}"} for t in must_allow])
-def test_ordinary_prompt_has_no_findings(case):
+def test_ordinary_prompt_has_no_findings():
     """Ordinary prompts are not flagged.
     Expected: no findings"""
-    assert not act(case["text"])[1]
+    def check(case):
+        assert not act(case["text"])[1]
+    each([{"text": t, "desc": f"allow: {t[:40]}"} for t in must_allow], check)
 
 
 def test_sample_document_blocked_and_fully_redacted():

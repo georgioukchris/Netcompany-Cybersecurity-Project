@@ -5,25 +5,27 @@ import pytest
 
 from core import config_check
 from core import database
+from security.helpers import each
 
 STRONG = "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u"
 KEY = "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG"
 
 
-@pytest.mark.parametrize("case", [
-    {"env": {"DATABASE_URL": "postgresql://nexguard_app:short@db/x"}, "bad": True, "desc": "weak app password in URL"},
-    {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x"}, "bad": False, "desc": "strong app password"},
-    {"env": {"DATABASE_URL": "postgresql://app:change_me@db/x"}, "bad": True, "desc": "placeholder in URL"},
-    {"env": {"POSTGRES_PASSWORD": STRONG}, "bad": False, "desc": "no URL: POSTGRES_PASSWORD checked (dev)"},
-    {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x", "DB_MIGRATE": "false",
-             "POSTGRES_PASSWORD": STRONG}, "bad": True, "desc": "owner password leaked to a non-migrating API"},
-    {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x", "DB_MIGRATE": "false",
-             "POSTGRES_PASSWORD": ""}, "bad": False, "desc": "Docker layout (owner password blanked)"},
-])
-def test_database_credentials_rules(case):
+def test_database_credentials_rules():
     """Expected: a problem exactly for weak / placeholder passwords and for a leaked owner password"""
-    problems = config_check.validate_environment({**case["env"], "DATA_ENCRYPTION_KEY": KEY})
-    assert bool(problems) == case["bad"], problems
+    def check(case):
+        problems = config_check.validate_environment({**case["env"], "DATA_ENCRYPTION_KEY": KEY})
+        assert bool(problems) == case["bad"], problems
+    each([
+        {"env": {"DATABASE_URL": "postgresql://nexguard_app:short@db/x"}, "bad": True, "desc": "weak app password in URL"},
+        {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x"}, "bad": False, "desc": "strong app password"},
+        {"env": {"DATABASE_URL": "postgresql://app:change_me@db/x"}, "bad": True, "desc": "placeholder in URL"},
+        {"env": {"POSTGRES_PASSWORD": STRONG}, "bad": False, "desc": "no URL: POSTGRES_PASSWORD checked (dev)"},
+        {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x", "DB_MIGRATE": "false",
+                 "POSTGRES_PASSWORD": STRONG}, "bad": True, "desc": "owner password leaked to a non-migrating API"},
+        {"env": {"DATABASE_URL": f"postgresql://nexguard_app:{STRONG}@db/x", "DB_MIGRATE": "false",
+                 "POSTGRES_PASSWORD": ""}, "bad": False, "desc": "Docker layout (owner password blanked)"},
+    ], check)
 
 
 class _Conn:

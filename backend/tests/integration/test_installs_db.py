@@ -75,7 +75,7 @@ def test_admin_revocation_and_the_console_view(api):
 def test_heartbeat_records_version_and_state(real_database):
     """Expected: touch_install stores the guard state / version; a revoked install cannot rotate"""
     code, _ = installs.create_enrollment_code("IT", "admin@example.com")
-    install, _ = installs.enroll(code, "2.6.0")
+    install, _ = installs.enroll(code, "2.7.0")
     installs.touch_install(install["id"], guard_state="on", version="2.7.0")
     row = installs.get_install_by_uid(install["install_uid"])
     assert row["guard_state"] == "on" and row["extension_version"] == "2.7.0"

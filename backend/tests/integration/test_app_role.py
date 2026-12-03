@@ -15,6 +15,7 @@ pytest.importorskip("psycopg_pool")
 from identity import auth  # noqa: E402
 from core import database  # noqa: E402
 from core import retention  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -46,16 +47,17 @@ def test_the_api_works_as_the_app_role():
     auth.delete_user(user["id"])
 
 
-@pytest.mark.parametrize("case", [
-    {"sql": "CREATE TABLE evil (i int)", "desc": "create table"},
-    {"sql": "ALTER TABLE incidents ADD COLUMN evil int", "desc": "alter table"},
-    {"sql": "DROP TABLE incidents", "desc": "drop table"},
-    {"sql": "TRUNCATE incidents", "desc": "truncate"},
-    {"sql": "COPY incidents TO PROGRAM 'id'", "desc": "run a program on the database server"},
-    {"sql": "SELECT pg_read_file('/etc/passwd')", "desc": "read a server file"},
-    {"sql": "CREATE ROLE evil", "desc": "create a role"},
-])
-def test_everything_else_is_refused(case):
+def test_everything_else_is_refused():
     """Expected: InsufficientPrivilege (or another permission error) for each statement"""
-    with pytest.raises(psycopg.Error), database.get_connection() as conn:
-        conn.execute(case["sql"])
+    def check(case):
+        with pytest.raises(psycopg.Error), database.get_connection() as conn:
+            conn.execute(case["sql"])
+    each([
+        {"sql": "CREATE TABLE evil (i int)", "desc": "create table"},
+        {"sql": "ALTER TABLE incidents ADD COLUMN evil int", "desc": "alter table"},
+        {"sql": "DROP TABLE incidents", "desc": "drop table"},
+        {"sql": "TRUNCATE incidents", "desc": "truncate"},
+        {"sql": "COPY incidents TO PROGRAM 'id'", "desc": "run a program on the database server"},
+        {"sql": "SELECT pg_read_file('/etc/passwd')", "desc": "read a server file"},
+        {"sql": "CREATE ROLE evil", "desc": "create a role"},
+    ], check)

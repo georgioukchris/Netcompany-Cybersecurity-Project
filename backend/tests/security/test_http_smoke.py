@@ -11,6 +11,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 from fastapi.testclient import TestClient
 
 import main
+from security.helpers import each
 
 # No "with": the lifespan (config check + database) is not run.
 client = TestClient(main.app, base_url="http://localhost")
@@ -23,18 +24,19 @@ def test_health_and_security_headers():
     assert r.headers["x-frame-options"] == "DENY"
 
 
-@pytest.mark.parametrize(("method", "path", "body"), [
-    ("post", "/api/scan", {"prompt": "γεια"}),
-    ("post", "/api/shadow/scan-prompt", {"prompt": "γεια", "provider_key": "chatgpt"}),
-    ("get", "/api/shadow/policy", None),
-    ("get", "/api/policy", None),
-    ("get", "/api/admin/incidents", None),
-    ("get", "/api/admin/users", None),
-    ("post", "/api/chat", {"messages": [{"role": "user", "content": "γεια"}]}),
-])
-def test_unauthenticated_requests_are_rejected(method, path, body):
-    r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
-    assert r.status_code == 401
+def test_unauthenticated_requests_are_rejected():
+    def check(method, path, body):
+        r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
+        assert r.status_code == 401
+    each([
+        ("post", "/api/scan", {"prompt": "γεια"}),
+        ("post", "/api/shadow/scan-prompt", {"prompt": "γεια", "provider_key": "chatgpt"}),
+        ("get", "/api/shadow/policy", None),
+        ("get", "/api/policy", None),
+        ("get", "/api/admin/incidents", None),
+        ("get", "/api/admin/users", None),
+        ("post", "/api/chat", {"messages": [{"role": "user", "content": "γεια"}]}),
+    ], check)
 
 
 def test_unknown_host_is_rejected():

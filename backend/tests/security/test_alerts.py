@@ -12,7 +12,7 @@ from observability import alerts
 from core import config_check
 from dlp import honeytokens
 from api import routes_alerts, services
-from security.helpers import AFM, CARD, OPENAI
+from security.helpers import AFM, CARD, OPENAI, each
 
 
 @pytest.fixture
@@ -114,18 +114,19 @@ def test_a_channel_that_recovers_gets_the_alert(fresh, monkeypatch):
     assert len(tries) == 3 and waits == [2, 10]
 
 
-@pytest.mark.parametrize("case", [
-    {"url": "http://hooks.example.com/x", "ok": False, "desc": "plain http to a remote host"},
-    {"url": "ftp://hooks.example.com/x", "ok": False, "desc": "other scheme"},
-    {"url": "https:///nohost", "ok": False, "desc": "no host"},
-    {"url": "https://hooks.example.com/x", "ok": True, "desc": "https"},
-    {"url": "http://localhost:9000/x", "ok": True, "desc": "http to localhost"},
-])
-def test_webhook_url_is_validated_at_startup(case):
+def test_webhook_url_is_validated_at_startup():
     """A webhook must be https (http only to this host); otherwise the server does not start.
     Expected: config problem only for unsafe URLs"""
-    problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Zq8!" * 10, "ALERT_WEBHOOK_URL": case["url"]})
-    assert (not any("ALERT_WEBHOOK_URL" in p for p in problems)) == case["ok"]
+    def check(case):
+        problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Zq8!" * 10, "ALERT_WEBHOOK_URL": case["url"]})
+        assert (not any("ALERT_WEBHOOK_URL" in p for p in problems)) == case["ok"]
+    each([
+        {"url": "http://hooks.example.com/x", "ok": False, "desc": "plain http to a remote host"},
+        {"url": "ftp://hooks.example.com/x", "ok": False, "desc": "other scheme"},
+        {"url": "https:///nohost", "ok": False, "desc": "no host"},
+        {"url": "https://hooks.example.com/x", "ok": True, "desc": "https"},
+        {"url": "http://localhost:9000/x", "ok": True, "desc": "http to localhost"},
+    ], check)
 
 
 def test_webhook_redirects_are_not_followed():

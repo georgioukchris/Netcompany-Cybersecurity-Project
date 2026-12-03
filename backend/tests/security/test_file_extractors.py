@@ -9,6 +9,7 @@ import pytest
 
 from dlp import file_scan
 from dlp.file_scan import FileInspectionError, extract_in_process, sniff
+from security.helpers import each
 
 AFM = "094014201"
 
@@ -42,31 +43,33 @@ def pptx_bytes(text):
     return b.getvalue()
 
 
-@pytest.mark.parametrize("case", [
-    {"kind": "docx", "data": lambda: docx_bytes(f"Πελάτης ΑΦΜ {AFM}"), "desc": "Word"},
-    {"kind": "xlsx", "data": lambda: xlsx_bytes([["Όνομα", "ΑΦΜ"], ["Μαρία", AFM]]), "desc": "Excel"},
-    {"kind": "pptx", "data": lambda: pptx_bytes(f"ΑΦΜ {AFM}"), "desc": "PowerPoint"},
-    {"kind": "csv", "data": lambda: f"name,afm\nMaria,{AFM}\n".encode(), "desc": "CSV"},
-    {"kind": "json", "data": lambda: json.dumps({"client": {"afm": AFM}}).encode(), "desc": "JSON"},
-    {"kind": "xml", "data": lambda: f"<client><afm>{AFM}</afm></client>".encode(), "desc": "XML"},
-    {"kind": "txt", "data": lambda: f"ΑΦΜ {AFM}".encode("utf-16"), "desc": "UTF-16 text"},
-])
-def test_each_format_is_detected_and_its_text_extracted(case):
+def test_each_format_is_detected_and_its_text_extracted():
     """The real type comes from the content and the text reaches the scanner.
     Expected: sniff == kind, the ΑΦΜ is in the extracted text"""
-    data = case["data"]()
-    assert sniff(data) == case["kind"]
-    assert AFM in extract_in_process(case["kind"], data)["text"]
+    def check(case):
+        data = case["data"]()
+        assert sniff(data) == case["kind"]
+        assert AFM in extract_in_process(case["kind"], data)["text"]
+    each([
+        {"kind": "docx", "data": lambda: docx_bytes(f"Πελάτης ΑΦΜ {AFM}"), "desc": "Word"},
+        {"kind": "xlsx", "data": lambda: xlsx_bytes([["Όνομα", "ΑΦΜ"], ["Μαρία", AFM]]), "desc": "Excel"},
+        {"kind": "pptx", "data": lambda: pptx_bytes(f"ΑΦΜ {AFM}"), "desc": "PowerPoint"},
+        {"kind": "csv", "data": lambda: f"name,afm\nMaria,{AFM}\n".encode(), "desc": "CSV"},
+        {"kind": "json", "data": lambda: json.dumps({"client": {"afm": AFM}}).encode(), "desc": "JSON"},
+        {"kind": "xml", "data": lambda: f"<client><afm>{AFM}</afm></client>".encode(), "desc": "XML"},
+        {"kind": "txt", "data": lambda: f"ΑΦΜ {AFM}".encode("utf-16"), "desc": "UTF-16 text"},
+    ], check)
 
 
-@pytest.mark.parametrize("case", [
-    {"data": b"<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///etc/passwd'>]><x>&e;</x>", "kind": "xml", "desc": "XXE"},
-    {"data": ("[" * 500 + "]" * 500).encode(), "kind": "json", "desc": "JSON nested 500 deep"},
-])
-def test_hostile_text_formats_are_refused(case):
+def test_hostile_text_formats_are_refused():
     """Expected: FileInspectionError (blocked as uninspectable), never parsed"""
-    with pytest.raises(FileInspectionError):
-        extract_in_process(case["kind"], case["data"])
+    def check(case):
+        with pytest.raises(FileInspectionError):
+            extract_in_process(case["kind"], case["data"])
+    each([
+        {"data": b"<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///etc/passwd'>]><x>&e;</x>", "kind": "xml", "desc": "XXE"},
+        {"data": ("[" * 500 + "]" * 500).encode(), "kind": "json", "desc": "JSON nested 500 deep"},
+    ], check)
 
 
 def test_zip_bomb_is_refused():
@@ -86,14 +89,15 @@ def test_too_much_text_is_refused(monkeypatch):
     assert exc.value.code == "too_much_text"
 
 
-@pytest.mark.parametrize("case", [{"data": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + "WordDocument".encode("utf-16-le") + b"\0" * 64,
-                                   "kind": "doc", "desc": "legacy .doc"},
-                                  {"data": b"PK\x03\x04garbage", "kind": "zip", "desc": "plain / broken zip"},
-                                  {"data": bytes(range(256)) * 8, "kind": "binary", "desc": "binary"}])
-def test_unsupported_kinds_are_refused(case):
-    assert sniff(case["data"]) == case["kind"]
-    with pytest.raises(FileInspectionError):
-        extract_in_process(case["kind"], case["data"])
+def test_unsupported_kinds_are_refused():
+    def check(case):
+        assert sniff(case["data"]) == case["kind"]
+        with pytest.raises(FileInspectionError):
+            extract_in_process(case["kind"], case["data"])
+    each([{"data": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + "WordDocument".encode("utf-16-le") + b"\0" * 64,
+                                       "kind": "doc", "desc": "legacy .doc"},
+                                      {"data": b"PK\x03\x04garbage", "kind": "zip", "desc": "plain / broken zip"},
+                                      {"data": bytes(range(256)) * 8, "kind": "binary", "desc": "binary"}], check)
 
 
 def test_disguised_extension_is_caught():

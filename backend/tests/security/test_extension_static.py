@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-import pytest
+from security.helpers import each
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "browser-extension"))
 BUILDS = ["chrome", "firefox"]
@@ -20,48 +20,53 @@ def src(build, name):
         return fh.read()
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_content_script_never_writes_values_into_ai_page(case):
+def test_content_script_never_writes_values_into_ai_page():
     """The content script on AI sites does not restore real values into the page DOM.
     Expected: no nodeValue writes, no vault listener, no restore call"""
-    js = src(case["b"], "prompt-guard.js")
-    assert not re.search(r"\.nodeValue\s*=", js)
-    assert "AI_SHIELD_VAULT_UPDATED" not in js and "restoreText" not in js and "AI_SHIELD_RESTORE" not in js
+    def check(case):
+        js = src(case["b"], "prompt-guard.js")
+        assert not re.search(r"\.nodeValue\s*=", js)
+        assert "AI_SHIELD_VAULT_UPDATED" not in js and "restoreText" not in js and "AI_SHIELD_RESTORE" not in js
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_prompt_guard_cannot_be_disabled(case):
+def test_prompt_guard_cannot_be_disabled():
     """There is no user switch for Prompt Guard in the content script or the settings page.
     Expected: no promptGuardEnabled toggle"""
-    assert "promptGuardEnabled" not in src(case["b"], "prompt-guard.js")
-    assert 'id="promptGuardEnabled"' not in src(case["b"], "options.html")
-    assert "promptGuardEnabled: true" in src(case["b"], "background.js")
+    def check(case):
+        assert "promptGuardEnabled" not in src(case["b"], "prompt-guard.js")
+        assert 'id="promptGuardEnabled"' not in src(case["b"], "options.html")
+        assert "promptGuardEnabled: true" in src(case["b"], "background.js")
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_no_shared_token_anywhere(case):
+def test_no_shared_token_anywhere():
     """The legacy shared X-Discovery-Token / SHADOW_INGEST_TOKEN is gone from the extension.
     Expected: absent"""
-    for name in ("background.js", "options.js", "options.html", "prompt-guard.js"):
-        text = src(case["b"], name)
-        assert "X-Discovery-Token" not in text and "SHADOW_INGEST_TOKEN" not in text
+    def check(case):
+        for name in ("background.js", "options.js", "options.html", "prompt-guard.js"):
+            text = src(case["b"], name)
+            assert "X-Discovery-Token" not in text and "SHADOW_INGEST_TOKEN" not in text
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_all_attachments_are_held(case):
+def test_all_attachments_are_held():
     """Every attached file (not only PDFs) is held for inspection.
     Expected: no PDF-only filter in the attachment path"""
-    js = src(case["b"], "prompt-guard.js")
-    assert "isPdf" not in js and "holdIfFiles" in js
+    def check(case):
+        js = src(case["b"], "prompt-guard.js")
+        assert "isPdf" not in js and "holdIfFiles" in js
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_modifier_enter_and_form_submit_guarded(case):
+def test_modifier_enter_and_form_submit_guarded():
     """Ctrl/⌘+Enter and plain form submits are intercepted too.
     Expected: no early return on ctrlKey/metaKey; submit listener present"""
-    js = src(case["b"], "prompt-guard.js")
-    assert "event.ctrlKey || event.metaKey" not in js
-    assert 'addEventListener("submit"' in js
+    def check(case):
+        js = src(case["b"], "prompt-guard.js")
+        assert "event.ctrlKey || event.metaKey" not in js
+        assert 'addEventListener("submit"' in js
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
 def test_builds_are_identical_except_manifest():
@@ -96,33 +101,36 @@ def test_manifest_csp_and_permissions():
     assert set(m["permissions"]) == {"tabs", "storage"}
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_safe_rewrite_is_offered_never_auto_sent(case):
+def test_safe_rewrite_is_offered_never_auto_sent():
     """On BLOCK the extension offers the safe version for review; it does not send it by itself.
     Expected: offer function used, no sendAgain inside it"""
-    js = src(case["b"], "prompt-guard.js")
-    body = js[js.index("async function offerSafeRewrite"):js.index("function setComposerText")]
-    assert "await offerSafeRewrite(result, composer)" in js
-    assert "sendAgain" not in body and "innerHTML" not in body
+    def check(case):
+        js = src(case["b"], "prompt-guard.js")
+        body = js[js.index("async function offerSafeRewrite"):js.index("function setComposerText")]
+        assert "await offerSafeRewrite(result, composer)" in js
+        assert "sendAgain" not in body and "innerHTML" not in body
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_click_bypass_flag_cannot_outlive_replay(case):
+def test_click_bypass_flag_cannot_outlive_replay():
     """The 'our own click' flag is cleared right after the replayed click (no later unchecked click).
     Expected: bypassButton reset in the finally block"""
-    assert "finally { bypassSubmitForm = null; bypassButton = null; }" in src(case["b"], "prompt-guard.js")
+    def check(case):
+        assert "finally { bypassSubmitForm = null; bypassButton = null; }" in src(case["b"], "prompt-guard.js")
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
-@pytest.mark.parametrize("case", [{"b": b, "desc": b} for b in BUILDS])
-def test_additional_ai_sites_covered(case):
+def test_additional_ai_sites_covered():
     """The guard also runs on Copilot, Perplexity, DeepSeek and Mistral.
     Expected: content script matches and provider keys present"""
-    m = json.loads(src(case["b"], "manifest.json"))
-    matches = m["content_scripts"][0]["matches"]
-    for site in ("copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com", "chat.mistral.ai"):
-        assert any(site in x for x in matches), site
-    js = src(case["b"], "prompt-guard.js")
-    assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))
+    def check(case):
+        m = json.loads(src(case["b"], "manifest.json"))
+        matches = m["content_scripts"][0]["matches"]
+        for site in ("copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com", "chat.mistral.ai"):
+            assert any(site in x for x in matches), site
+        js = src(case["b"], "prompt-guard.js")
+        assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))
+    each([{"b": b, "desc": b} for b in BUILDS], check)
 
 
 def test_source_folder_loads_directly_in_every_browser():
@@ -143,11 +151,12 @@ def test_source_folder_loads_directly_in_every_browser():
     assert matches <= set(m["host_permissions"]), "every guarded AI site also needs its host permission"
 
 
-@pytest.mark.parametrize("build", BUILDS)
-def test_packages_carry_only_their_browser_keys(build):
+def test_packages_carry_only_their_browser_keys():
     """Store packages: the shared manifest minus the other browser's keys. Expected: no foreign key left"""
-    m = json.loads(src(build, "manifest.json"))
-    if build == "chrome":
-        assert "browser_specific_settings" not in m and "scripts" not in m["background"]
-    else:
-        assert "service_worker" not in m["background"] and "storage" not in m and "minimum_chrome_version" not in m
+    def check(build):
+        m = json.loads(src(build, "manifest.json"))
+        if build == "chrome":
+            assert "browser_specific_settings" not in m and "scripts" not in m["background"]
+        else:
+            assert "service_worker" not in m["background"] and "storage" not in m and "minimum_chrome_version" not in m
+    each(BUILDS, check)

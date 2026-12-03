@@ -11,6 +11,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 from identity import auth  # noqa: E402
 from api import routes_users  # noqa: E402
 from security.test_api_endpoints import expect_status, req  # noqa: E402
+from security.helpers import each  # noqa: E402
 
 
 @pytest.fixture
@@ -70,12 +71,13 @@ def test_create_invites_with_a_link_only_when_there_is_no_email(users):
     assert [a[1] for a in users["log"]] == ["CREATE", "INVITE", "CREATE", "INVITE"]
 
 
-@pytest.mark.parametrize("case", [{"body": {"email": "not-an-email"}, "desc": "bad e-mail"},
-                                  {"body": {"email": "a@b.gr", "role": "root"}, "desc": "unknown role"},
-                                  {"body": {"email": "a@b.gr", "name": "<script>"}, "desc": "markup in the name"}])
-def test_create_rejects_bad_input(case):
-    with pytest.raises(pydantic.ValidationError):
-        routes_users.UserCreateRequest(**case["body"])
+def test_create_rejects_bad_input():
+    def check(case):
+        with pytest.raises(pydantic.ValidationError):
+            routes_users.UserCreateRequest(**case["body"])
+    each([{"body": {"email": "not-an-email"}, "desc": "bad e-mail"},
+                                      {"body": {"email": "a@b.gr", "role": "root"}, "desc": "unknown role"},
+                                      {"body": {"email": "a@b.gr", "name": "<script>"}, "desc": "markup in the name"}], check)
 
 
 def test_duplicate_email_is_refused(users):

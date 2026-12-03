@@ -11,7 +11,7 @@ every module, lazy imports included, so a new dependency in the wrong direction 
 import ast
 from pathlib import Path
 
-import pytest
+from security.helpers import each
 
 BACKEND = Path(__file__).resolve().parents[2]
 PACKAGES = ("dlp", "identity", "observability", "core", "compliance", "ai")
@@ -38,16 +38,18 @@ def test_no_module_is_left_loose_in_the_backend_root():
     assert loose <= {"main.py", "version.py", "manage_users.py", "bootstrap_secrets.py", "extension_build.py"}
 
 
-@pytest.mark.parametrize("package", PACKAGES)
-def test_only_the_http_layer_imports_the_web_framework(package):
+def test_only_the_http_layer_imports_the_web_framework():
     """Expected: no FastAPI / Starlette import outside api/ and main.py"""
-    assert {str(p.relative_to(BACKEND)): imports_of(p) & HTTP for p in modules(package) if imports_of(p) & HTTP} == {}
+    def check(package):
+        assert {str(p.relative_to(BACKEND)): imports_of(p) & HTTP for p in modules(package) if imports_of(p) & HTTP} == {}
+    each(PACKAGES, check)
 
 
-@pytest.mark.parametrize("package", PACKAGES)
-def test_nothing_below_the_http_layer_imports_it(package):
+def test_nothing_below_the_http_layer_imports_it():
     """Expected: api/ depends on the engines, never the reverse"""
-    assert [str(p.relative_to(BACKEND)) for p in modules(package) if {"api", "main"} & imports_of(p)] == []
+    def check(package):
+        assert [str(p.relative_to(BACKEND)) for p in modules(package) if {"api", "main"} & imports_of(p)] == []
+    each(PACKAGES, check)
 
 
 def test_dlp_depends_only_on_core_and_observability():

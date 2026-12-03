@@ -5,7 +5,6 @@ import io
 import json
 import os
 
-import pytest
 
 from security import fastapi_shim
 
@@ -13,7 +12,7 @@ fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 from api import routes_admin  # noqa: E402
 from api.incident_filters import parse_filters  # noqa: E402
-from security.helpers import CARD  # noqa: E402
+from security.helpers import CARD, each  # noqa: E402
 from security.test_api_endpoints import expect_status, req  # noqa: E402
 
 NOW = "2026-11-30T10:00:00+00:00"
@@ -41,14 +40,15 @@ def test_filters_are_parsed_and_validated():
         expect_status(lambda b=bad: parse_filters(**b), 422)
 
 
-@pytest.mark.parametrize("case", [
-    {"q": "50%_off", "like": "%50\\%\\_off%", "id": None, "desc": "LIKE wildcards are literal"},
-    {"q": "#42", "like": "%#42%", "id": 42, "desc": "incident number"},
-    {"q": "' OR 1=1 --", "like": "%' OR 1=1 --%", "id": None, "desc": "SQL text is only a value"},
-])
-def test_search_text_is_escaped(case):
-    f, _ = parse_filters(q=case["q"])
-    assert f["q"] == case["like"] and f["q_id"] == case["id"]
+def test_search_text_is_escaped():
+    def check(case):
+        f, _ = parse_filters(q=case["q"])
+        assert f["q"] == case["like"] and f["q_id"] == case["id"]
+    each([
+        {"q": "50%_off", "like": "%50\\%\\_off%", "id": None, "desc": "LIKE wildcards are literal"},
+        {"q": "#42", "like": "%#42%", "id": 42, "desc": "incident number"},
+        {"q": "' OR 1=1 --", "like": "%' OR 1=1 --%", "id": None, "desc": "SQL text is only a value"},
+    ], check)
 
 
 def test_queue_pages_and_returns_stats(monkeypatch):
@@ -80,9 +80,10 @@ def test_csv_export_is_metadata_only_and_formula_safe(monkeypatch):
     assert CARD not in text and "prompt" not in table[0]
 
 
-@pytest.mark.parametrize("case", [{"v": v, "desc": repr(v)} for v in ("=1+1", "+cmd", "-2", "@SUM(A1)", "\tx")])
-def test_csv_cells_cannot_start_a_formula(case):
-    assert routes_admin.csv_cell(case["v"]).startswith("'")
+def test_csv_cells_cannot_start_a_formula():
+    def check(case):
+        assert routes_admin.csv_cell(case["v"]).startswith("'")
+    each([{"v": v, "desc": repr(v)} for v in ("=1+1", "+cmd", "-2", "@SUM(A1)", "\tx")], check)
 
 
 def test_csv_respects_the_same_filters(monkeypatch):

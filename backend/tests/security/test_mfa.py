@@ -11,7 +11,7 @@ from security.test_api_endpoints import db, expect_status, req  # noqa: F401
 from identity import auth
 from core import config_check
 from identity import mfa
-from security.helpers import expire_state
+from security.helpers import expire_state, each
 from api import routes_auth, routes_account
 
 RFC_SECRET = base64.b32encode(b"12345678901234567890").decode()
@@ -47,11 +47,12 @@ def test_secret_uri_and_recovery_codes():
     assert len(set(codes)) == 8 and all(len(c) == 9 and c[4] == "-" for c in codes)
 
 
-@pytest.mark.parametrize("case", [{"v": "required", "ok": True, "desc": "required"}, {"v": "optional", "ok": True, "desc": "optional"},
-                                  {"v": "off", "ok": False, "desc": "unknown value"}])
-def test_admin_mfa_setting_is_validated(case):
-    problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Zq8!" * 10, "ADMIN_MFA": case["v"]})
-    assert (not any("ADMIN_MFA" in p for p in problems)) == case["ok"]
+def test_admin_mfa_setting_is_validated():
+    def check(case):
+        problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Zq8!" * 10, "ADMIN_MFA": case["v"]})
+        assert (not any("ADMIN_MFA" in p for p in problems)) == case["ok"]
+    each([{"v": "required", "ok": True, "desc": "required"}, {"v": "optional", "ok": True, "desc": "optional"},
+                                      {"v": "off", "ok": False, "desc": "unknown value"}], check)
 
 
 # ------------------------------------------------------------------ sign-in flow (storage in memory)

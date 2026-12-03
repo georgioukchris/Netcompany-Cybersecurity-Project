@@ -95,15 +95,15 @@ def test_session_last_seen_is_throttled():
 
 def test_install_heartbeat_is_throttled():
     code, _ = installs.create_enrollment_code("IT", "integration-test")
-    install, _ = installs.enroll(code, "2.2.0")
+    install, _ = installs.enroll(code, "2.7.0")
     seen = lambda: scalar("SELECT last_seen_at FROM extension_installs WHERE id = %s", (install["id"],))  # noqa: E731
-    installs.touch_install(install["id"], guard_state="on", version="2.2.0")
+    installs.touch_install(install["id"], guard_state="on", version="2.7.0")
     first = seen()
     assert first is not None
-    installs.touch_install(install["id"], guard_state="on", version="2.2.0")
+    installs.touch_install(install["id"], guard_state="on", version="2.7.0")
     assert seen() == first                                   # nothing changed: no write
-    installs.touch_install(install["id"], guard_state="on", version="2.2.1")
-    assert scalar("SELECT extension_version FROM extension_installs WHERE id = %s", (install["id"],)) == "2.2.1"
+    installs.touch_install(install["id"], guard_state="on", version="2.7.1")
+    assert scalar("SELECT extension_version FROM extension_installs WHERE id = %s", (install["id"],)) == "2.7.1"
 
 
 def test_honeytoken_lifecycle_against_a_real_database():

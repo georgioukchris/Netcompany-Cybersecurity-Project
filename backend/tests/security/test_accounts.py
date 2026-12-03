@@ -9,6 +9,7 @@ from identity import auth
 from core import config_check
 from identity import mfa
 from api import routes_account, routes_auth
+from security.helpers import each
 
 GOOD_PW = "Correct-Horse-9"
 NEW_PW = "Brand-New-Passw0rd"
@@ -165,14 +166,15 @@ def test_change_password(accounts, monkeypatch):
 
 
 # ------------------------------------------------------------------ worker guard
-@pytest.mark.parametrize("case", [
-    {"v": "1", "state": "", "ok": True, "desc": "one worker, memory state"},
-    {"v": "4", "state": "", "ok": False, "desc": "four workers, memory state"},
-    {"v": "4", "state": "postgres", "ok": True, "desc": "four workers, shared state in PostgreSQL"},
-    {"v": "1", "state": "redis", "ok": False, "desc": "unknown state backend"},
-])
-def test_several_workers_need_the_shared_state(case):
-    problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u",
-                                                  "DATA_ENCRYPTION_KEY": "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG",
-                                                  "WEB_CONCURRENCY": case["v"], "STATE_BACKEND": case["state"]})
-    assert (not problems) == case["ok"], problems
+def test_several_workers_need_the_shared_state():
+    def check(case):
+        problems = config_check.validate_environment({"POSTGRES_PASSWORD": "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u",
+                                                      "DATA_ENCRYPTION_KEY": "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG",
+                                                      "WEB_CONCURRENCY": case["v"], "STATE_BACKEND": case["state"]})
+        assert (not problems) == case["ok"], problems
+    each([
+        {"v": "1", "state": "", "ok": True, "desc": "one worker, memory state"},
+        {"v": "4", "state": "", "ok": False, "desc": "four workers, memory state"},
+        {"v": "4", "state": "postgres", "ok": True, "desc": "four workers, shared state in PostgreSQL"},
+        {"v": "1", "state": "redis", "ok": False, "desc": "unknown state backend"},
+    ], check)

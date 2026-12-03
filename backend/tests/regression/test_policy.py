@@ -1,8 +1,8 @@
 """DLP policy matrix (category -> action). Synthetic data only."""
-import pytest
 
 from dlp.policy import REDACT_RULES, evaluate_policy, rule_for
 from dlp.scanner import scan_prompt
+from security.helpers import each
 
 # (prompt, expected action, types that must be pseudonymized, types that must stay visible)
 CASES = [
@@ -40,18 +40,19 @@ CASES = [
 
 
 
-@pytest.mark.parametrize("case", [{"text": t, "expected": e, "hidden": h, "visible": v,
-                                   "desc": f"{e}: {t.splitlines()[0][:50]}"} for t, e, h, v in CASES])
-def test_policy_matrix(case):
+def test_policy_matrix():
     """Each category gets the action of the policy table; the strictest action wins.
     Expected: action, hidden types pseudonymized, visible types kept"""
-    r = scan_prompt(case["text"])
-    pol = evaluate_policy(r["findings"])
-    redacted = {e["type"] for e in r["entities"] if rule_for(e["type"]) in REDACT_RULES}
-    shown = {e["type"] for e in r["entities"] if rule_for(e["type"]) not in REDACT_RULES} | \
-            {f["type"] for f in r["findings"] if rule_for(f["type"]) not in REDACT_RULES}
-    assert pol["action"] == case["expected"]
-    assert set(case["hidden"]) <= redacted
-    assert set(case["visible"]) <= shown
-    if case["expected"] == "BLOCK":
-        assert pol["risk"] == "CRITICAL"
+    def check(case):
+        r = scan_prompt(case["text"])
+        pol = evaluate_policy(r["findings"])
+        redacted = {e["type"] for e in r["entities"] if rule_for(e["type"]) in REDACT_RULES}
+        shown = {e["type"] for e in r["entities"] if rule_for(e["type"]) not in REDACT_RULES} | \
+                {f["type"] for f in r["findings"] if rule_for(f["type"]) not in REDACT_RULES}
+        assert pol["action"] == case["expected"]
+        assert set(case["hidden"]) <= redacted
+        assert set(case["visible"]) <= shown
+        if case["expected"] == "BLOCK":
+            assert pol["risk"] == "CRITICAL"
+    each([{"text": t, "expected": e, "hidden": h, "visible": v,
+                                       "desc": f"{e}: {t.splitlines()[0][:50]}"} for t, e, h, v in CASES], check)

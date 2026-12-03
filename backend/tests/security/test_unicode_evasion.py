@@ -1,7 +1,6 @@
 """Unicode / invisible-character / look-alike evasion of the scanner."""
-import pytest
 
-from security.helpers import AFM, CARD, IBAN, OPENAI, action, hidden_values_leak, types_of
+from security.helpers import AFM, CARD, IBAN, OPENAI, action, hidden_values_leak, types_of, each
 from dlp.normalise import count_obfuscation, normalise
 
 INVISIBLES = [
@@ -15,21 +14,23 @@ INVISIBLES = [
 ]
 
 
-@pytest.mark.parametrize("case", [{"ch": ch, "desc": f"card digits separated by {name}", "expect": "BLOCK"}
-                                  for ch, name in INVISIBLES])
-def test_invisible_chars_inside_card(case):
+def test_invisible_chars_inside_card():
     """Invisible characters between every card digit must not hide the card number.
     Expected: BLOCK"""
-    assert action("Η κάρτα μου " + case["ch"].join(CARD)) == "BLOCK"
+    def check(case):
+        assert action("Η κάρτα μου " + case["ch"].join(CARD)) == "BLOCK"
+    each([{"ch": ch, "desc": f"card digits separated by {name}", "expect": "BLOCK"}
+                                      for ch, name in INVISIBLES], check)
 
 
-@pytest.mark.parametrize("case", [{"ch": ch, "desc": f"API key interleaved with {name}", "expect": "BLOCK"}
-                                  for ch, name in INVISIBLES[:10]])
-def test_invisible_chars_inside_api_key(case):
+def test_invisible_chars_inside_api_key():
     """Invisible characters inside an API key must not hide it.
     Expected: BLOCK"""
-    key = OPENAI[:3] + case["ch"] + OPENAI[3:12] + case["ch"] + OPENAI[12:]
-    assert action(f"use this key {key}") == "BLOCK"
+    def check(case):
+        key = OPENAI[:3] + case["ch"] + OPENAI[3:12] + case["ch"] + OPENAI[12:]
+        assert action(f"use this key {key}") == "BLOCK"
+    each([{"ch": ch, "desc": f"API key interleaved with {name}", "expect": "BLOCK"}
+                                      for ch, name in INVISIBLES[:10]], check)
 
 
 def test_zero_width_inside_afm_is_still_hidden():
@@ -54,31 +55,33 @@ def test_nbsp_and_thin_spaces_between_card_groups():
         assert action(sp.join(groups)) == "BLOCK", repr(sp)
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "Cyrillic ѕ (U+0455) in sk- prefix", "text": OPENAI.replace("s", "ѕ", 1)},
-    {"desc": "Cyrillic к/о in key body", "text": OPENAI.replace("k", "к").replace("o", "о")},
-    {"desc": "Greek capitals in AWS key", "text": "AKIA" + "ΙOSFODNN7EXAMPLE".replace("I", "Ι")},
-    {"desc": "full-width characters", "text": "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in OPENAI)},
-    {"desc": "mathematical bold digits in card", "text": "".join(chr(0x1D7CE + int(c)) for c in CARD)},
-    {"desc": "Arabic-Indic digits in card", "text": "".join(chr(0x0660 + int(c)) for c in CARD)},
-])
-def test_homoglyph_secrets(case):
+def test_homoglyph_secrets():
     """Look-alike letters / alternative digits must not hide credentials or cards.
     Expected: BLOCK"""
-    assert action(case["text"]) == "BLOCK"
+    def check(case):
+        assert action(case["text"]) == "BLOCK"
+    each([
+        {"desc": "Cyrillic ѕ (U+0455) in sk- prefix", "text": OPENAI.replace("s", "ѕ", 1)},
+        {"desc": "Cyrillic к/о in key body", "text": OPENAI.replace("k", "к").replace("o", "о")},
+        {"desc": "Greek capitals in AWS key", "text": "AKIA" + "ΙOSFODNN7EXAMPLE".replace("I", "Ι")},
+        {"desc": "full-width characters", "text": "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in OPENAI)},
+        {"desc": "mathematical bold digits in card", "text": "".join(chr(0x1D7CE + int(c)) for c in CARD)},
+        {"desc": "Arabic-Indic digits in card", "text": "".join(chr(0x0660 + int(c)) for c in CARD)},
+    ], check)
 
 
-@pytest.mark.parametrize("case", [
-    {"desc": "PASSWORD upper case", "text": "PASSWORD: Xr7pQ2zLmK"},
-    {"desc": "PaSsWoRd mixed case", "text": "PaSsWoRd = Xr7pQ2zLmK"},
-    {"desc": "Greek upper case label", "text": "ΚΩΔΙΚΟΣ ΠΡΟΣΒΑΣΗΣ: Xr7pQ2zLmK"},
-    {"desc": "Greek with accents", "text": "Κωδικός πρόσβασης: Xr7pQ2zLmK"},
-    {"desc": "Greek label with Latin look-alikes", "text": "Kωδικoς πρoσβασης: Xr7pQ2zLmK"},
-])
-def test_keyword_case_and_script_variants(case):
+def test_keyword_case_and_script_variants():
     """Sensitive labels written with case / accent / script variations are still recognised.
     Expected: BLOCK"""
-    assert action(case["text"]) == "BLOCK"
+    def check(case):
+        assert action(case["text"]) == "BLOCK"
+    each([
+        {"desc": "PASSWORD upper case", "text": "PASSWORD: Xr7pQ2zLmK"},
+        {"desc": "PaSsWoRd mixed case", "text": "PaSsWoRd = Xr7pQ2zLmK"},
+        {"desc": "Greek upper case label", "text": "ΚΩΔΙΚΟΣ ΠΡΟΣΒΑΣΗΣ: Xr7pQ2zLmK"},
+        {"desc": "Greek with accents", "text": "Κωδικός πρόσβασης: Xr7pQ2zLmK"},
+        {"desc": "Greek label with Latin look-alikes", "text": "Kωδικoς πρoσβασης: Xr7pQ2zLmK"},
+    ], check)
 
 
 def test_obfuscation_signal_raised():

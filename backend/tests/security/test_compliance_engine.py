@@ -11,6 +11,7 @@ from compliance import assessment, collectors, conditions, evidence, records, re
 from compliance.assessment import RuleError
 from compliance.model import (DPO, EXECUTIVE, INTERNAL_AUDITOR, LEGAL_REVIEWER, PERMISSIONS, ROLES,
                               SECURITY_OFFICER, SENSITIVE, VERIFY, permissions_of)
+from security.helpers import each
 
 REG = registry.load()
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -133,11 +134,12 @@ def test_not_applicable_is_a_justified_legal_decision():
                                    note="Δεν διαβιβάζονται δεδομένα εκτός ΕΟΧ (βλ. μητρώο).", verified_evidence=[], actor_id=1)
 
 
-@pytest.mark.parametrize("status", ["EXPIRED", "REQUIRES_REVIEW", "COMPLIANT"])
-def test_derived_or_unknown_statuses_cannot_be_set(status):
-    with pytest.raises(RuleError):
-        assessment.check_status_change(status, permissions=PERMISSIONS["compliance_admin"], note="", verified_evidence=EV,
-                                       actor_id=9)
+def test_derived_or_unknown_statuses_cannot_be_set():
+    def check(status):
+        with pytest.raises(RuleError):
+            assessment.check_status_change(status, permissions=PERMISSIONS["compliance_admin"], note="", verified_evidence=EV,
+                                           actor_id=9)
+    each(["EXPIRED", "REQUIRES_REVIEW", "COMPLIANT"], check)
 
 
 def test_executive_cannot_change_anything():
@@ -194,12 +196,13 @@ def test_records_reject_unknown_fields_and_bad_types():
     assert ok["title"] == "HR"
 
 
-@pytest.mark.parametrize("purpose", ["employee_performance_evaluation", "behavioral_profiling", "productivity_scoring",
-                                     "automated_employment_decision"])
-def test_employee_profiling_purposes_cannot_be_registered(purpose):
-    spec = REG.registers["gr_monitoring_purposes"]
-    with pytest.raises(RuleError, match="δεν υποστηρίζεται"):
-        records.validate(spec, {"category": purpose}, partial=True)
+def test_employee_profiling_purposes_cannot_be_registered():
+    def check(purpose):
+        spec = REG.registers["gr_monitoring_purposes"]
+        with pytest.raises(RuleError, match="δεν υποστηρίζεται"):
+            records.validate(spec, {"category": purpose}, partial=True)
+    each(["employee_performance_evaluation", "behavioral_profiling", "productivity_scoring",
+                                         "automated_employment_decision"], check)
 
 
 def test_personal_fields_are_encrypted_and_masked():

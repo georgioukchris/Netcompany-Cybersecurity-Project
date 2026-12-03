@@ -1,12 +1,12 @@
 """The type catalogue (datatypes.py) is the single source: every table derived from it agrees, every type
 the scanner can produce is catalogued, and every scanner type has test vectors that it really detects."""
-import pytest
 
 from dlp import datatypes
 from dlp import intelligence
 from dlp import policy
 from dlp import detectors, scanner
 from regression.type_vectors import FOUND, NOT_FOUND
+from security.helpers import each
 
 SCANNER_TYPES = {t.key for t in datatypes.TYPES if t.source == "scanner"}
 
@@ -36,14 +36,16 @@ def test_every_scanner_type_has_vectors():
     assert set(NOT_FOUND) <= SCANNER_TYPES
 
 
-@pytest.mark.parametrize(("dtype", "text"), [(t, x) for t, xs in FOUND.items() for x in xs])
-def test_vector_is_found(dtype, text):
-    assert dtype in {f["type"] for f in scanner.scan_prompt(text)["findings"]}
+def test_vector_is_found():
+    def check(dtype, text):
+        assert dtype in {f["type"] for f in scanner.scan_prompt(text)["findings"]}
+    each([(t, x) for t, xs in FOUND.items() for x in xs], check)
 
 
-@pytest.mark.parametrize(("dtype", "text"), [(t, x) for t, xs in NOT_FOUND.items() for x in xs])
-def test_near_miss_is_not_found(dtype, text):
-    assert dtype not in {f["type"] for f in scanner.scan_prompt(text)["findings"]}
+def test_near_miss_is_not_found():
+    def check(dtype, text):
+        assert dtype not in {f["type"] for f in scanner.scan_prompt(text)["findings"]}
+    each([(t, x) for t, xs in NOT_FOUND.items() for x in xs], check)
 
 
 def test_policy_version_follows_the_rules():
