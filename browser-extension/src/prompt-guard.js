@@ -12,6 +12,7 @@
   const ext = globalThis.browser || globalThis.chrome;
   if (!ext?.runtime || !ext?.storage) return;
 
+  const msg = globalThis.NexGuardI18n?.msg || (key => key);   // ext-i18n.js
   const core = globalThis.NexGuardGuard;          // guard-core.js: the decisions, tested on their own
   if (!core) return;
   const provider = core.providerFor(location.hostname);
@@ -146,23 +147,23 @@
       .map(r => `${r.label || r.type}${r.count > 1 ? ` ×${r.count}` : ""}`).join(", ");
     const preview = rw.text.length > 700 ? `${rw.text.slice(0, 700)}…` : rw.text;
     const after = String(rw.action_after || "").toUpperCase() === "REDACT"
-      ? "\n(Όσα προσωπικά στοιχεία μένουν θα σταλούν ως ψευδώνυμα.)"
-      : String(rw.action_after || "").toUpperCase() === "WARN" ? "\n(Θα χρειαστεί και επιβεβαίωση για το υπόλοιπο περιεχόμενο.)" : "";
+      ? msg("guard_01")
+      : String(rw.action_after || "").toUpperCase() === "WARN" ? msg("guard_02") : "";
     const use = window.confirm(
-      `🛑 NexGuard · BLOCK\n\n${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."}` +
-      `\n\n💡 Ασφαλής εκδοχή — αφαιρέθηκαν: ${removed || "τα απαγορευμένα στοιχεία"}${after}\n\n${preview}` +
-      `\n\nΝα μπει αυτή στο μήνυμα; Θα την ελέγξεις και θα πατήσεις ξανά Αποστολή.`);
+      `🛑 NexGuard · BLOCK\n\n${result.reason || msg("guard_03")}` +
+      msg("guard_04", removed || msg("guard_05"), after, preview) +
+      msg("guard_06"));
     if (!use) {
-      toast("🛑 BLOCK · Το μήνυμα ΔΕΝ στάλθηκε. Αφαίρεσε τα απαγορευμένα στοιχεία ή χρησιμοποίησε την ασφαλή εκδοχή.", "danger");
+      toast(msg("guard_07"), "danger");
       return true;
     }
     setComposerText(composer, rw.text);
     await settleEditor();
     if (normalize(readText(composer)) !== normalize(rw.text)) {
-      toast("Δεν ήταν δυνατή η αντικατάσταση του κειμένου. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+      toast(msg("guard_08"), "danger");
       return true;
     }
-    toast(`💡 Μπήκε η ασφαλής εκδοχή (αφαιρέθηκαν: ${removed}). Έλεγξέ τη και πάτα Αποστολή — θα ελεγχθεί ξανά.`, "success");
+    toast(msg("guard_09", removed), "success");
     return true;
   }
 
@@ -173,21 +174,21 @@
     if (!r || r.provider_status !== "UNAPPROVED") return false;
     const required = r.mode === "require";
     const go = window.confirm(
-      `🧭 NexGuard · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
-      `\n\nOK: συνέχεια στο εταιρικό Secure AI Chat. Η ερώτησή σου μεταφέρεται με ασφάλεια και τα ευαίσθητα` +
-      ` στοιχεία στέλνονται εκεί ως ψευδώνυμα.\nΆκυρο: ${required ? "το μήνυμα δεν στέλνεται." : "μένεις σε αυτή τη σελίδα."}`);
+      msg("guard_10") +
+      msg("guard_11") +
+      msg("guard_12", required ? msg("guard_13") : msg("guard_14")));
     if (!go) {
-      if (required) toast("🛑 Το εργαλείο δεν είναι εγκεκριμένο. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+      if (required) toast(msg("guard_15"), "danger");
       return required;
     }
     let res;
     try { res = await ext.runtime.sendMessage({ type: "AI_SHIELD_HANDOFF", prompt, providerKey: provider }); }
     catch (error) { res = { error: error.message }; }
     if (!res || res.error) {
-      toast(`Η ασφαλής μεταφορά απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. ${res?.error || ""}`, "danger");
+      toast(msg("guard_16", res?.error || ""), "danger");
       return true;
     }
-    toast("🧭 Άνοιξε το εταιρικό Secure AI Chat με την ερώτησή σου. Εδώ δεν στάλθηκε τίποτα.", "success");
+    toast(msg("guard_17"), "success");
     return true;
   }
 
@@ -262,7 +263,7 @@
   }
   async function pseudonymizeLocally(prompt, entities, allowedPrefixes) {
     const res = await ext.runtime.sendMessage({ type: "AI_SHIELD_PSEUDONYMIZE", prompt, entities: entities || [], allowedPrefixes });
-    if (!res || res.error || typeof res.text !== "string") throw new Error(res?.error || "Το vault ψευδωνύμων δεν απάντησε");
+    if (!res || res.error || typeof res.text !== "string") throw new Error(res?.error || msg("guard_18"));
     return res;
   }
   function pauseEvent(event) {
@@ -288,21 +289,21 @@
       }
       if (settingsLoadFailed) {
         // Fail closed: an unchecked prompt is never sent.
-        toast("Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+        toast(msg("guard_19"), "danger");
         return;
       }
       // Prompt Guard is mandatory (server policy): there is no "disabled" path here.
 
       const prompt = readText(composer).trim();
       if (!prompt) return;
-      toast("Έλεγχος prompt τοπικά πριν από την αποστολή…");
+      toast(msg("guard_20"));
       let result;
       try {
         result = await scan(prompt, false);
         if (!result || result.error) throw new Error(result?.error || "No response from local scanner");
       } catch (error) {
         // Fail closed: if the local scanner is unreachable, the prompt is NOT sent.
-        toast(`Δεν ήταν δυνατός ο έλεγχος. Το μήνυμα ΔΕΝ στάλθηκε. ${error.message}`, "danger");
+        toast(msg("guard_21", error.message), "danger");
         return;
       }
 
@@ -317,16 +318,16 @@
         // Smart BLOCK: offer the same prompt without the forbidden values. It is never sent
         // automatically; the user reviews it and presses Send, which runs the full guard again.
         if (await offerSafeRewrite(result, composer)) return;
-        toast(`🛑 BLOCK · ${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."} Το μήνυμα ΔΕΝ στάλθηκε.`, "danger");
+        toast(msg("guard_22", result.reason || msg("guard_23")), "danger");
         return;
       }
       if (verdict.next === "confirm") {
         const approved = window.confirm(
-          `⚠️ NexGuard · Προειδοποίηση DLP\n\n${result.reason || "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο."}` +
-          `\n\nΘέλεις να το στείλεις στο AI;`
+          msg("guard_24", result.reason || msg("guard_25")) +
+          msg("guard_26")
         );
         if (!approved) {
-          toast("Η αποστολή ακυρώθηκε από τον χρήστη.", "danger");
+          toast(msg("guard_27"), "danger");
           return;
         }
         // Confirm with the backend as well: the same incident is marked "confirmed by the user".
@@ -334,9 +335,9 @@
         verdict = core.confirmedGate(result);
       }
       if (verdict.next !== "send") {
-        toast({ no_entities: "Δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων. Η αποστολή σταμάτησε.",
-                unknown_action: "Άγνωστη απόφαση πολιτικής. Η αποστολή σταμάτησε." }[verdict.reason]
-              || "Η πολιτική του backend δεν επέτρεψε την αποστολή.", "danger");
+        toast({ no_entities: msg("guard_28"),
+                unknown_action: msg("guard_29") }[verdict.reason]
+              || msg("guard_30"), "danger");
         return;
       }
 
@@ -347,11 +348,11 @@
         pseudo = await pseudonymizeLocally(prompt, result.entities || [],
           Array.isArray(result.redact_token_types) ? result.redact_token_types : undefined);
       } catch (error) {
-        toast(`Η ψευδωνυμοποίηση απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. ${error.message}`, "danger");
+        toast(msg("guard_31", error.message), "danger");
         return;
       }
       if ((result.entities || []).length && !pseudo.changed) {
-        toast("Η ψευδωνυμοποίηση δεν άλλαξε το κείμενο. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+        toast(msg("guard_32"), "danger");
         return;
       }
       if (pseudo.changed) {
@@ -359,31 +360,31 @@
         await settleEditor();
         const sent = readText(composer).replace(/\s+/g, " ").trim();
         if (sent !== pseudo.text.replace(/\s+/g, " ").trim()) {
-          toast("Ο editor της σελίδας δεν δέχτηκε το ψευδωνυμοποιημένο κείμενο. Το μήνυμα ΔΕΝ στάλθηκε.", "danger");
+          toast(msg("guard_33"), "danger");
           return;
         }
         const list = pseudo.replaced.map(r => r.token).slice(0, 6).join(", ");
         const more = pseudo.replaced.length > 6 ? ` +${pseudo.replaced.length - 6}` : "";
         const n = pseudo.replaced.length;
-        const head = action === "WARN" ? "⚠️ WARN (επιβεβαιώθηκε) + ✂️ REDACT" : "✂️ REDACT";
-        toast(`${head} · ${n} ${n === 1 ? "στοιχείο στάλθηκε ως ψευδώνυμο" : "στοιχεία στάλθηκαν ως ψευδώνυμα"}: ${list}${more}. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο NexGuard → «Επαναφορά».`, "success");
+        const head = action === "WARN" ? msg("guard_34") : "✂️ REDACT";
+        toast(msg("guard_35", head, n, n === 1 ? msg("guard_36") : msg("guard_37"), list, more), "success");
       } else {
         // Text unchanged (ALLOW, or WARN confirmed without pseudonyms): still let the page's
         // own state catch up, and make sure exactly the text that was scanned is what goes out.
         await settleEditor();
         if (normalize(readText(composer)) !== normalize(prompt)) {
-          toast("Το κείμενο άλλαξε μετά τον έλεγχο. Το μήνυμα ΔΕΝ στάλθηκε. Πάτησε ξανά Send για νέο έλεγχο.", "danger");
+          toast(msg("guard_38"), "danger");
           return;
         }
-        if (action === "WARN") toast("⚠️ WARN · Στάλθηκε μετά από επιβεβαίωσή σου.", "success");
-        else toast(`✅ ALLOW · ${result.reason || "Δεν εντοπίστηκαν ευαίσθητα δεδομένα."}`, "success");
+        if (action === "WARN") toast(msg("guard_39"), "success");
+        else toast(`✅ ALLOW · ${result.reason || msg("guard_40")}`, "success");
       }
 
       if (!(await sendAgain(button, composer))) {
-        toast("Ο έλεγχος ολοκληρώθηκε, αλλά δεν βρέθηκε κουμπί αποστολής. Πάτησε ξανά Send.", "danger");
+        toast(msg("guard_41"), "danger");
       }
     } catch (error) {
-      toast(`Σφάλμα ελέγχου. Η αποστολή σταμάτησε. ${error.message}`, "danger");
+      toast(msg("guard_42", error.message), "danger");
     } finally {
       busy = false;
     }
@@ -466,10 +467,10 @@
       reader.onload = () => {
         const url = String(reader.result || "");
         const comma = url.indexOf(",");
-        if (comma < 0) reject(new Error("Το αρχείο δεν διαβάστηκε."));
+        if (comma < 0) reject(new Error(msg("guard_43")));
         else resolve(url.slice(comma + 1));
       };
-      reader.onerror = () => reject(new Error("Το αρχείο δεν διαβάστηκε."));
+      reader.onerror = () => reject(new Error(msg("guard_44")));
       reader.readAsDataURL(file);
     });
   }
@@ -484,74 +485,74 @@
     if (!r || r.provider_status !== "UNAPPROVED") return null;
     const required = r.mode === "require";
     const go = window.confirm(
-      `🧭 NexGuard · Ασφαλής εναλλακτική\n\n📎 ${name}\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.` +
-      `\n\nOK: συνέχεια στο εταιρικό Secure AI Chat με το κείμενο του αρχείου· εκεί ελέγχεται ξανά πριν σταλεί.` +
-      `\nΆκυρο: ${required ? "το αρχείο δεν επισυνάπτεται." : "συνεχίζεις σε αυτή τη σελίδα με τον κανονικό έλεγχο."}`);
-    const stop = msg => ({ keep: false, danger: true, msg: `🛑 ${name}: ${msg} Δεν επισυνάφθηκε.` });
-    if (!go) return required ? stop("το εργαλείο δεν είναι εγκεκριμένο.") : null;
+      msg("guard_45", name) +
+      msg("guard_46") +
+      msg("guard_47", required ? msg("guard_48") : msg("guard_49")));
+    const stop = msg => ({ keep: false, danger: true, msg: msg("guard_50", name, msg) });
+    if (!go) return required ? stop(msg("guard_51")) : null;
     let res;
     try { res = await scanFile(b64, filename, false, null, true); }
     catch (error) { res = { error: error.message }; }
-    if (!res || res.error) return stop(`η ασφαλής μεταφορά απέτυχε (${res?.error || "καμία απάντηση"}).`);
-    if (res.handoff_opened !== true) return stop(res.reason || "η ασφαλής μεταφορά δεν ήταν δυνατή.");
-    return { keep: false, msg: `🧭 ${name}: άνοιξε το εταιρικό Secure AI Chat με το κείμενο του αρχείου. Εδώ δεν επισυνάφθηκε τίποτα.` };
+    if (!res || res.error) return stop(msg("guard_52", res?.error || msg("guard_53")));
+    if (res.handoff_opened !== true) return stop(res.reason || msg("guard_54"));
+    return { keep: false, msg: msg("guard_55", name) };
   }
   async function inspectFile(file) {
-    const name = file.name || "αρχείο";
-    const stop = msg => ({ keep: false, danger: true, msg: `🛑 ${name}: ${msg} Δεν επισυνάφθηκε.` });
-    if (file.size > MAX_FILE_BYTES) return stop("ξεπερνά τα 10 MB και δεν μπορεί να ελεγχθεί.");
-    if (!file.size) return stop("είναι κενό.");
+    const name = file.name || msg("guard_56");
+    const stop = msg => ({ keep: false, danger: true, msg: msg("guard_57", name, msg) });
+    if (file.size > MAX_FILE_BYTES) return stop(msg("guard_58"));
+    if (!file.size) return stop(msg("guard_59"));
     let b64, result;
     try {
       b64 = await fileToBase64(file);
       result = await scanFile(b64, file.name || null);
-      if (!result || result.error) throw new Error(result?.error || "Καμία απάντηση από τον scanner.");
+      if (!result || result.error) throw new Error(result?.error || msg("guard_60"));
     } catch (error) {
-      return stop(`δεν ήταν δυνατός ο έλεγχος (${error.message}).`);
+      return stop(msg("guard_61", error.message));
     }
     const redirected = await offerFileRedirect(result, b64, file.name || null, name);
     if (redirected) return redirected;
     const action = String(result.action || "BLOCK").toUpperCase();
-    if (action === "BLOCK") return stop(`BLOCK · ${result.reason || "Η πολιτική DLP δεν επιτρέπει αυτό το αρχείο."}`);
+    if (action === "BLOCK") return stop(`BLOCK · ${result.reason || msg("guard_62")}`);
     if (action === "WARN") {
       const approved = window.confirm(
-        `⚠️ NexGuard · Προειδοποίηση DLP για συνημμένο\n\n📎 ${name}\n${result.reason || "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."}` +
-        `\n\nΘέλεις να το στείλεις στο AI;`);
-      if (!approved) return { keep: false, danger: true, msg: `${name}: η επισύναψη ακυρώθηκε από εσένα.` };
+        msg("guard_63", name, result.reason || msg("guard_64")) +
+        msg("guard_65"));
+      if (!approved) return { keep: false, danger: true, msg: msg("guard_66", name) };
       try {
         result = await scanFile(b64, file.name || null, true, Number.isInteger(result.incident_id) ? result.incident_id : null);
-        if (!result || result.error) throw new Error(result?.error || "Καμία απάντηση.");
+        if (!result || result.error) throw new Error(result?.error || msg("guard_67"));
       } catch (error) {
-        return stop(`η επιβεβαίωση απέτυχε (${error.message}).`);
+        return stop(msg("guard_68", error.message));
       }
       if (String(result.action || "").toUpperCase() === "BLOCK") return stop(`BLOCK · ${result.reason || ""}`);
     } else if (action !== "REDACT" && action !== "ALLOW") {
-      return stop("άγνωστη απόφαση πολιτικής.");
+      return stop(msg("guard_69"));
     }
-    if (result.forward_allowed !== true) return stop("η πολιτική δεν επέτρεψε την αποστολή.");
+    if (result.forward_allowed !== true) return stop(msg("guard_70"));
     if (result.upload_original === true) {
-      return { keep: true, msg: action === "WARN" ? `⚠️ ${name}: επισυνάπτεται μετά από επιβεβαίωσή σου.`
-        : `✅ ${name}: δεν βρέθηκαν ευαίσθητα δεδομένα, επισυνάπτεται.` };
+      return { keep: true, msg: action === "WARN" ? msg("guard_71", name)
+        : msg("guard_72", name) };
     }
     // Sensitive values inside: the original file never leaves; its text goes in pseudonymized.
     if (typeof result.text !== "string" || !Array.isArray(result.entities) || !result.entities.length) {
-      return stop("δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων.");
+      return stop(msg("guard_73"));
     }
     let pseudo;
     try {
       pseudo = await pseudonymizeLocally(result.text, result.entities,
         Array.isArray(result.redact_token_types) ? result.redact_token_types : undefined);
     } catch (error) {
-      return stop(`η ψευδωνυμοποίηση απέτυχε (${error.message}).`);
+      return stop(msg("guard_74", error.message));
     }
-    if (!pseudo.changed) return stop("η ψευδωνυμοποίηση δεν άλλαξε το κείμενο.");
+    if (!pseudo.changed) return stop(msg("guard_75"));
     const list = pseudo.replaced.map(r => r.token).slice(0, 5).join(", ");
     const more = pseudo.replaced.length > 5 ? ` +${pseudo.replaced.length - 5}` : "";
     return {
       keep: false,
       // The file name is NOT included: it may itself contain personal data.
-      text: `📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το NexGuard):\n\n${pseudo.text}`,
-      msg: `✂️ ${action === "WARN" ? "WARN + " : ""}REDACT · ${name}: το αρχείο δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα (${list}${more}). Έλεγξέ το και πάτησε Αποστολή.`
+      text: msg("guard_76", pseudo.text),
+      msg: msg("guard_77", action === "WARN" ? "WARN + " : "", name, list, more)
     };
   }
   function toFileList(files) {
@@ -571,8 +572,8 @@
     fileBusy = true;
     try {
       await loadSettingsNow();
-      if (settingsLoadFailed) { reject(); toast("Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το αρχείο ΔΕΝ επισυνάφθηκε.", "danger"); return; }
-      toast(`Έλεγχος ${files.length === 1 ? "του αρχείου" : `${files.length} αρχείων`} πριν επισυναφθούν…`);
+      if (settingsLoadFailed) { reject(); toast(msg("guard_78"), "danger"); return; }
+      toast(msg("guard_79", files.length === 1 ? msg("guard_80") : msg("guard_81", files.length)));
       const keep = [], texts = [], msgs = [];
       let danger = false;
       for (const file of files) {
@@ -584,16 +585,16 @@
       }
       if (keep.length) {
         try { replay(keep); }
-        catch (error) { reject(); msgs.push(`Η επισύναψη δεν ολοκληρώθηκε (${error.message}). Επισύναψέ το ξανά.`); danger = true; }
+        catch (error) { reject(); msgs.push(msg("guard_82", error.message)); danger = true; }
       } else reject();
       if (texts.length) {
         await settleEditor();
-        if (!insertIntoComposer(texts)) { msgs.push("Δεν βρέθηκε πεδίο μηνύματος για το κείμενο του αρχείου."); danger = true; }
+        if (!insertIntoComposer(texts)) { msgs.push(msg("guard_83")); danger = true; }
       }
       toast(msgs.join("  •  "), danger ? "danger" : "success");
     } catch (error) {
       reject();
-      toast(`Σφάλμα ελέγχου αρχείου. Δεν επισυνάφθηκε. ${error.message}`, "danger");
+      toast(msg("guard_84", error.message), "danger");
     } finally {
       fileBusy = false;
     }
@@ -601,7 +602,7 @@
   function holdIfFiles(event, files) {
     if (ourEvents.has(event) || !files.length) return false;
     pauseEvent(event);
-    if (fileBusy) { toast("Ολοκληρώνεται ο έλεγχος προηγούμενου αρχείου. Δοκίμασε ξανά σε λίγο.", "danger"); return false; }
+    if (fileBusy) { toast(msg("guard_85"), "danger"); return false; }
     return true;
   }
 
@@ -618,7 +619,7 @@
     handleAttach(files, keep => {
       if (keep.length !== files.length) {
         try { input.files = toFileList(keep).files; }
-        catch { input.value = ""; toast("Ο browser δεν επέτρεψε να κρατηθούν μόνο τα επιτρεπτά αρχεία: επισύναψέ τα ξανά.", "danger"); return; }
+        catch { input.value = ""; toast(msg("guard_86"), "danger"); return; }
       }
       for (const type of ["input", "change"]) {
         const ev = new Event(type, { bubbles: true });
@@ -656,7 +657,7 @@
     handleAttach(files, keep => {
       let ev;
       try { ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: toFileList(keep) }); }
-      catch { toast("Ο browser δεν επιτρέπει επανεπικόλληση: επισύναψε τα υπόλοιπα αρχεία με το κουμπί.", "danger"); return; }
+      catch { toast(msg("guard_87"), "danger"); return; }
       ourEvents.add(ev);
       (target && target.isConnected ? target : document.activeElement || document.body).dispatchEvent(ev);
     }, () => {});

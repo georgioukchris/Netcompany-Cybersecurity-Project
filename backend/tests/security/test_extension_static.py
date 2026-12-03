@@ -160,3 +160,27 @@ def test_packages_carry_only_their_browser_keys():
         else:
             assert "service_worker" not in m["background"] and "storage" not in m and "minimum_chrome_version" not in m
     each(BUILDS, check)
+
+
+def test_extension_texts_come_from_the_locale_catalogue():
+    """All user-facing text of the extension is in _locales/el/messages.json (browser i18n API).
+    Expected: default_locale el; no Greek text left in scripts or pages (except the AI sites' own Greek
+    button labels the guard looks for); every msg()/data-i18n key exists; every catalogue key is used;
+    placeholders match the $P1$… in each message"""
+    from pathlib import Path
+    srcdir = Path(ROOT) / "src"
+    catalog = json.loads((srcdir / "_locales" / "el" / "messages.json").read_text(encoding="utf-8"))
+    assert json.loads((srcdir / "manifest.json").read_text(encoding="utf-8"))["default_locale"] == "el"
+    greek = re.compile(r"[Ͱ-Ͽ]")
+    used = set()
+    for path in [*srcdir.glob("*.js"), *srcdir.glob("*.html")]:
+        text = path.read_text(encoding="utf-8")
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S) if path.suffix == ".js" else re.sub(r"<!--.*?-->", "", text, flags=re.S)
+        leftovers = [line.strip() for line in code.splitlines() if greek.search(line) and "Αποστολή" not in line and "αποστολ/" not in line]
+        assert leftovers == [], f"{path.name}: {leftovers[:3]}"
+        used |= set(re.findall(r'msg\("([a-z]+_\d+)"', text)) | set(re.findall(r'data-i18n="([a-z]+_\d+)"', text))
+        used |= {k for pair in re.findall(r'data-i18n-attr="([^"]+)"', text) for k in re.findall(r":([a-z]+_\d+)", pair)}
+    assert sorted(used - set(catalog)) == [] and sorted(set(catalog) - used) == []
+    for key, entry in catalog.items():
+        named = {m.lower() for m in re.findall(r"\$([A-Za-z0-9_]+)\$", entry["message"])}
+        assert named == set(entry.get("placeholders", {})), key

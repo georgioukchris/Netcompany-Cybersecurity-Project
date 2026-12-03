@@ -1,4 +1,5 @@
 {
+  "default_locale": "el",
   "manifest_version": 3,
   "name": "NexGuard — AI DLP Guard",
   "version": "2.7.0",
@@ -26,6 +27,7 @@
   "background": {
     "service_worker": "background.js",
     "scripts": [
+      "ext-i18n.js",
       "pseudonym-core.js",
       "background.js"
     ]
@@ -51,6 +53,7 @@
         "https://chat.mistral.ai/*"
       ],
       "js": [
+        "ext-i18n.js",
         "pseudonym-core.js",
         "guard-core.js",
         "prompt-guard.js"

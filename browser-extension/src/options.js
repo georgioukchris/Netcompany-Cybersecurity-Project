@@ -4,6 +4,8 @@
  * background worker, which holds this install's credential. */
 const api = globalThis.browser || globalThis.chrome;
 const $ = id => document.getElementById(id);
+const { msg, translatePage } = globalThis.NexGuardI18n;   // ext-i18n.js
+translatePage();
 const ACTION_LABEL = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW" };
 let saved = {};
 
@@ -25,7 +27,7 @@ function toast(text, kind = "ok") {
 }
 async function bg(message) {
   const res = await api.runtime.sendMessage(message);
-  if (!res || res.error) throw new Error(res?.error || "Το extension δεν απάντησε.");
+  if (!res || res.error) throw new Error(res?.error || msg("options_01"));
   return res;
 }
 
@@ -51,9 +53,9 @@ $("revertBtn").onclick = () => { $("apiBase").value = saved.apiBase; updateSaveb
 $("settingsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const s = current();
-  if (!/^https?:\/\/[^\s/]+/.test(s.apiBase)) return toast("Το API Base URL δεν είναι έγκυρο (π.χ. http://localhost:8000).", "bad");
+  if (!/^https?:\/\/[^\s/]+/.test(s.apiBase)) return toast(msg("options_02"), "bad");
   if (!s.apiBase.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(s.apiBase)) {
-    return toast("Για απομακρυσμένο server απαιτείται HTTPS.", "bad");
+    return toast(msg("options_03"), "bad");
   }
   // A company server (https) needs the browser's permission for that address. It must be asked
   // first, while the click still counts as the user's own action (browsers require that).
@@ -61,26 +63,26 @@ $("settingsForm").addEventListener("submit", async e => {
     const origins = [`${new URL(s.apiBase).origin}/*`];
     let granted = false;
     try { granted = await api.permissions.request({ origins }); } catch { granted = false; }
-    if (!granted) return toast("Χωρίς άδεια πρόσβασης στον server το extension δεν μπορεί να ελέγχει. Πάτησε ξανά Αποθήκευση και επίτρεψέ την.", "bad");
+    if (!granted) return toast(msg("options_04"), "bad");
   }
   await api.storage.local.set({ settings: { apiBase: s.apiBase } });
   try { await api.runtime.sendMessage({ type: "AI_SHIELD_SETTINGS_UPDATED" }); } catch { /* worker wakes later */ }
   saved = { apiBase: s.apiBase }; updateSavebar();
-  toast("Αποθηκεύτηκε. Αν άλλαξε server, χρειάζεται νέα εγγραφή.");
+  toast(msg("options_05"));
   await refreshStatus();
 });
 
 // ------------------------------ enrolment ------------------------------
 $("enrollBtn").onclick = async () => {
   const code = $("enrollCode").value.trim();
-  if (!/^[A-Za-z0-9]{4}(-?[A-Za-z0-9]{4}){3}$/.test(code)) return toast("Ο κωδικός εγγραφής έχει μορφή XXXX-XXXX-XXXX-XXXX.", "bad");
+  if (!/^[A-Za-z0-9]{4}(-?[A-Za-z0-9]{4}){3}$/.test(code)) return toast(msg("options_06"), "bad");
   $("enrollBtn").disabled = true;
   try {
     const r = await bg({ type: "AI_SHIELD_ENROLL", code });
     $("enrollCode").value = "";
-    toast(`Εγγραφή ολοκληρώθηκε · ομάδα ${r.team}. Ανανέωσε (F5) τις ανοιχτές σελίδες AI.`);
+    toast(msg("options_07", r.team));
     await refreshStatus();
-  } catch (e) { toast(`Η εγγραφή απέτυχε: ${e.message}`, "bad"); }
+  } catch (e) { toast(msg("options_08", e.message), "bad"); }
   finally { $("enrollBtn").disabled = false; }
 };
 
@@ -93,26 +95,26 @@ async function refreshStatus() {
   let st;
   try { st = await bg({ type: "AI_SHIELD_STATUS" }); } catch (e) { st = { backend: false, enrolled: false, error: e.message }; }
   tile("stBackend", st.backend ? "ok" : "bad", st.backend ? "Online" : "Offline", st.backend ? (st.apiBase || "").replace(/^https?:\/\//, "") : (st.error || ""));
-  if (st.enrolled) tile("stToken", "ok", "Εγγεγραμμένο", `ομάδα ${st.team || "—"}${st.expiresAt ? ` · λήγει ${new Date(st.expiresAt).toLocaleDateString("el-GR")} (αυτόματη ανανέωση)` : ""}`);
-  else tile("stToken", "bad", "Χωρίς εγγραφή", st.invalidReason || "Βάλε τον κωδικό εγγραφής από τον διαχειριστή");
-  const signed = { signed: "υπογεγραμμένες αποφάσεις", invalid: "ΠΡΟΣΟΧΗ: μη έγκυρη υπογραφή πολιτικής", unsigned: "ο server δεν υπογράφει" };
-  tile("stGuard", st.enrolled ? (st.integrity === "invalid" ? "bad" : "ok") : "warn", "Υποχρεωτικό",
-       st.enrolled ? `Έλεγχος σε κάθε αποστολή · ${signed[st.integrity] || ""}` : "Χωρίς εγγραφή δεν στέλνεται τίποτα");
+  if (st.enrolled) tile("stToken", "ok", msg("options_09"), msg("options_10", st.team || "—", st.expiresAt ? msg("options_11", new Date(st.expiresAt).toLocaleDateString("el-GR")) : ""));
+  else tile("stToken", "bad", msg("options_12"), st.invalidReason || msg("options_13"));
+  const signed = { signed: msg("options_14"), invalid: msg("options_15"), unsigned: msg("options_16") };
+  tile("stGuard", st.enrolled ? (st.integrity === "invalid" ? "bad" : "ok") : "warn", msg("options_17"),
+       st.enrolled ? msg("options_18", signed[st.integrity] || "") : msg("options_19"));
   $("identityNote").textContent = st.enrolled
-    ? `Install ${st.installUid || ""} · ομάδα ${st.team || "—"} (ορίζεται από τον διαχειριστή).`
-    : "Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή.";
+    ? msg("options_20", st.installUid || "", st.team || "—")
+    : msg("options_21");
   const o = $("overall"); o.className = "overall";
   let msg;
-  if (!st.backend) { o.classList.add("bad"); msg = "Το backend δεν είναι διαθέσιμο · τίποτα δεν στέλνεται"; }
-  else if (!st.enrolled) { o.classList.add("bad"); msg = "Χρειάζεται εγγραφή · τίποτα δεν στέλνεται"; }
-  else { o.classList.add("ok"); msg = `Προστατεύεται · ομάδα ${st.team || "—"}`; }
+  if (!st.backend) { o.classList.add("bad"); msg = msg("options_22"); }
+  else if (!st.enrolled) { o.classList.add("bad"); msg = msg("options_23"); }
+  else { o.classList.add("ok"); msg = msg("options_24", st.team || "—"); }
   o.querySelector("span").textContent = msg;
   if (st.backend && st.enrolled) {
     try { renderPolicy((await bg({ type: "AI_SHIELD_POLICY_ROWS" })).rows || []); } catch { /* shown as empty */ }
   }
 }
 $("testBtn").onclick = async () => {
-  const out = $("testOut"); out.hidden = false; out.textContent = "Έλεγχος…";
+  const out = $("testOut"); out.hidden = false; out.textContent = msg("options_25");
   await refreshStatus();
   out.textContent = $("overall").querySelector("span").textContent;
 };
@@ -126,7 +128,7 @@ function renderPolicy(rows) {
     types.append(...(r.type_labels || r.types).map(t => el("span", "", t)));
     row.append(head, types, el("p", "", r.why));
     return row;
-  }) : [el("p", "muted", "Καμία πολιτική.")]));
+  }) : [el("p", "muted", msg("options_26"))]));
 }
 
 // ------------------------------ preview ------------------------------
@@ -139,7 +141,7 @@ $("samples").addEventListener("click", e => {
 });
 $("previewBtn").onclick = async () => {
   const text = $("previewText").value.trim();
-  if (!text) return toast("Γράψε πρώτα ένα κείμενο.", "bad");
+  if (!text) return toast(msg("options_27"), "bad");
   $("previewBtn").disabled = true;
   try {
     const d = await bg({ type: "AI_SHIELD_POLICY_PREVIEW", prompt: text });
@@ -150,18 +152,18 @@ $("previewBtn").onclick = async () => {
       `${x.label} · ${x.action === "WARN_REDACT" ? "WARN + REDACT" : x.action}`, { title: x.type })));
     const pre = $("pvSent"); pre.classList.toggle("blocked", d.action === "BLOCK");
     if (d.action === "BLOCK") {
-      $("pvSentLabel").textContent = "Το AI θα λάμβανε";
+      $("pvSentLabel").textContent = msg("options_28");
       const rw = d.safe_rewrite;
-      pre.textContent = "Τίποτα — η αποστολή μπλοκάρεται."
-        + (rw && rw.text ? `\n\n💡 Ασφαλής εκδοχή που θα προταθεί (αφαιρέθηκαν: ${(rw.removed || []).map(r => r.label).join(", ")}):\n${rw.text}` : "");
+      pre.textContent = msg("options_29")
+        + (rw && rw.text ? msg("options_30", (rw.removed || []).map(r => r.label).join(", "), rw.text) : "");
     } else {
       // Same engine as the real send, on a throwaway vault (nothing is stored).
       const p = globalThis.AIShieldPseudo.pseudonymize(globalThis.AIShieldPseudo.newVault(), text, d.entities || []);
-      $("pvSentLabel").textContent = d.action === "WARN" ? "Το AI θα λάμβανε μετά την επιβεβαίωσή σου" : "Το AI θα λάμβανε";
+      $("pvSentLabel").textContent = d.action === "WARN" ? msg("options_31") : msg("options_32");
       // Pseudonyms highlighted: text pieces and <mark> elements, never markup from the text.
       pre.replaceChildren(...p.text.split(/(\[[A-Z_]+_\d{3}\])/).map((piece, i) => i % 2 ? el("mark", "", piece) : document.createTextNode(piece)));
     }
-  } catch (err) { toast(`Η δοκιμή απέτυχε: ${err.message}`, "bad"); }
+  } catch (err) { toast(msg("options_33", err.message), "bad"); }
   finally { $("previewBtn").disabled = false; }
 };
 
@@ -169,17 +171,17 @@ $("previewBtn").onclick = async () => {
 async function refreshVault() {
   try {
     const tokens = (await bg({ type: "AI_SHIELD_VAULT_SNAPSHOT" })).tokens || [];
-    tile("stVault", tokens.length ? "ok" : "", String(tokens.length), tokens.length ? "ψευδώνυμα σε αυτή τη συνεδρία" : "κενό");
+    tile("stVault", tokens.length ? "ok" : "", String(tokens.length), tokens.length ? msg("options_34") : msg("options_35"));
     // Only the pseudonyms are listed here, never the real values.
     $("vaultTokens").replaceChildren(...(tokens.length
       ? [...tokens.slice(0, 40).map(t => el("code", "", t)), ...(tokens.length > 40 ? [el("span", "muted", `+${tokens.length - 40}`)] : [])]
-      : [el("span", "muted", "Κενό")]));
-  } catch { tile("stVault", "warn", "—", "μη διαθέσιμο"); }
+      : [el("span", "muted", msg("options_36"))]));
+  } catch { tile("stVault", "warn", "—", msg("options_37")); }
 }
 $("clearVaultBtn").onclick = async () => {
-  if (!confirm("Να διαγραφεί το vault; Δεν θα γίνεται πια επαναφορά παλιών απαντήσεων.")) return;
-  try { await bg({ type: "AI_SHIELD_VAULT_CLEAR" }); toast("Το vault διαγράφηκε."); }
-  catch (e) { toast(`Αποτυχία: ${e.message}`, "bad"); }
+  if (!confirm(msg("options_38"))) return;
+  try { await bg({ type: "AI_SHIELD_VAULT_CLEAR" }); toast(msg("options_39")); }
+  catch (e) { toast(msg("options_40", e.message), "bad"); }
   refreshVault();
 };
 

@@ -6,6 +6,16 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const DIR = path.join(__dirname, "..", "src");
+// The browser's i18n API over the real catalogue (named placeholders $P1$ <- substitutions, $$ -> $).
+const MESSAGES = JSON.parse(fs.readFileSync(path.join(DIR, "_locales", "el", "messages.json"), "utf8"));
+function getMessage(key, subs = []) {
+  const entry = MESSAGES[key];
+  if (!entry) return "";
+  return entry.message.replace(/\$([A-Za-z0-9_]+)\$/g, (_, name) => {
+    const ref = entry.placeholders?.[name.toLowerCase()]?.content || "";
+    return subs[Number(ref.slice(1)) - 1] ?? "";
+  }).replace(/\$\$/g, "$");
+}
 const EXT_ID = "ext-id-123";
 const ORIGIN = `chrome-extension://${EXT_ID}/`;
 
@@ -26,6 +36,7 @@ function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".
       session: { get: async k => ({ [k]: session[k] }), set: async o => Object.assign(session, o), setAccessLevel() {} },
       managed: { get: async () => ({}) }
     },
+    i18n: { getMessage },
     permissions: { contains: async ({ origins }) => origins.every(o => grantedOrigins.includes(o)) },
     tabs: { onUpdated: { addListener() {} }, onActivated: { addListener() {} }, onRemoved: { addListener() {} }, query: async () => [], get: async () => ({}),
             create: async ({ url }) => { if (onTab) onTab(url); return { id: 9 }; } }
@@ -35,6 +46,7 @@ function load({ identity = { credential: "ngx1.UUUUUUUUUUUUUUUUUUUUUUUU." + "s".
                 crypto: globalThis.crypto, TextEncoder, Uint8Array, atob, btoa };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(DIR, "ext-i18n.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(DIR, "pseudonym-core.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(DIR, "background.js"), "utf8"), ctx);
   const send = (message, sender) => new Promise(resolve => {

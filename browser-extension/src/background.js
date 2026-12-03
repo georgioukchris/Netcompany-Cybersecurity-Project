@@ -8,7 +8,9 @@
 const api = globalThis.browser || globalThis.chrome;
 // Chrome MV3 service worker loads the shared engine here; Firefox lists it in manifest.background.scripts.
 if (!globalThis.AIShieldPseudo && typeof importScripts === "function") importScripts("pseudonym-core.js");
+if (!globalThis.NexGuardI18n && typeof importScripts === "function") importScripts("ext-i18n.js");
 const Pseudo = globalThis.AIShieldPseudo;
+const { msg } = globalThis.NexGuardI18n;
 const DEFAULT_API = "http://localhost:8000";
 const ROTATE_BEFORE_MS = 7 * 24 * 3600 * 1000;
 let catalogCache = [];
@@ -72,7 +74,7 @@ function newNonce() {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
 }
-const VERDICT_REFUSED = "Η απάντηση του server δεν είχε έγκυρη υπογραφή: για ασφάλεια δεν αποστέλλεται τίποτα (fail closed).";
+const VERDICT_REFUSED = msg("bg_01");
 /** The response only if its signed verdict matches; otherwise a BLOCK (fail closed). */
 async function checkVerdict(data, scanned, nonce) {
   const key = await signingKey();
@@ -104,7 +106,7 @@ async function acceptPolicy(policy) {
 async function storePolicy(policy) {
   if (!await acceptPolicy(policy)) {
     await api.storage.local.set({ policyIntegrity: "invalid" });
-    throw new Error("Η πολιτική του server δεν είχε έγκυρη υπογραφή ή ήταν παλαιότερη: κρατήθηκε η προηγούμενη.");
+    throw new Error(msg("bg_02"));
   }
   await api.storage.local.set({ serverPolicy: policy, policySeq: Number(policy.policy_seq) || 0, policyIntegrity: "ok" });
   return policy;
@@ -130,7 +132,7 @@ function normalizedBase(value) {
  *  /app/#handoff=<token> on the configured backend: no open redirect. */
 async function openHandoff(url) {
   if (typeof url !== "string" || !/^\/app\/#handoff=[A-Za-z0-9_-]{20,64}$/.test(url)) {
-    throw new Error("Μη έγκυρη απάντηση ασφαλούς μεταφοράς.");
+    throw new Error(msg("bg_03"));
   }
   const settings = await getSettings();
   await api.tabs.create({ url: `${normalizedBase(settings.apiBase)}${url}` });
@@ -145,7 +147,7 @@ async function ensureServerPermission(base) {
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) return;
   let ok = false;
   try { ok = await api.permissions.contains({ origins: [`${new URL(base).origin}/*`] }); } catch { ok = false; }
-  if (!ok) throw new Error("Δεν έχει δοθεί άδεια πρόσβασης στον server του NexGuard. Άνοιξε τις ρυθμίσεις του extension και πάτησε Αποθήκευση.");
+  if (!ok) throw new Error(msg("bg_04"));
 }
 
 async function apiFetch(path, { method = "GET", body, auth = true, timeout = 30000 } = {}) {
@@ -155,7 +157,7 @@ async function apiFetch(path, { method = "GET", body, auth = true, timeout = 300
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth) {
     const id = await getIdentity();
-    if (!id || !id.credential) throw new Error("Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του NexGuard και βάλε τον κωδικό εγγραφής από τον διαχειριστή.");
+    if (!id || !id.credential) throw new Error(msg("bg_05"));
     headers.Authorization = `Bearer ${id.credential}`;
   }
   const ctrl = new AbortController();
@@ -175,7 +177,7 @@ async function apiFetch(path, { method = "GET", body, auth = true, timeout = 300
     if (auth && data && data.credential_rotate === true) rotateCredential().catch(() => {});
     return data;
   } catch (error) {
-    if (error.name === "AbortError") throw new Error("Λήξη χρόνου ελέγχου.");
+    if (error.name === "AbortError") throw new Error(msg("bg_06"));
     throw error;
   } finally {
     clearTimeout(timer);

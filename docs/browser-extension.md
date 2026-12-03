@@ -15,7 +15,10 @@ there is no build step:
 The in-app download and `make package` use one builder, `backend/extension_build.py`, which
 copies `src/` and writes a manifest without the other browser's keys (`FOREIGN_KEYS`), so store packages carry no
 warnings. To extend the extension: put new code in `src/`, list it in `manifest.json`; a browser-only key goes
-into `FOREIGN_KEYS` for the browser that must not see it.
+into `FOREIGN_KEYS` for the browser that must not see it. Texts live in `src/_locales/el/messages.json`
+(`msg("key")` in scripts, `data-i18n` / `data-i18n-attr` in pages, via `ext-i18n.js`); a new language is one more
+`_locales/<lang>/messages.json` with the same keys. The Prompt Guard's decisions are in `guard-core.js`
+(node tests: `browser-extension/tests/guard-core.test.js`).
 
 ## Guarded AI services
 

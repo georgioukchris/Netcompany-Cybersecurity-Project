@@ -38,7 +38,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>fake chat</tit
 
 # Fake background worker. window.__plan[type] = list of answers (the last one repeats);
 # "throw" makes sendMessage reject (backend unreachable). PSEUDONYMIZE uses the real engine.
-FAKE_EXTENSION = """
+FAKE_EXTENSION = r"""
 window.__messages = []; window.__plan = {};
 const vault = () => (window.__vault ||= window.AIShieldPseudo.newVault());
 window.chrome = {
@@ -55,7 +55,13 @@ window.chrome = {
     },
     onMessage: { addListener() {} }
   },
-  storage: { local: { get: async () => ({ settings: {} }) } }
+  storage: { local: { get: async () => ({ settings: {} }) } },
+  i18n: { getMessage: (key, subs = []) => {               // the browser's i18n API over the real catalogue
+    const entry = window.__catalog[key];
+    if (!entry) return "";
+    return entry.message.replace(/\$([A-Za-z0-9_]+)\$/g, (_, name) =>
+      subs[Number((entry.placeholders?.[name.toLowerCase()]?.content || "$0").slice(1)) - 1] ?? "").replace(/\$\$/g, "$");
+  } }
 };
 """
 
@@ -80,8 +86,10 @@ def chat(browser):  # noqa: F811
         page.route(f"https://{host}/**", lambda r: r.fulfill(status=200, content_type="text/html", body=PAGE))
         problems = []
         page.on("pageerror", lambda e: problems.append(str(e)))
+        page.add_init_script("window.__catalog = " + (EXT / "_locales" / "el" / "messages.json").read_text(encoding="utf-8"))
         page.add_init_script(FAKE_EXTENSION)
         page.goto(f"https://{host}/")
+        page.add_script_tag(path=str(EXT / "ext-i18n.js"))
         page.add_script_tag(path=str(EXT / "pseudonym-core.js"))
         page.add_script_tag(path=str(EXT / "guard-core.js"))
         page.add_script_tag(path=str(EXT / "prompt-guard.js"))

@@ -76,7 +76,8 @@ def test_options_page_lists_every_registered_site():
     """The extension's settings page tells the user which AI sites are guarded.
     Expected: every catalog domain of the registry is listed there"""
     def check(browser):
-        html = (ROOT / "browser-extension" / "src" / "options.html").read_text(encoding="utf-8")
+        src = ROOT / "browser-extension" / "src"
+        html = (src / "options.html").read_text(encoding="utf-8") + (src / "_locales" / "el" / "messages.json").read_text(encoding="utf-8")
         missing = [d for p in REGISTRY for d in p["catalog_domains"] if d not in html]
         assert not missing, f"{browser}/options.html does not list: {missing}"
     each(BROWSERS, check)

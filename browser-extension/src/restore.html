@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NexGuard — Επαναφορά τιμών</title>
+<title data-i18n="restorepage_02"></title>
 <link rel="stylesheet" href="options.css">
 <style>
   body{min-width:420px} .app{max-width:640px} textarea{width:100%;min-height:140px}
@@ -13,16 +13,16 @@
 <body>
 <div class="app">
   <section class="card glass">
-    <div class="card-head"><div><div class="eyebrow">ΙΔΙΩΤΙΚΟΤΗΤΑ</div><h2>Επαναφορά πραγματικών τιμών</h2></div></div>
-    <p class="note">Η σελίδα του AI δείχνει μόνο ψευδώνυμα (π.χ. [AFM_001]). Επικόλλησε εδώ την απάντηση για να δεις τις
-      πραγματικές τιμές. Η αντιστοίχιση γίνεται μόνο μέσα στο extension (τοπικά, στη μνήμη) και δεν εμφανίζεται ποτέ στη σελίδα του AI.</p>
-    <textarea id="input" maxlength="100000" placeholder="Επικόλλησε την απάντηση του AI…"></textarea>
-    <div class="row-end"><span class="muted" id="count"></span><button type="button" class="btn primary" id="restoreBtn">Επαναφορά</button></div>
+    <div class="card-head"><div><div class="eyebrow" data-i18n="restorepage_03"></div><h2 data-i18n="restorepage_04"></h2></div></div>
+    <p class="note" data-i18n="restorepage_05"></p>
+    <textarea id="input" maxlength="100000" data-i18n-attr="placeholder:restorepage_01"></textarea>
+    <div class="row-end"><span class="muted" id="count"></span><button type="button" class="btn primary" id="restoreBtn" data-i18n="restorepage_06"></button></div>
     <pre id="restored" aria-live="polite"></pre>
-    <div class="row-end"><button type="button" class="btn ghost" id="copyBtn">Αντιγραφή</button>
-      <button type="button" class="btn danger" id="clearBtn">Καθαρισμός</button></div>
+    <div class="row-end"><button type="button" class="btn ghost" id="copyBtn" data-i18n="restorepage_07"></button>
+      <button type="button" class="btn danger" id="clearBtn" data-i18n="restorepage_08"></button></div>
   </section>
 </div>
+<script src="ext-i18n.js"></script>
 <script src="restore.js"></script>
 </body>
 </html>
