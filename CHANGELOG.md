@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — EU & Greek regulatory Compliance Center
+
+- **Compliance Center** (`/compliance/`, `/api/v1/compliance/...`, migration `0006_compliance.sql`): one engine with
+  a module and a versioned, sourced requirement catalogue per regulation — GDPR, ν. 4624/2019 (employee privacy),
+  ePrivacy / ν. 3471/2006, NIS2 / ν. 5160/2024, AI Act (with the Digital Omnibus dates), CRA, optional DORA.
+  Profile-based applicability with reasons and four-eyes decisions; statuses NOT_ASSESSED … VERIFIED with derived
+  EXPIRED / REQUIRES_REVIEW; registers with workflows and legal deadlines; encrypted, role-masked personal fields;
+  versioned hash-chained evidence anchored in the audit ledger, automatic collectors, four-eyes verification;
+  remediations; multi-tenant with six roles; CSV and HTML/PDF reports with a no-certification disclaimer.
+  Employee productivity scoring and automated employment decisions are rejected by design. Catalogues are drafts
+  pending legal review. Docs: `docs/compliance.md`.
+- **Extension: one `manifest.json`.** `browser-extension/src/` now loads directly in Chrome (*Load unpacked*) and
+  Firefox (*Load Temporary Add-on* → `manifest.json`); `browser-extension/manifests/` is gone. Store packages drop the
+  other browser's keys (`FOREIGN_KEYS` in `extension_build.py`); the packaged manifests are unchanged.
+
 ## Unreleased — December 2026 security audit (docs/security/AUDIT_2026-12.md)
 
 **Start-up: `docker compose up --build` on a fresh clone, nothing else.**

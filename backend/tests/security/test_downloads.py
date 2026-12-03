@@ -31,8 +31,8 @@ def test_local_download_is_the_repository_build(browser):
     z = unzip(browser)
     names = z.namelist()
     assert "manifest.json" in names and "prompt-guard.js" in names and "nexguard-server.json" not in names
-    repo = json.loads((routes_downloads.EXTENSION_DIR / "manifests" / f"{browser}.json").read_text(encoding="utf-8"))
-    assert json.loads(z.read("manifest.json")) == repo
+    import extension_build
+    assert json.loads(z.read("manifest.json")) == extension_build.manifest(routes_downloads.EXTENSION_DIR, browser)
 
 
 @pytest.mark.parametrize("browser", ["chrome", "firefox"])

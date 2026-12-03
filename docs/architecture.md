@@ -30,10 +30,11 @@
 │   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels), crypto_box.py (encryption at rest)
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
 │   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
+│   ├── compliance/           Compliance Center engine (docs/compliance.md), routes in api/routes_compliance.py
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
 │                             PDF, intelligence cases), integration/ (real PostgreSQL), e2e/ (real browser)
 ├── browser-extension/
-│   ├── chrome/, firefox/     MV3 builds (same code; only manifest.json differs)
+│   ├── src/                  the extension: one manifest.json, loads as-is in Chrome and Firefox
 │   └── tests/                node --test
 ├── config/providers.json     single list of guarded AI services
 ├── VERSION                   release version (scripts/set_version.py copies it everywhere)
@@ -51,8 +52,9 @@
 │   │   ├── fonts.css, nexguard.css (website + login), fonts/, img/
 │   ├── technical-dashboard/  /admin/: index.html, style.css, js/main.js (entry) + one module per section
 │   ├── user-dashboard/       /app/: index.html, style.css, app.js (entry)
+│   ├── compliance-center/    /compliance/: index.html, style.css, app.js
 │   ├── login/, website/      /login/, /  (login.js, site.js entries)
-├── docs/                     architecture, extension guide, security reports
+├── docs/                     architecture, extension guide, compliance, security reports
 ├── Dockerfile, docker-compose.yml, Makefile
 └── .github/workflows/security.yml   CI: gitleaks, pip-audit, bandit, pytest, node tests, docker build + trivy
 ```
@@ -204,7 +206,7 @@ answers, including a made-up second language; any JavaScript error, CSP violatio
 ## Release a new version
 
 `VERSION` (repo root) is the only place the version is decided. `make version VERSION=2.3.0` writes it
-to `backend/version.py` (shown by `/health` and the API docs) and to both extension manifests, and turns
+to `backend/version.py` (shown by `/health` and the API docs) and to the extension manifest (`browser-extension/src/manifest.json`), and turns
 the `## Unreleased` heading of `CHANGELOG.md` into the release heading. `test_version.py` fails if any
 copy disagrees. It also updates the `?v=` cache keys of the front-end. Always bump before shipping an extension change: browsers only update to a higher version,
 and the backend caches the download zip per version.

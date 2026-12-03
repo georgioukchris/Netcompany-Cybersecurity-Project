@@ -11,9 +11,12 @@ BUILDS = ["chrome", "firefox"]
 
 
 def src(build, name):
-    """A file of a build: the manifest of that browser, every other file from the one source tree."""
-    path = os.path.join(ROOT, "manifests", f"{build}.json") if name == "manifest.json" else os.path.join(ROOT, "src", name)
-    with open(path, encoding="utf-8") as fh:
+    """A file of a build: the manifest as packaged for that browser, every other file from the one source tree."""
+    if name == "manifest.json":
+        import extension_build
+        from pathlib import Path
+        return json.dumps(extension_build.manifest(Path(ROOT), build))
+    with open(os.path.join(ROOT, "src", name), encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -120,3 +123,31 @@ def test_additional_ai_sites_covered(case):
         assert any(site in x for x in matches), site
     js = src(case["b"], "prompt-guard.js")
     assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))
+
+
+def test_source_folder_loads_directly_in_every_browser():
+    """browser-extension/src is a complete extension: Chrome "Load unpacked" on the folder, Firefox
+    "Load Temporary Add-on" on its manifest.json. Every file the manifest names exists; both background
+    forms are present (each browser ignores the other's); the version is the release version.
+    Expected: no missing file, both forms, VERSION"""
+    from pathlib import Path
+    srcdir = Path(ROOT) / "src"
+    m = json.loads((srcdir / "manifest.json").read_text(encoding="utf-8"))
+    named = [m["background"]["service_worker"], *m["background"]["scripts"], m["options_page"], m["action"]["default_popup"],
+             m["storage"]["managed_schema"], *[f for cs in m["content_scripts"] for f in cs["js"]]]
+    assert [f for f in named if not (srcdir / f).is_file()] == []
+    assert "gecko" in m["browser_specific_settings"]
+    version = (Path(ROOT).parent / "VERSION").read_text(encoding="utf-8").strip()
+    assert m["version"] == version
+    matches = {u for cs in m["content_scripts"] for u in cs["matches"]}
+    assert matches <= set(m["host_permissions"]), "every guarded AI site also needs its host permission"
+
+
+@pytest.mark.parametrize("build", BUILDS)
+def test_packages_carry_only_their_browser_keys(build):
+    """Store packages: the shared manifest minus the other browser's keys. Expected: no foreign key left"""
+    m = json.loads(src(build, "manifest.json"))
+    if build == "chrome":
+        assert "browser_specific_settings" not in m and "scripts" not in m["background"]
+    else:
+        assert "service_worker" not in m["background"] and "storage" not in m and "minimum_chrome_version" not in m

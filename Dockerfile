@@ -22,7 +22,6 @@ COPY backend/ .
 COPY database/migrations/ ./migrations/
 COPY frontend/ ./frontend/
 COPY browser-extension/src/ ./browser-extension/src/
-COPY browser-extension/manifests/ ./browser-extension/manifests/
 
 # No tests in the image. Never run as root; the code is read-only for the service user.
 RUN rm -rf ./tests \

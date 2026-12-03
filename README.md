@@ -22,11 +22,12 @@ Audit and remediation: [`docs/security/`](docs/security/).
 | Path | What |
 |---|---|
 | `backend/` | FastAPI service: `main.py` wires the app, `api/` holds the routers; the DLP engine is `scanner.py`, `policy.py`, `file_scan.py`, `pseudonymizer.py`, `safe_rewrite.py`, `honeytokens.py`, `handoffs.py` |
-| `browser-extension/` | Chrome and Firefox (Manifest V3) builds and their tests |
+| `browser-extension/` | The extension (`src/`, one `manifest.json` for Chrome and Firefox) and its tests |
 | `config/providers.json` | The single list of guarded AI services |
 | `database/migrations/` | Versioned schema migrations (`migrate.sh` applies each once, with a checksum) |
 | `frontend/` | Website, login, User Dashboard (`/app/`), Admin Console (`/admin/`), shared assets and the i18n catalog |
-| `docs/` | Architecture, extension guide, security reports |
+| `backend/compliance/` | Compliance Center engine: one module + versioned catalogue per regulation ([`docs/compliance.md`](docs/compliance.md)) |
+| `docs/` | Architecture, extension guide, compliance, security reports |
 | `scripts/` | Release helper (`set_version.py`) |
 
 Shortcuts: `make help` lists every target. Contribution rules: [`CONTRIBUTING.md`](CONTRIBUTING.md).
@@ -122,6 +123,7 @@ PostgreSQL ... put the original POSTGRES_PASSWORD in .env" instead of generating
 | http://localhost:8000/login/ | Sign in | everyone |
 | http://localhost:8000/app/ | User Dashboard: Secure AI Chat, extension download, DLP policy | signed-in users |
 | http://localhost:8000/admin/ | Admin Console | admins |
+| http://localhost:8000/compliance/ | Compliance Center (GDPR, ν. 4624/2019, ePrivacy, NIS2, AI Act, CRA, DORA) | tenant members (admins on a fresh install) |
 | http://localhost:8000/health | Liveness (the API answers) | everyone |
 | http://localhost:8000/health/ready | Readiness (the API **and** PostgreSQL answer; used by the container healthcheck) | everyone |
 
@@ -139,6 +141,8 @@ and the generated keys).
 1. User Dashboard → **Browser Extension** → download the Chrome or Firefox build.
    - Chrome / Edge / Brave: unzip, then `chrome://extensions` → *Developer mode* → *Load unpacked*.
    - Firefox: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → pick the zip.
+   - From a checkout, no download or build needed: *Load unpacked* → `browser-extension/src` (Chrome), or
+     *Load Temporary Add-on…* → `browser-extension/src/manifest.json` (Firefox).
 2. Admin Console → **Browser extensions** → enter the team → create a one-time enrolment code (valid 24 hours, shown once).
 3. Extension settings → API URL `http://localhost:8000` (a remote server must use HTTPS) → paste the code → **Εγγραφή**.
 4. Reload the open AI tabs.
@@ -322,6 +326,16 @@ allowed (`WEB_CONCURRENCY` > 1 is refused at start-up).
 - `make backup` / `make restore` need `openssl` on the host (Linux, macOS and Git Bash all have it).
 - Open the dashboards through the backend (`http://localhost:8000/...`), not from files, and do not mix
   `localhost` with `127.0.0.1`. A request whose Host is not in `ALLOWED_HOSTS` is rejected.
+
+## 9a. Compliance Center
+
+`/compliance/` organises the work on GDPR, the Greek employee-privacy rules (ν. 4624/2019), ePrivacy (ν. 3471/2006),
+NIS2 (ν. 5160/2024), the AI Act, the CRA and optionally DORA: organisation profile → proposed applicability (with
+reasons) → decision and review by a second person → requirement statuses, registers with legal deadlines, versioned
+evidence (automatic collectors for NexGuard's own controls), remediations and CSV / HTML (print → PDF) reports.
+On a fresh installation the platform admins are its `compliance_admin`s; they add DPO, security officer, legal
+reviewer, auditor and executive members. It never declares the organisation compliant, and its catalogues are
+drafts until legally reviewed. Details: [`docs/compliance.md`](docs/compliance.md).
 
 ## 10. Tests
 

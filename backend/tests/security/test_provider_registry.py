@@ -1,6 +1,6 @@
 """config/providers.json is the single list of guarded AI services. Every place that hard-codes
 the list must agree with it, so adding a provider is: edit providers.json, then fix what this
-test reports (backend, database/migrations, both extension manifests, prompt-guard.js)."""
+test reports (backend, database/migrations, the extension manifest, prompt-guard.js)."""
 import json
 import os
 import re
@@ -52,7 +52,8 @@ def test_init_sql_catalog_rows_match():
 
 @pytest.mark.parametrize("browser", BROWSERS)
 def test_manifest_guards_every_registered_site(browser):
-    manifest = json.loads((ROOT / "browser-extension" / "manifests" / f"{browser}.json").read_text(encoding="utf-8"))
+    import extension_build
+    manifest = extension_build.manifest(ROOT / "browser-extension", browser)
     expected = [m for p in REGISTRY for m in p["extension_matches"]]
     content_matches = [m for cs in manifest["content_scripts"] for m in cs["matches"]]
     assert sorted(set(content_matches)) == sorted(expected)

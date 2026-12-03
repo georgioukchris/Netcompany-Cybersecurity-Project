@@ -4,7 +4,7 @@
     python scripts/set_version.py 2.3.0      (or: make version VERSION=2.3.0)
 
 VERSION (repo root) is the single source. This writes it, then the copies that cannot read it
-at runtime: backend/version.py, the manifest.json of both extension builds and the `?v=` cache
+at runtime: backend/version.py, the extension manifest (browser-extension/src/manifest.json) and the `?v=` cache
 keys of the front-end (frontend/**/*.html and *.css). It also turns the "## Unreleased" heading
 of CHANGELOG.md into "## <version> — <date>".
 backend/tests/security/test_version.py fails if any copy disagrees with VERSION.
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFESTS = [ROOT / "browser-extension" / "manifests" / f"{b}.json" for b in ("chrome", "firefox")]
+MANIFESTS = [ROOT / "browser-extension" / "src" / "manifest.json"]      # one manifest for every browser
 FRONTEND_CACHE_KEY = re.compile(r"\?v=\d+\.\d+\.\d+")
 
 
@@ -49,7 +49,7 @@ def main(argv: list[str]) -> int:
         title = heading.group(0)[len("## Unreleased"):].strip(" —-")
         line = f"## {version} — {datetime.datetime.now(datetime.UTC).date().isoformat()}" + (f" — {title}" if title else "")
         changelog.write_text(text[:heading.start()] + line + text[heading.end():], encoding="utf-8")
-    print(f"version {version}: VERSION, backend/version.py, {len(MANIFESTS)} manifests, front-end cache keys"
+    print(f"version {version}: VERSION, backend/version.py, extension manifest, front-end cache keys"
           + (", CHANGELOG.md" if heading else ""))
     return 0
 

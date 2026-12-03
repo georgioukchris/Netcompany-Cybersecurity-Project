@@ -337,12 +337,11 @@ EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", 
 
 def test_guard_is_injected_before_the_page_runs():
     """F-06: the content scripts run at document_start (no unguarded window while the page loads).
-    Expected: both manifests document_start"""
+    Expected: the manifest says document_start"""
     import json
-    for browser in ("chrome", "firefox"):
-        with open(os.path.join(EXT, "manifests", f"{browser}.json"), encoding="utf-8") as fh:
-            scripts = json.load(fh)["content_scripts"]
-        assert all(s["run_at"] == "document_start" for s in scripts)
+    with open(os.path.join(EXT, "src", "manifest.json"), encoding="utf-8") as fh:
+        scripts = json.load(fh)["content_scripts"]
+    assert all(s["run_at"] == "document_start" for s in scripts)
 
 
 def test_guard_listens_on_window_and_treats_every_editable_as_composer():
