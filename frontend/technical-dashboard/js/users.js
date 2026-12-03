@@ -1,5 +1,5 @@
 /* Admin Console section: user accounts, invitations and the account activity log. */
-import { $, esc, NG, t, has, formatDate, shortDate } from "/assets/app.js";
+import { $, esc, NG, t, has, formatDate, shortDate, html, setHtml } from "/assets/app.js";
 import { api } from "./core.js";
 import { mountAccountPanel } from "/assets/account-panel.js";
 
@@ -9,7 +9,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 /** Catalog text with {email} shown in bold; every part is escaped. */
 function withEmail(key, email, params = {}) {
   const [before, after = ""] = t(key, params).split("{email}");
-  return `${esc(before)}<b>${esc(email)}</b>${esc(after)}`;
+  return html`${esc(before)}<b>${esc(email)}</b>${esc(after)}`;
 }
 
 export function init() {
@@ -25,11 +25,11 @@ export async function load() {
     users = data.users; meId = data.me;
     $("inviteHint").textContent = t(data.mail_configured ? "admin.users.hint_mail" : "admin.users.hint_no_mail", { hours: data.invite_hours });
     render();
-    $("acctLog").innerHTML = data.activity.length ? data.activity.map(a => `<li><span class="act">${esc(has(`admin.users.act.${a.action}`) ? t(`admin.users.act.${a.action}`) : a.action)}</span>
-      <span><b>${esc(a.target_email)}</b>${a.detail ? ` · ${esc(a.detail)}` : ""} <span class="muted">${esc(t("admin.by", { who: a.actor }))}</span></span>
-      <time>${esc(formatDate(a.created_at))}</time></li>`).join("") : `<li class="muted">${esc(t("admin.users.no_activity"))}</li>`;
+    setHtml($("acctLog"), data.activity.length ? data.activity.map(a => html`<li><span class="act">${esc(has(`admin.users.act.${a.action}`) ? t(`admin.users.act.${a.action}`) : a.action)}</span>
+      <span><b>${esc(a.target_email)}</b>${a.detail ? html` · ${esc(a.detail)}` : ""} <span class="muted">${esc(t("admin.by", { who: a.actor }))}</span></span>
+      <time>${esc(formatDate(a.created_at))}</time></li>`) : html`<li class="muted">${esc(t("admin.users.no_activity"))}</li>`);
   } catch (err) {
-    $("userRows").innerHTML = `<tr class="static"><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
+    setHtml($("userRows"), html`<tr class="static"><td colspan="6" class="empty">${esc(err.message)}</td></tr>`);
   }
 }
 
@@ -43,35 +43,35 @@ function render() {
   $("usersDisabled").textContent = users.filter(u => u.status === "disabled").length;
   $("userCount").textContent = t("admin.users.count", { shown: rows.length, total: users.length });
   const L = key => esc(t(`admin.users.${key}`));
-  $("userRows").innerHTML = rows.length ? rows.map(u => {
+  setHtml($("userRows"), rows.length ? rows.map(u => {
     const me = u.id === meId;
     const invite = u.status === "invited" && u.invite_expires_at
-      ? `<small class="sub">${new Date(u.invite_expires_at) < new Date() ? L("invite_expired") : esc(t("admin.users.invite_expires", { when: shortDate(u.invite_expires_at) }))}</small>` : "";
-    const actions = me ? '<span class="muted">—</span>' : [
-      u.status === "invited" ? `<button class="btn btn-sm btn-outline" data-uact="invite" data-id="${u.id}">${L("btn_reinvite")}</button>` : "",
-      u.status === "disabled" ? `<button class="btn btn-sm btn-outline" data-uact="enable" data-id="${u.id}">${L("btn_enable")}</button>`
-                              : `<button class="btn btn-sm btn-outline" data-uact="disable" data-id="${u.id}">${L("btn_disable")}</button>`,
-      u.mfa ? `<button class="btn btn-sm btn-outline" data-uact="mfa" data-id="${u.id}">${L("btn_mfa_reset")}</button>` : "",
-      `<a class="btn btn-sm btn-outline" download href="/api/admin/users/${u.id}/export" title="${L("export_title")}">${L("btn_export")}</a>`,
-      `<button class="btn btn-sm btn-danger" data-uact="delete" data-id="${u.id}" aria-label="${esc(t("admin.users.delete_label", { email: u.email }))}">${L("btn_delete")}</button>`,
-    ].join("");
-    return `<tr class="static" data-user="${u.id}">
-      <td class="u-who"><b>${esc(u.name)}${me ? `<span class="me">${L("me")}</span>` : ""}</b><small>${esc(u.email)}</small></td>
-      <td><select data-role="${u.id}" ${me ? `disabled title="${L("own_role")}"` : ""} aria-label="${esc(t("admin.users.role_label", { email: u.email }))}">
+      ? html`<small class="sub">${new Date(u.invite_expires_at) < new Date() ? L("invite_expired") : esc(t("admin.users.invite_expires", { when: shortDate(u.invite_expires_at) }))}</small>` : "";
+    const actions = me ? html`<span class="muted">—</span>` : [
+      u.status === "invited" ? html`<button class="btn btn-sm btn-outline" data-uact="invite" data-id="${u.id}">${L("btn_reinvite")}</button>` : "",
+      u.status === "disabled" ? html`<button class="btn btn-sm btn-outline" data-uact="enable" data-id="${u.id}">${L("btn_enable")}</button>`
+                              : html`<button class="btn btn-sm btn-outline" data-uact="disable" data-id="${u.id}">${L("btn_disable")}</button>`,
+      u.mfa ? html`<button class="btn btn-sm btn-outline" data-uact="mfa" data-id="${u.id}">${L("btn_mfa_reset")}</button>` : "",
+      html`<a class="btn btn-sm btn-outline" download href="/api/admin/users/${u.id}/export" title="${L("export_title")}">${L("btn_export")}</a>`,
+      html`<button class="btn btn-sm btn-danger" data-uact="delete" data-id="${u.id}" aria-label="${esc(t("admin.users.delete_label", { email: u.email }))}">${L("btn_delete")}</button>`,
+    ];
+    return html`<tr class="static" data-user="${u.id}">
+      <td class="u-who"><b>${esc(u.name)}${me ? html`<span class="me">${L("me")}</span>` : ""}</b><small>${esc(u.email)}</small></td>
+      <td><select data-role="${u.id}" ${me ? html`disabled title="${L("own_role")}"` : ""} aria-label="${esc(t("admin.users.role_label", { email: u.email }))}">
         <option value="user" ${u.role === "user" ? "selected" : ""}>${esc(t("common.role_user"))}</option>
         <option value="admin" ${u.role === "admin" ? "selected" : ""}>${esc(t("common.role_admin"))}</option></select></td>
       <td><span class="tag u-${esc(u.status)}">${esc(has(`admin.users.status.${u.status}`) ? t(`admin.users.status.${u.status}`) : u.status)}</span>${invite}</td>
-      <td class="methods">${u.password ? `<span>${L("method_password")}</span>` : '<span class="muted">—</span>'}${u.mfa ? `<span class="mfa-on">${L("method_mfa")}</span>` : ""}</td>
-      <td>${u.last_login_at ? esc(shortDate(u.last_login_at)) : `<span class="muted">${L("never")}</span>`}</td>
+      <td class="methods">${u.password ? html`<span>${L("method_password")}</span>` : html`<span class="muted">—</span>`}${u.mfa ? html`<span class="mfa-on">${L("method_mfa")}</span>` : ""}</td>
+      <td>${u.last_login_at ? esc(shortDate(u.last_login_at)) : html`<span class="muted">${L("never")}</span>`}</td>
       <td class="right actions">${actions}</td></tr>`;
-  }).join("") : `<tr class="static"><td colspan="6" class="empty">${L("none_filtered")}</td></tr>`;
+  }) : html`<tr class="static"><td colspan="6" class="empty">${L("none_filtered")}</td></tr>`);
   document.querySelectorAll("#userRows select[data-role]").forEach(sel => sel.onchange = () => changeRole(sel));
   document.querySelectorAll("#userRows button[data-uact]").forEach(b => b.onclick = () => userAction(b.dataset.uact, Number(b.dataset.id), b));
 }
 
-function inviteResult(html, kind) {
+function inviteResult(markup, kind) {
   const el = $("inviteResult");
-  el.className = `invite-result ${kind}`; el.innerHTML = html; el.hidden = false;
+  el.className = `invite-result ${kind}`; setHtml(el, markup); el.hidden = false;
   const copy = el.querySelector("[data-copylink]");
   if (copy) copy.onclick = async () => {
     const input = el.querySelector("input"); input.select();
@@ -82,7 +82,7 @@ function inviteResult(html, kind) {
 
 function inviteOutcome(email, data) {
   if (data.invite_sent) return inviteResult(withEmail("admin.users.invite_sent", email, { hours: data.invite_hours }), "ok");
-  inviteResult(`${withEmail("admin.users.invite_link", email, { hours: data.invite_hours })}
+  inviteResult(html`${withEmail("admin.users.invite_link", email, { hours: data.invite_hours })}
     <div class="link-row"><input readonly value="${esc(data.invite_link)}" aria-label="${esc(t("admin.users.invite_link_label"))}"><button type="button" class="btn btn-sm btn-primary" data-copylink>${esc(t("admin.users.copy"))}</button></div>`, "warn");
 }
 

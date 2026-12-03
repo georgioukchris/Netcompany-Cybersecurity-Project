@@ -22,7 +22,9 @@ const POLL_SECONDS = 30;
 
 async function loadAll() {
   showAnalyst();
-  await Promise.allSettled(SECTIONS.map(s => s.load()));
+  const results = await Promise.allSettled(SECTIONS.map(s => s.load()));
+  // A section that fails must not hide the others, but it must not fail silently either.
+  results.forEach((r, i) => r.status === "rejected" && console.error(`section ${SECTIONS[i].id}:`, r.reason));
   updateHeroStats();
 }
 

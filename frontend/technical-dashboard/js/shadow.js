@@ -1,5 +1,5 @@
 /* Admin Console section: AI Shadow Radar (inventory of AI tools and recent visits). */
-import { $, esc, NG, t, formatDate } from "/assets/app.js";
+import { $, esc, NG, t, formatDate, html, setHtml } from "/assets/app.js";
 import { api, state, updateHeroStats } from "./core.js";
 
 export function init() {
@@ -24,8 +24,8 @@ export async function load() {
     state.shadowEvents = Array.isArray(events.events) ? events.events : [];
     render(); updateHeroStats();
   } catch (err) {
-    $("shadowToolRows").innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
-    $("shadowEventRows").innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
+    setHtml($("shadowToolRows"), html`<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`);
+    setHtml($("shadowEventRows"), html`<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`);
   } finally {
     $("refreshShadowBtn").disabled = false; $("refreshShadowBtn").textContent = t("common.refresh");
   }
@@ -41,22 +41,22 @@ function render() {
   $("shadowEventsMetric").textContent = visits;
   $("shadowTeamsMetric").textContent = teams;
   $("shadowRowCount").textContent = t("admin.shadow.domains", { n: shadowTools.length });
-  $("shadowToolRows").innerHTML = shadowTools.length ? shadowTools.map(x => `<tr>
+  setHtml($("shadowToolRows"), shadowTools.length ? shadowTools.map(x => html`<tr>
     <td><b>${esc(x.provider_name)}</b><br><small>${esc(x.category)}</small></td>
     <td>${esc(x.domain)}</td>
     <td><select class="status-select ${esc(x.status)}" data-tool-id="${esc(x.id)}" aria-label="${esc(t("admin.shadow.status_for", { name: x.provider_name }))}">
-      ${["APPROVED", "REVIEW", "UNAPPROVED"].map(s => `<option value="${s}" ${x.status === s ? "selected" : ""}>${s}</option>`).join("")}
+      ${["APPROVED", "REVIEW", "UNAPPROVED"].map(s => html`<option value="${s}" ${x.status === s ? "selected" : ""}>${s}</option>`)}
     </select></td>
     <td>${Number(x.events_7d || 0)}</td>
     <td>${esc((x.teams || []).join(", ") || "—")}</td>
     <td>${esc(formatDate(x.last_seen))}</td>
-  </tr>`).join("") : `<tr><td colspan="6" class="empty">${esc(t("admin.shadow.no_tools"))}</td></tr>`;
+  </tr>`) : html`<tr><td colspan="6" class="empty">${esc(t("admin.shadow.no_tools"))}</td></tr>`);
   document.querySelectorAll(".status-select").forEach(select => select.onchange = () => updateStatus(select));
-  $("shadowEventRows").innerHTML = shadowEvents.length ? shadowEvents.map(e => `<tr>
+  setHtml($("shadowEventRows"), shadowEvents.length ? shadowEvents.map(e => html`<tr>
     <td>${esc(e.provider_name)}</td><td>${esc(e.domain)}</td><td>${esc(e.team_label)}</td>
     <td><span class="tag ${e.status_at_time === "APPROVED" ? "ALLOW" : e.status_at_time === "UNAPPROVED" ? "BLOCK" : "WARN"}">${esc(e.status_at_time)}</span></td>
     <td>${esc(e.source)}</td><td>${esc(formatDate(e.observed_at))}</td>
-  </tr>`).join("") : `<tr><td colspan="6" class="empty">${esc(t("admin.shadow.no_events"))}</td></tr>`;
+  </tr>`) : html`<tr><td colspan="6" class="empty">${esc(t("admin.shadow.no_events"))}</td></tr>`);
 }
 
 async function updateStatus(select) {

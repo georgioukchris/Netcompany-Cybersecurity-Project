@@ -98,3 +98,18 @@ def test_status_messages_are_announced():
     html = (FRONTEND / "user-dashboard" / "index.html").read_text(encoding="utf-8")
     tag = re.search(r'<[^>]*id="securityStatus"[^>]*>', html).group(0)
     assert 'aria-live="polite"' in tag
+
+
+def test_markup_is_written_only_through_the_trusted_types_path():
+    """Dashboards: innerHTML only inside setHtml() in shared/app.js (html`` with automatic escaping, Trusted
+    Types policy "nexguard-html"), enforced by the CSP. The extension builds DOM nodes only.
+    Expected: no other HTML sink in any script; the CSP requires Trusted Types with that one policy"""
+    sinks = re.compile(r"\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|document\.write|createContextualFragment")
+    scripts = [*FRONTEND.rglob("*.js"), *(ROOT / "browser-extension" / "src").rglob("*.js")]
+    offenders = [f"{p.relative_to(ROOT)}:{n}" for p in scripts
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if sinks.search(line)]
+    assert offenders == ["frontend/shared/app.js:" + str(next(
+        n for n, line in enumerate((FRONTEND / "shared" / "app.js").read_text(encoding="utf-8").splitlines(), 1)
+        if "el.innerHTML =" in line))]
+    main = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
+    assert "\"require-trusted-types-for 'script'\"" in main and '"trusted-types nexguard-html"' in main

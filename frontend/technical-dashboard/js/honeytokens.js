@@ -1,5 +1,5 @@
 /* Admin Console section: honeytokens (decoy values in confidential documents) and their hits. */
-import { $, esc, NG, t, has, formatDate, shortDate, num } from "/assets/app.js";
+import { $, esc, NG, t, has, formatDate, shortDate, num, html, setHtml } from "/assets/app.js";
 import { api } from "./core.js";
 import { openCase } from "./incidents.js";
 
@@ -19,9 +19,9 @@ async function loadAlerts() {
     const data = await api("/api/admin/alerts");
     const label = name => (has(`admin.alerts.channel.${name}`) ? t(`admin.alerts.channel.${name}`) : name);
     const any = data.channels.some(c => c.configured);
-    $("alertChannels").innerHTML = any
-      ? data.channels.map(c => `<span class="${c.configured ? "on" : ""}">${esc(t(c.configured ? "admin.alerts.on" : "admin.alerts.off", { name: label(c.name) }))}</span>`).join("")
-      : `<span>${esc(t("admin.alerts.none"))}</span>`;
+    setHtml($("alertChannels"), any
+      ? data.channels.map(c => html`<span class="${c.configured ? "on" : ""}">${esc(t(c.configured ? "admin.alerts.on" : "admin.alerts.off", { name: label(c.name) }))}</span>`)
+      : html`<span>${esc(t("admin.alerts.none"))}</span>`);
     $("alertTestBtn").hidden = !any;
   } catch (err) { $("alertChannels").textContent = err.message; }
 }
@@ -42,7 +42,7 @@ export async function load() {
     renderHits(data.hits || []);
     renderTokens();
   } catch (err) {
-    $("honeyRows").innerHTML = `<tr class="static"><td colspan="7" class="empty">${esc(err.message)}</td></tr>`;
+    setHtml($("honeyRows"), html`<tr class="static"><td colspan="7" class="empty">${esc(err.message)}</td></tr>`);
   }
 }
 
@@ -54,12 +54,12 @@ function renderMetrics(hits) {
 }
 
 function renderHits(hits) {
-  $("honeyHits").innerHTML = hits.length ? hits.map(h => `<li class="hit" data-incident="${esc(h.incident_id ?? "")}">
+  setHtml($("honeyHits"), hits.length ? hits.map(h => html`<li class="hit" data-incident="${esc(h.incident_id ?? "")}">
       <span class="act">${esc(typeLabel(h.token_type))}</span>
       <span><b>${esc(t("admin.honey.hit_line", { label: h.label, provider: h.provider }))}</b>
         <span class="muted">${esc(t("admin.honey.hit_source", { source: String(h.source || "").replace(/^team:/, ""), incident: h.incident_id ?? "—" }))}</span></span>
-      <time>${esc(formatDate(h.observed_at))}</time></li>`).join("")
-    : `<li class="muted">${esc(t("admin.honey.no_hits"))}</li>`;
+      <time>${esc(formatDate(h.observed_at))}</time></li>`)
+    : html`<li class="muted">${esc(t("admin.honey.no_hits"))}</li>`);
   $("honeyHits").querySelectorAll("li[data-incident]").forEach(li => {
     const id = Number(li.dataset.incident);
     if (id) { li.tabIndex = 0; li.onclick = () => openCase(id); li.onkeydown = e => { if (e.key === "Enter") openCase(id); }; }
@@ -67,21 +67,21 @@ function renderHits(hits) {
 }
 
 function renderTokens() {
-  $("honeyRows").innerHTML = tokens.length ? tokens.map(x => `<tr class="static${x.hits ? " leaked" : ""}">
+  setHtml($("honeyRows"), tokens.length ? tokens.map(x => html`<tr class="static${x.hits ? " leaked" : ""}">
       <td><b>${esc(x.label)}</b><small class="sub">${esc(t("admin.by", { who: x.created_by }))}</small></td>
       <td>${esc(typeLabel(x.token_type))}</td>
       <td><code>${esc(x.value_hint)}</code></td>
-      <td>${x.hits ? `<span class="tag BLOCK">${num(x.hits)}</span>` : "0"}</td>
+      <td>${x.hits ? html`<span class="tag BLOCK">${num(x.hits)}</span>` : "0"}</td>
       <td>${esc(x.last_hit_at ? shortDate(x.last_hit_at) : t("admin.honey.never"))}</td>
       <td><span class="tag ${x.revoked_at ? "st-RESOLVED" : "ALLOW"}">${esc(t(x.revoked_at ? "admin.honey.revoked" : "admin.honey.active"))}</span></td>
-      <td class="right">${x.revoked_at ? "" : `<button class="btn btn-sm btn-outline" data-revoke="${esc(x.id)}">${esc(t("admin.honey.revoke"))}</button>`}</td></tr>`).join("")
-    : `<tr class="static"><td colspan="7" class="empty">${esc(t("admin.honey.none"))}</td></tr>`;
+      <td class="right">${x.revoked_at ? "" : html`<button class="btn btn-sm btn-outline" data-revoke="${esc(x.id)}">${esc(t("admin.honey.revoke"))}</button>`}</td></tr>`)
+    : html`<tr class="static"><td colspan="7" class="empty">${esc(t("admin.honey.none"))}</td></tr>`);
   $("honeyRows").querySelectorAll("button[data-revoke]").forEach(b => b.onclick = () => revoke(Number(b.dataset.revoke), b));
 }
 
-function showResult(html, kind) {
+function showResult(markup, kind) {
   const el = $("honeyResult");
-  el.className = `invite-result ${kind}`; el.innerHTML = html; el.hidden = false;
+  el.className = `invite-result ${kind}`; setHtml(el, markup); el.hidden = false;
   const copy = el.querySelector("[data-copyvalue]");
   if (copy) copy.onclick = async () => {
     const input = el.querySelector("input"); input.select();
@@ -99,7 +99,7 @@ async function create(e) {
   try {
     const d = await api("/api/admin/honeytokens", { json: { token_type: type, label } });
     // The value exists only in this answer: shown once, never stored by the page.
-    showResult(`${esc(t("admin.honey.created", { label: d.honeytoken.label }))}
+    showResult(html`${esc(t("admin.honey.created", { label: d.honeytoken.label }))}
       <div class="link-row"><input readonly value="${esc(d.value)}" aria-label="${esc(t("admin.honey.value_label"))}"><button type="button" class="btn btn-sm btn-primary" data-copyvalue>${esc(t("admin.users.copy"))}</button></div>`, "warn");
     $("honeyForm").reset();
     await load();

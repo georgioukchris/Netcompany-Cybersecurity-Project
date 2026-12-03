@@ -1,5 +1,5 @@
 /* Admin Console section: Sensitive Data Intelligence (category cards, trend and provider charts). */
-import { $, esc, t, num } from "/assets/app.js";
+import { $, esc, t, num, html, setHtml } from "/assets/app.js";
 import { api, state, CATS, CAT_ORDER, catLabel, catChip, windowLabel, bucketLabelText, updateHeroStats } from "./core.js";
 
 export function init() {
@@ -23,23 +23,23 @@ export async function load() {
     state.intel = await api(`/api/admin/intelligence?hours=${state.intelHours}`);
     renderIntelligence();
   } catch (err) {
-    $("catCards").innerHTML = `<p class="empty">${esc(err.message)}</p>`;
+    setHtml($("catCards"), html`<p class="empty">${esc(err.message)}</p>`);
   }
 }
 function renderIntelligence() {
   const d = state.intel;
   $("intelThreatNote").textContent = d.threat_signals ? t("admin.intel.threat_note", { n: d.threat_signals }) : "";
-  $("catCards").innerHTML = d.categories.map(c => `
+  setHtml($("catCards"), d.categories.map(c => html`
     <article class="cat-card c-${c.key}">
       <div class="cat-top"><span class="cat-name"><i></i>${esc(c.label)}</span><span class="cat-share">${num(c.share)}%</span></div>
       <strong>${num(c.findings)}</strong><small>${esc(t("admin.intel.card_sub", { n: c.incidents }))}</small>
       <div class="share-bar" role="img" aria-label="${esc(t("admin.intel.share_label", { label: c.label, pct: c.share }))}"><span data-share="${Number(c.share) || 0}"></span></div>
       <p class="cat-ex">${esc(c.examples)}</p>
-      <div class="type-list">${c.types.length ? c.types.slice(0, 4).map(x => `<span>${esc(x.type)} <b>${x.findings}</b></span>`).join("") : `<span class="muted">${esc(t("admin.intel.no_findings"))}</span>`}</div>
-    </article>`).join("");
+      <div class="type-list">${c.types.length ? c.types.slice(0, 4).map(x => html`<span>${esc(x.type)} <b>${x.findings}</b></span>`) : html`<span class="muted">${esc(t("admin.intel.no_findings"))}</span>`}</div>
+    </article>`));
   // Widths through the CSSOM (allowed by the CSP), not inline style attributes.
   $("catCards").querySelectorAll(".share-bar span[data-share]").forEach(s => { s.style.width = `${s.dataset.share}%`; });
-  $("trendLegend").innerHTML = CAT_ORDER.map(k => `<span class="c-${k}"><i class="dot"></i>${esc(catLabel(k))}</span>`).join("");
+  setHtml($("trendLegend"), CAT_ORDER.map(k => html`<span class="c-${k}"><i class="dot"></i>${esc(catLabel(k))}</span>`));
   drawTrend(); drawProviders(); renderIntelTable(); updateHeroStats();
 }
 // Time buckets aligned to the Unix epoch, exactly like the backend query.
@@ -70,9 +70,9 @@ function niceMax(v) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(st => st >= raw) * 4;
 }
 const tip = () => $("vizTip");
-function showTip(evt, html) {
+function showTip(evt, markup) {
   const tip = $("vizTip");
-  tip.innerHTML = html; tip.hidden = false;
+  setHtml(tip, markup); tip.hidden = false;
   const r = tip.getBoundingClientRect();
   let x = evt.clientX + 14, y = evt.clientY + 14;
   if (x + r.width > innerWidth - 8) x = evt.clientX - r.width - 14;
@@ -114,31 +114,28 @@ function drawTrend() {
   // cumulative tops per category, bottom -> top in fixed category order
   const cum = []; let lower = days.map(() => 0);
   CAT_ORDER.forEach(k => { const upper = lower.map((v, i) => v + val(days[i], k)); cum.push({ k, lower, upper }); lower = upper; });
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="TREND_LABEL"><defs>` +
-    CAT_ORDER.map(k => `<linearGradient id="g-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${CATS[k].color}" stop-opacity=".55"/><stop offset="1" stop-color="${CATS[k].color}" stop-opacity=".12"/></linearGradient>`).join("") + `</defs>`;
+  const svg = [html`<defs>${CAT_ORDER.map(k => html`<linearGradient id="g-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${CATS[k].color}" stop-opacity=".55"/><stop offset="1" stop-color="${CATS[k].color}" stop-opacity=".12"/></linearGradient>`)}</defs>`];
   for (let i = 0; i <= 4; i++) {
     const v = max * i / 4, yy = y(v);
-    svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/><text x="${L - 8}" y="${yy + 3}" class="axis" text-anchor="end">${Math.round(v)}</text>`;
+    svg.push(html`<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/><text x="${L - 8}" y="${yy + 3}" class="axis" text-anchor="end">${Math.round(v)}</text>`);
   }
   cum.forEach(({ k, lower, upper }) => {
     if (upper.every((v, i) => v === lower[i])) return;
     const up = upper.map((v, i) => [x(i), y(v)]), lo = lower.map((v, i) => [x(i), y(v)]).reverse();
-    svg += `<path d="${monotonePath(up)}${monotonePath(lo, false)}Z" fill="url(#g-${k})"/>`;
-    svg += `<path d="${monotonePath(up)}" fill="none" stroke="${CATS[k].color}" stroke-width="2" stroke-linejoin="round"/>`;
+    svg.push(html`<path d="${monotonePath(up)}${monotonePath(lo, false)}Z" fill="url(#g-${k})"/>`,
+      html`<path d="${monotonePath(up)}" fill="none" stroke="${CATS[k].color}" stroke-width="2" stroke-linejoin="round"/>`);
   });
   const labelEvery = Math.ceil(days.length / 7);
   days.forEach((d, i) => {
     const edge = i === 0 ? "start" : i === days.length - 1 ? "end" : "middle";
     if (i % labelEvery === 0 && days.length - 1 - i >= labelEvery / 2 || i === days.length - 1)
-      svg += `<text x="${x(i)}" y="${H - 7}" class="axis" text-anchor="${edge}">${bucketLabel(d, size)}</text>`;
+      svg.push(html`<text x="${x(i)}" y="${H - 7}" class="axis" text-anchor="${edge}">${bucketLabel(d, size)}</text>`);
   });
-  svg += `<g class="cross" visibility="hidden"><line class="cross-line" y1="${T}" y2="${H - B}"/>` +
-    CAT_ORDER.map(k => `<circle r="4.5" fill="${CATS[k].color}" stroke="#1e2453" stroke-width="2" data-k="${k}"/>`).join("") + `</g>`;
-  svg += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/>`;
+  svg.push(html`<g class="cross" visibility="hidden"><line class="cross-line" y1="${T}" y2="${H - B}"/>${CAT_ORDER.map(k => html`<circle r="4.5" fill="${CATS[k].color}" stroke="#1e2453" stroke-width="2" data-k="${k}"/>`)}</g>`,
+    html`<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/>`);
   const sum = CAT_ORDER.map(k => `${catLabel(k)}: ${days.reduce((n, d) => n + val(d, k), 0)}`).join(", ");
-  svg = svg.replace('aria-label="TREND_LABEL"',
-    `aria-label="${esc(t("admin.intel.trend_aria", { bucket: bucketLabelText(size), window: windowLabel(intel.hours), totals: sum }))}"`);
-  el.innerHTML = svg + "</svg>";
+  const label = t("admin.intel.trend_aria", { bucket: bucketLabelText(size), window: windowLabel(intel.hours), totals: sum });
+  setHtml(el, html`<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${label}">${svg}</svg>`);
   const cross = el.querySelector(".cross"), line = el.querySelector(".cross-line"), hit = el.querySelector(".hit");
   hit.onmousemove = e => {
     const r = hit.getBoundingClientRect(), px = (e.clientX - r.left) * (W - L - R) / r.width;
@@ -151,50 +148,48 @@ function drawTrend() {
       c.setAttribute("cx", x(i)); c.setAttribute("cy", y(upper[i]));
       c.setAttribute("visibility", upper[i] > lower[i] ? "visible" : "hidden");
     });
-    showTip(e, `<b>${bucketTitle(d, size)}</b>` +
-      CAT_ORDER.map(k => `<span class="tip-row c-${k}"><i class="dot"></i>${esc(catLabel(k))}<b>${val(d, k)}</b></span>`).join("") +
-      `<span class="tip-row total">${esc(t("admin.intel.total"))}<b>${totals[i]}</b></span>`);
+    showTip(e, html`<b>${bucketTitle(d, size)}</b>${
+      CAT_ORDER.map(k => html`<span class="tip-row c-${k}"><i class="dot"></i>${catLabel(k)}<b>${val(d, k)}</b></span>`)}<span class="tip-row total">${t("admin.intel.total")}<b>${totals[i]}</b></span>`);
   };
   hit.onmouseleave = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
 }
 function drawProviders() {
   const el = $("providerChart");
   const rows = (state.intel.providers || []).slice(0, 8);
-  if (!rows.length) { el.innerHTML = `<p class="empty">${esc(t("admin.intel.no_findings_window"))}</p>`; return; }
+  if (!rows.length) { setHtml(el, html`<p class="empty">${esc(t("admin.intel.no_findings_window"))}</p>`); return; }
   const W = Math.max(300, el.clientWidth || 400), rowH = 30, L = 92, R = 40, H = rows.length * rowH + 6;
   const max = Math.max(...rows.map(r => r.findings));
   const sx = v => (W - L - R) * v / max;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="PROVIDER_LABEL">`;
+  const svg = [];
   rows.forEach((p, i) => {
     const yy = i * rowH + 7, bh = 12;
     let x = L;
     const present = CAT_ORDER.filter(k => p[k] > 0);
-    svg += `<text x="${L - 8}" y="${yy + 11}" class="axis strong" text-anchor="end">${esc(p.provider)}</text>`;
+    svg.push(html`<text x="${L - 8}" y="${yy + 11}" class="axis strong" text-anchor="end">${esc(p.provider)}</text>`);
     present.forEach((k, j) => {
       const w = Math.max(1, sx(p[k]) - (j < present.length - 1 ? 2 : 0));
-      svg += j === present.length - 1 ? `<path d="${roundedRight(x, yy, w, bh, 6)}" fill="${CATS[k].color}" class="seg-mark" data-p="${i}" data-k="${k}"/>`
-        : `<rect x="${x}" y="${yy}" width="${w}" height="${bh}" fill="${CATS[k].color}" class="seg-mark" data-p="${i}" data-k="${k}"/>`;
+      svg.push(j === present.length - 1 ? html`<path d="${roundedRight(x, yy, w, bh, 6)}" fill="${CATS[k].color}" class="seg-mark" data-p="${i}" data-k="${k}"/>`
+        : html`<rect x="${x}" y="${yy}" width="${w}" height="${bh}" fill="${CATS[k].color}" class="seg-mark" data-p="${i}" data-k="${k}"/>`);
       x += sx(p[k]);
     });
-    svg += `<text x="${L + sx(p.findings) + 6}" y="${yy + 11}" class="axis">${p.findings}</text>`;
+    svg.push(html`<text x="${L + sx(p.findings) + 6}" y="${yy + 11}" class="axis">${p.findings}</text>`);
   });
-  svg = svg.replace('aria-label="PROVIDER_LABEL"',
-    `aria-label="${esc(t("admin.intel.provider_aria", { list: rows.map(r => `${r.provider} ${r.findings}`).join(", ") }))}"`);
-  el.innerHTML = svg + "</svg>";
+  const label = t("admin.intel.provider_aria", { list: rows.map(r => `${r.provider} ${r.findings}`).join(", ") });
+  setHtml(el, html`<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${label}">${svg}</svg>`);
   el.querySelectorAll(".seg-mark").forEach(m => {
     const p = rows[Number(m.dataset.p)], k = m.dataset.k;
-    m.onmousemove = e => showTip(e, `<b>${esc(p.provider)}</b><br><span class="tip-row c-${k}"><i class="dot"></i>${esc(catLabel(k))}<b>${p[k]}</b></span><span class="tip-row total">${esc(t("admin.intel.provider_total"))}<b>${p.findings}</b></span>`);
+    m.onmousemove = e => showTip(e, html`<b>${esc(p.provider)}</b><br><span class="tip-row c-${k}"><i class="dot"></i>${esc(catLabel(k))}<b>${p[k]}</b></span><span class="tip-row total">${esc(t("admin.intel.provider_total"))}<b>${p.findings}</b></span>`);
     m.onmouseleave = hideTip;
   });
 }
 function renderIntelTable() {
   const d = state.intel;
-  const th = key => `<th>${esc(t(key))}</th>`;
-  $("intelTable").innerHTML = `<table><thead><tr>${["admin.intel.th_category", "admin.intel.th_findings", "admin.intel.th_share", "admin.intel.th_incidents", "admin.intel.th_types"].map(th).join("")}</tr></thead><tbody>` +
-    d.categories.map(c => `<tr class="static"><td>${catChip(c.key)}</td><td>${c.findings}</td><td>${c.share}%</td><td>${c.incidents}</td><td>${esc(c.types.map(x => `${x.type} (${x.findings})`).join(", ") || "—")}</td></tr>`).join("") +
-    `</tbody></table><table><thead><tr>${th("admin.intel.th_provider")}${CAT_ORDER.map(k => `<th>${esc(catLabel(k).toUpperCase())}</th>`).join("")}${th("admin.intel.th_total")}</tr></thead><tbody>` +
-    (d.providers.length ? d.providers.map(p => `<tr class="static"><td>${esc(p.provider)}</td>${CAT_ORDER.map(k => `<td>${p[k]}</td>`).join("")}<td><b>${p.findings}</b></td></tr>`).join("") : '<tr class="static"><td colspan="7" class="empty">—</td></tr>') +
-    `</tbody></table>`;
+  const th = key => html`<th>${esc(t(key))}</th>`;
+  const categoryRows = d.categories.map(c => html`<tr class="static"><td>${catChip(c.key)}</td><td>${c.findings}</td><td>${c.share}%</td><td>${c.incidents}</td><td>${c.types.map(x => `${x.type} (${x.findings})`).join(", ") || "—"}</td></tr>`);
+  const providerRows = d.providers.length ? d.providers.map(p => html`<tr class="static"><td>${p.provider}</td>${CAT_ORDER.map(k => html`<td>${p[k]}</td>`)}<td><b>${p.findings}</b></td></tr>`)
+    : html`<tr class="static"><td colspan="7" class="empty">—</td></tr>`;
+  setHtml($("intelTable"), html`<table><thead><tr>${["admin.intel.th_category", "admin.intel.th_findings", "admin.intel.th_share", "admin.intel.th_incidents", "admin.intel.th_types"].map(th)}</tr></thead><tbody>${categoryRows}</tbody></table>
+    <table><thead><tr>${th("admin.intel.th_provider")}${CAT_ORDER.map(k => html`<th>${catLabel(k).toUpperCase()}</th>`)}${th("admin.intel.th_total")}</tr></thead><tbody>${providerRows}</tbody></table>`);
 }
 
 export default { id: "intelligence", init, load };

@@ -186,6 +186,10 @@ DASHBOARD_CSP = "; ".join([
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    # Only the html`` / setHtml() path of /assets/app.js may write markup (Trusted Types policy "nexguard-html");
+    # any other string -> innerHTML assignment is refused by the browser.
+    "require-trusted-types-for 'script'",
+    "trusted-types nexguard-html",
 ])
 
 @app.middleware("http")

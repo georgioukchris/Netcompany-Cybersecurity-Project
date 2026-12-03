@@ -1,5 +1,5 @@
 /* Admin Console section: Safe Redirect metrics (unapproved AI service -> company Secure AI Chat). */
-import { $, esc, t, num } from "/assets/app.js";
+import { $, esc, t, num, html, setHtml } from "/assets/app.js";
 import { api } from "./core.js";
 
 export function init() {
@@ -8,8 +8,8 @@ export function init() {
 }
 
 const rows = (list, nameKey) => list.length
-  ? list.map(r => `<tr class="static"><td><b>${esc(r[nameKey])}</b></td><td>${num(r.created)}</td><td>${num(r.redeemed)}</td></tr>`).join("")
-  : `<tr class="static"><td colspan="3" class="empty">${esc(t("admin.redirect.none"))}</td></tr>`;
+  ? list.map(r => html`<tr class="static"><td><b>${esc(r[nameKey])}</b></td><td>${num(r.created)}</td><td>${num(r.redeemed)}</td></tr>`)
+  : html`<tr class="static"><td colspan="3" class="empty">${esc(t("admin.redirect.none"))}</td></tr>`;
 
 export async function load() {
   try {
@@ -19,10 +19,10 @@ export async function load() {
     $("redirectRedeemed").textContent = num(d.redeemed);
     $("redirectRate").textContent = d.unapproved_visits ? `${Math.round(100 * d.created / d.unapproved_visits)}%` : "—";
     $("redirectMode").textContent = t(`admin.redirect.mode.${d.mode}`) + t("admin.redirect.mode_hint", { ttl: d.ttl_seconds });
-    $("redirectProviderRows").innerHTML = rows(d.by_provider, "provider_name");
-    $("redirectTeamRows").innerHTML = rows(d.by_team, "team_label");
+    setHtml($("redirectProviderRows"), rows(d.by_provider, "provider_name"));
+    setHtml($("redirectTeamRows"), rows(d.by_team, "team_label"));
   } catch (err) {
-    $("redirectProviderRows").innerHTML = `<tr class="static"><td colspan="3" class="empty">${esc(err.message)}</td></tr>`;
+    setHtml($("redirectProviderRows"), html`<tr class="static"><td colspan="3" class="empty">${esc(err.message)}</td></tr>`);
   }
 }
 

@@ -1,6 +1,6 @@
 /* NexGuard shared front-end helpers (ES module, served at /assets/app.js).
  *
- *   import { $, esc, NG } from "/assets/app.js";
+ *   import { $, html, setHtml, NG } from "/assets/app.js";
  *
  * What every page used to copy: DOM / escaping / date helpers, the API client (session cookie,
  * 401 -> login), the signed-in session, logout, toasts, the confirm dialog and polling.
@@ -12,9 +12,36 @@ export { t, tn, has, locale, initI18n, translate } from "/assets/i18n.js";
 
 export const $ = id => document.getElementById(id);
 
-/** HTML-escape any value for use inside a template string that becomes innerHTML. */
-export function esc(value) {
-  return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// ---------------------------------------------------------------- safe HTML
+// Markup is built only with the html`...` tag: every interpolated value is escaped unless it is itself
+// html`...` (or esc()); arrays are joined. The result can be put into the page only with setHtml(), the
+// single place that writes innerHTML, through the "nexguard-html" Trusted Types policy. The CSP
+// (require-trusted-types-for 'script') makes the browser refuse any other string-to-HTML assignment, so a
+// forgotten escape cannot become script.
+const RAW = Symbol("safe-html");
+class SafeHtml {
+  constructor(s) { this[RAW] = s; }
+  toString() { return this[RAW]; }
+}
+const escText = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const part = v => v instanceof SafeHtml ? v[RAW] : Array.isArray(v) ? v.map(part).join("")
+  : v === null || v === undefined || v === false ? "" : escText(v);
+/** Escaped text, usable inside html`...` (kept for readability; html`` escapes plain values anyway). */
+export const esc = value => value instanceof SafeHtml ? value : new SafeHtml(escText(value));
+/** Tagged template: markup from the literal, every ${value} escaped (html`` / esc() values and arrays of them kept). */
+export function html(strings, ...values) {
+  let out = strings[0];
+  values.forEach((v, i) => { out += part(v) + strings[i + 1]; });
+  return new SafeHtml(out);
+}
+/** Join html`` pieces with a separator. */
+export const htmlJoin = (items, sep = "") => new SafeHtml(items.map(part).join(escText(sep)));
+const policy = globalThis.trustedTypes?.createPolicy("nexguard-html", { createHTML: s => s });
+/** The only innerHTML write in the dashboards: accepts html`` results (or arrays of them), nothing else. */
+export function setHtml(el, content) {
+  if (!(content instanceof SafeHtml) && !Array.isArray(content)) throw new TypeError("setHtml() takes html`...` markup");
+  const markup = part(content);             // arrays: html`` items kept, anything else escaped
+  el.innerHTML = policy ? policy.createHTML(markup) : markup;
 }
 export function formatDate(value) {
   if (!value) return "—";

@@ -7,10 +7,17 @@ const $ = id => document.getElementById(id);
 const ACTION_LABEL = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW" };
 let saved = {};
 
-const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// DOM only: server values are always text (no innerHTML anywhere in the extension).
+function el(tag, cls, text, attrs = {}) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
 const tags = action => action === "WARN_REDACT"
-  ? `<span class="tag WARN">${ACTION_LABEL.WARN}</span><span class="tag REDACT">${ACTION_LABEL.REDACT}</span>`
-  : `<span class="tag ${esc(action)}">${esc(ACTION_LABEL[action] || action)}</span>`;
+  ? [el("span", "tag WARN", ACTION_LABEL.WARN), el("span", "tag REDACT", ACTION_LABEL.REDACT)]
+  : [el("span", `tag ${action}`, ACTION_LABEL[action] || action)];
 
 function toast(text, kind = "ok") {
   const t = $("toast"); t.textContent = text; t.className = `toast ${kind}`; t.hidden = false;
@@ -112,10 +119,14 @@ $("testBtn").onclick = async () => {
 
 // ------------------------------ policy ------------------------------
 function renderPolicy(rows) {
-  $("policyRows").innerHTML = rows.map(r => `<div class="prow">
-    <div class="prow-head"><b>${esc(r.category)}</b><span>${tags(r.action)}</span></div>
-    <div class="prow-types">${(r.type_labels || r.types).map(t => `<span>${esc(t)}</span>`).join("")}</div>
-    <p>${esc(r.why)}</p></div>`).join("") || '<p class="muted">Καμία πολιτική.</p>';
+  $("policyRows").replaceChildren(...(rows.length ? rows.map(r => {
+    const row = el("div", "prow"), head = el("div", "prow-head"), chips = el("span"), types = el("div", "prow-types");
+    chips.append(...tags(r.action));
+    head.append(el("b", "", r.category), chips);
+    types.append(...(r.type_labels || r.types).map(t => el("span", "", t)));
+    row.append(head, types, el("p", "", r.why));
+    return row;
+  }) : [el("p", "muted", "Καμία πολιτική.")]));
 }
 
 // ------------------------------ preview ------------------------------
@@ -135,7 +146,8 @@ $("previewBtn").onclick = async () => {
     $("previewOut").hidden = false;
     const v = $("pvVerdict"); v.className = `verdict ${d.action}`; v.textContent = ACTION_LABEL[d.action] || d.action;
     $("pvReason").textContent = d.reason;
-    $("pvRules").innerHTML = (d.rules || []).map(x => `<span class="tag ${x.action === "WARN_REDACT" ? "WARN" : esc(x.action)}" title="${esc(x.type)}">${esc(x.label)} · ${x.action === "WARN_REDACT" ? "WARN + REDACT" : esc(x.action)}</span>`).join("");
+    $("pvRules").replaceChildren(...(d.rules || []).map(x => el("span", `tag ${x.action === "WARN_REDACT" ? "WARN" : x.action}`,
+      `${x.label} · ${x.action === "WARN_REDACT" ? "WARN + REDACT" : x.action}`, { title: x.type })));
     const pre = $("pvSent"); pre.classList.toggle("blocked", d.action === "BLOCK");
     if (d.action === "BLOCK") {
       $("pvSentLabel").textContent = "Το AI θα λάμβανε";
@@ -146,7 +158,8 @@ $("previewBtn").onclick = async () => {
       // Same engine as the real send, on a throwaway vault (nothing is stored).
       const p = globalThis.AIShieldPseudo.pseudonymize(globalThis.AIShieldPseudo.newVault(), text, d.entities || []);
       $("pvSentLabel").textContent = d.action === "WARN" ? "Το AI θα λάμβανε μετά την επιβεβαίωσή σου" : "Το AI θα λάμβανε";
-      pre.innerHTML = esc(p.text).replace(/\[[A-Z_]+_\d{3}\]/g, m => `<mark>${m}</mark>`);
+      // Pseudonyms highlighted: text pieces and <mark> elements, never markup from the text.
+      pre.replaceChildren(...p.text.split(/(\[[A-Z_]+_\d{3}\])/).map((piece, i) => i % 2 ? el("mark", "", piece) : document.createTextNode(piece)));
     }
   } catch (err) { toast(`Η δοκιμή απέτυχε: ${err.message}`, "bad"); }
   finally { $("previewBtn").disabled = false; }
@@ -158,8 +171,9 @@ async function refreshVault() {
     const tokens = (await bg({ type: "AI_SHIELD_VAULT_SNAPSHOT" })).tokens || [];
     tile("stVault", tokens.length ? "ok" : "", String(tokens.length), tokens.length ? "ψευδώνυμα σε αυτή τη συνεδρία" : "κενό");
     // Only the pseudonyms are listed here, never the real values.
-    $("vaultTokens").innerHTML = tokens.length ? tokens.slice(0, 40).map(t => `<code>${esc(t)}</code>`).join("") + (tokens.length > 40 ? `<span class="muted">+${tokens.length - 40}</span>` : "")
-      : '<span class="muted">Κενό</span>';
+    $("vaultTokens").replaceChildren(...(tokens.length
+      ? [...tokens.slice(0, 40).map(t => el("code", "", t)), ...(tokens.length > 40 ? [el("span", "muted", `+${tokens.length - 40}`)] : [])]
+      : [el("span", "muted", "Κενό")]));
   } catch { tile("stVault", "warn", "—", "μη διαθέσιμο"); }
 }
 $("clearVaultBtn").onclick = async () => {

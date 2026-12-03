@@ -1,5 +1,5 @@
 /* Admin Console: shared state, constants and helpers used by every section module. */
-import { $, esc, NG, t, has, num } from "/assets/app.js";
+import { $, esc, NG, t, has, num, html } from "/assets/app.js";
 
 export const api = NG.api;
 
@@ -27,11 +27,11 @@ export const actionLabel = action => labelOr("admin.action", action);
 
 const POLICY_ICON = { BLOCK: "🛑 BLOCK", WARN: "⚠️ WARN", REDACT: "✂️ REDACT", ALLOW: "✅ ALLOW" };
 export function policyTags(action) {
-  if (action === "WARN_REDACT") return `<span class="tag WARN">${POLICY_ICON.WARN}</span> <span class="tag REDACT">${POLICY_ICON.REDACT}</span>`;
-  return `<span class="tag ${esc(action)}">${esc(POLICY_ICON[action] || action)}</span>`;
+  if (action === "WARN_REDACT") return html`<span class="tag WARN">${POLICY_ICON.WARN}</span> <span class="tag REDACT">${POLICY_ICON.REDACT}</span>`;
+  return html`<span class="tag ${esc(action)}">${esc(POLICY_ICON[action] || action)}</span>`;
 }
 export const catChip = key => key && CATS[key]
-  ? `<span class="cat-chip c-${key}"><i class="dot"></i>${esc(catLabel(key))}</span>` : '<span class="muted">—</span>';
+  ? html`<span class="cat-chip c-${key}"><i class="dot"></i>${esc(catLabel(key))}</span>` : html`<span class="muted">—</span>`;
 
 export function setConnection(text, ok = false) {
   $("connectionText").textContent = text;
