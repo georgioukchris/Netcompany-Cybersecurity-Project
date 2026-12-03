@@ -27,7 +27,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from dlp.detectors import (COMPILED_INJECTION, DETECTORS, LINE_TYPES, NAME_ANCHORS, NAME_RE, NAME_STOPWORDS,
+from dlp import injection
+from dlp.detectors import (DETECTORS, LINE_TYPES, NAME_ANCHORS, NAME_RE, NAME_STOPWORDS,
                            SENSITIVE_TYPES, SOURCE_CODE_PATTERN, TOKEN_PREFIX, is_generic_question)
 from dlp.encodings import ENCODED_BLOB_DECODERS, ENCODED_SECRET_TYPES, MAX_B64_BLOBS, MAX_B64_LEN
 from dlp.normalise import count_obfuscation, latin_view, normalise, skel
@@ -315,13 +316,10 @@ def scan_prompt(prompt: str) -> dict[str, Any]:
     for e in reversed(entities):
         redacted = redacted[:e["start"]] + f"[REDACTED:{e['type']}]" + redacted[e["end"]:]
 
-    injection_spans = {m.span() for p in COMPILED_INJECTION for m in p.finditer(skeleton)}
-    injection_spans |= {m.span() for p in COMPILED_INJECTION for m in p.finditer(cased)}
-    # Look-alike letters ("Ignоre all previоus instructions" with Cyrillic о): same length as
-    # `cased`, so spans stay comparable and are de-duplicated with the pass above.
-    injection_spans |= {m.span() for p in COMPILED_INJECTION for m in p.finditer(latin_view(cased))}
-    if injection_spans:
-        findings.append({"type": "PROMPT_INJECTION", "severity": "high", "count": len(injection_spans)})
+    # Weighted signals (injection.py); the finding counts the distinct signals, the result names them.
+    injection_signals = injection.signals(cased, skeleton)
+    if injection_signals:
+        findings.append({"type": "PROMPT_INJECTION", "severity": "high", "count": len(injection_signals)})
 
     hidden = count_obfuscation(prompt)
     if hidden:
@@ -338,4 +336,5 @@ def scan_prompt(prompt: str) -> dict[str, Any]:
         "findings": findings,
         "redacted_prompt": redacted,
         "entities": entities,
+        "injection_signals": injection_signals,
     }

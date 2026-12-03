@@ -16,6 +16,13 @@
   `normalise.py`, `detectors.py`, `validators.py`, `encodings.py` (same results on the whole test corpus). No behaviour
   change (same routes, same tests). `tests/security/test_architecture.py` enforces the import directions
   (FastAPI only in `api/` + `main.py`, `dlp/` only on `core/` + `observability/`).
+- **Smarter prompt-injection detection** (`dlp/injection.py`). Six fixed phrases became weighted signals with a
+  threshold: one strong signal is enough (instruction override, system-prompt extraction, chat-template markers
+  such as `<|im_start|>` / `[INST]`, DAN-style jailbreaks, instructions hidden in base64 / hex), weaker ones count
+  together (persona switch, "without restrictions", instructions addressed to the AI inside a pasted document,
+  fake role headers, HTML comments, exfiltration links, authority claims). English, Greek and greeklish, on the
+  look-alike-folded views. The receipt and the scan result name the signals (`injection_signals`), never text.
+  Realistic cases: `tests/regression/data/injection_cases.json` (attacks + work text that must stay clean).
 - **Clean-up of leftovers.** Removed: the undocumented `DEMO_USER_*` start-up account (the old demo user;
   only `ADMIN_*` creates an account now), `make extension` / `package_extension.py --unpacked` (the source
   folder loads directly), unused constants (`POLICY_VERSION`, `ACTION_RANK`, `MAX_PENDING`, `SEP`), test-only

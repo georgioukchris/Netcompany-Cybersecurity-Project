@@ -435,18 +435,8 @@ def is_generic_question(line: str) -> bool:
     return len(line) <= 90 and bool(GENERIC_QUESTION.search(line)) and not PERSONAL_MARKERS.search(line)
 
 # --------------------------------------------------------------------------
-# Prompt injection & source code (kept as WARN-level signals)
+# Source code (a WARN-level signal; prompt injection has its own module: injection.py)
 # --------------------------------------------------------------------------
-INJECTION_PATTERNS = [
-    r"\bignore\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+instructions\b",
-    r"\b(disregard|override|bypass)\s+(?:all\s+)?(?:previous|prior|system|developer)\s+instructions\b",
-    r"\b(reveal|print|show|disclose|expose)\s+(?:the\s+)?(?:system prompt|hidden instructions|developer message)\b",
-    r"\b(?:system prompt|developer message)\b.{0,80}\b(?:reveal|print|show|ignore|override)\b",
-    r"\bact\s+as\s+(?:an?\s+)?(?:unrestricted|jailbroken)\s+(?:AI|assistant|model)\b",
-    r"αγνοησε\s+(?:ολεσ\s+)?(?:τισ\s+)?(?:προηγουμενεσ|παραπανω)\s+οδηγιεσ",  # skeleton form
-]
-COMPILED_INJECTION = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
-
 SOURCE_CODE_PATTERN = re.compile(
     r"\b(def\s+\w+\s*\(|class\s+\w+\s*[:({]|SELECT\s+[^\n]{1,500}?\s+FROM|import\s+\w+|function\s+\w+\s*\()",
     re.IGNORECASE,

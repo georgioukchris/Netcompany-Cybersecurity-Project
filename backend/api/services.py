@@ -149,6 +149,8 @@ def stage_scan(d: Decision) -> None:
     metrics.observe("nexguard_scan_seconds", "Time to scan one text", time.perf_counter() - started)
     d.all_entities = d.scan["entities"]
     d.note("scanner", types=sorted({f["type"] for f in d.scan["findings"]}))
+    if d.scan.get("injection_signals"):
+        d.note("injection", signals=d.scan["injection_signals"])
 
 
 def stage_vault(d: Decision) -> None:
