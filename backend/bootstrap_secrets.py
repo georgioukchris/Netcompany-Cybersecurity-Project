@@ -84,7 +84,9 @@ def run(directory: str, env: dict[str, str], chown: bool = True) -> tuple[list[s
     """Returns (report lines, problems). Problems = the stack must not start."""
     production = (env.get("NEXGUARD_ENV") or "development").strip().lower() == "production"
     os.makedirs(directory, exist_ok=True)
-    os.chmod(directory, 0o711)  # noqa: S103 - others may only traverse (no listing); each file is 0400 for its owner
+    # Two other accounts (postgres uid 999, API uid 10001) must open their own file: traverse only, no listing;
+    # every file is 0400 for its one owner.
+    os.chmod(directory, 0o711)  # noqa: S103  # nosec B103
     for leftover in os.listdir(directory):          # an interrupted earlier run
         if ".tmp-" in leftover:
             os.remove(os.path.join(directory, leftover))
