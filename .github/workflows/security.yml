@@ -18,7 +18,7 @@ jobs:
           --health-cmd "pg_isready -U nexguard -d nexguard_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4 (pinned by commit; Dependabot updates it)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v4 (pinned by commit; Dependabot updates it)
         with: { fetch-depth: 0 }
       - name: Secret scanning (full history)
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7   # v2
@@ -91,7 +91,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - name: Fresh start without .env
         run: |
           test ! -e .env
