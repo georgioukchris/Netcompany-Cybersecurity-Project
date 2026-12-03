@@ -9,6 +9,7 @@ violation fails the test.
 Needs the test database (AI_SHIELD_TEST_DATABASE_URL) and Chromium (CI provides both)."""
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -63,7 +64,9 @@ def open_as(chromium, client, path):
 
 
 def field(page, label):
-    return page.locator("label.cc-field", has_text=label).locator("input, textarea, select").first
+    """The control whose own caption starts with `label` (a label's text also includes its <option>s)."""
+    caption = page.locator("label.cc-field > span", has_text=re.compile("^" + re.escape(label)))
+    return page.locator("label.cc-field").filter(has=caption).locator("input, textarea, select").first
 
 
 def test_a_dpo_day_in_the_compliance_center(api, chromium, monkeypatch):
@@ -101,11 +104,14 @@ def test_a_dpo_day_in_the_compliance_center(api, chromium, monkeypatch):
 
     # Registers -> data inventory -> new record
     page.click("#tabs .tab[data-tab=registers]")
-    page.locator("label.cc-field", has_text=EL["compliance.reg.pick"]).locator("select").select_option("gdpr_inventory")
+    page.wait_for_load_state("networkidle")
+    field(page, EL["compliance.reg.pick"]).select_option("gdpr_inventory")
     page.wait_for_selector("label.cc-field:has-text('Ταξινόμηση')")
+    page.wait_for_load_state("networkidle")                 # the register view has finished re-rendering
     field(page, "Σύστημα / πηγή δεδομένων").fill("Μισθοδοσία (ERP)")
     field(page, "Κατηγορίες δεδομένων").fill("ταυτότητα, ΑΦΜ, IBAN εργαζομένων")
     field(page, "Ταξινόμηση").select_option(index=1)
+    assert field(page, "Σύστημα / πηγή δεδομένων").input_value() == "Μισθοδοσία (ERP)"
     page.get_by_role("button", name=EL["compliance.reg.create"]).click()
     try:
         page.wait_for_selector("td:has-text('Μισθοδοσία (ERP)')", timeout=10_000)
