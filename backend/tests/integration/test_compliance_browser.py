@@ -65,7 +65,7 @@ def open_as(chromium, client, path):
 
 def field(page, label):
     """The control whose own caption starts with `label` (a label's text also includes its <option>s)."""
-    caption = page.locator("label.cc-field > span", has_text=re.compile("^" + re.escape(label)))
+    caption = page.locator(":scope > span", has_text=re.compile("^" + re.escape(label)))   # the label's own caption
     return page.locator("label.cc-field").filter(has=caption).locator("input, textarea, select").first
 
 
