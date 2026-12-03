@@ -41,7 +41,7 @@ const rules = {
 };
 
 export default [
-  { ignores: ["**/node_modules/**", "backend/**", "docs/**", "browser-extension/build/**"] },
+  { ignores: ["**/node_modules/**", "backend/**", "docs/**"] },
   { files: ["frontend/**/*.js"], languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: browser }, rules },
   { files: ["browser-extension/src/**/*.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "script", globals: extension }, rules },

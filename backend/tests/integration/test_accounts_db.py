@@ -153,21 +153,19 @@ def test_two_admins_demoting_each_other_at_once_leave_one_admin():
 
 # ------------------------------------------------------------------ start-up accounts (.env)
 def test_bootstrap_creates_accounts_once_and_never_overwrites(monkeypatch):
-    """Expected: demo user and admin created; weak password refused; a second run changes nothing"""
-    admin_email, demo_email, weak_email = unique_email("boot-admin"), unique_email("boot-demo"), unique_email("weak")
+    """Expected: admin created once; a second run changes nothing; a weak password creates no account"""
+    admin_email, weak_email = unique_email("boot-admin"), unique_email("weak")
     monkeypatch.setenv("ADMIN_EMAIL", admin_email)
     monkeypatch.setenv("ADMIN_PASSWORD", STRONG_PASSWORD)
-    monkeypatch.setenv("DEMO_USER_EMAIL", demo_email)
-    monkeypatch.setenv("DEMO_USER_PASSWORD", STRONG_PASSWORD)
     auth.bootstrap_users()
-    admin, demo = auth.get_user_by_email(admin_email), auth.get_user_by_email(demo_email)
-    assert admin["role"] == "admin" and demo["role"] == "user"
+    admin = auth.get_user_by_email(admin_email)
+    assert admin["role"] == "admin"
     stored = scalar("SELECT password_hash FROM app_users WHERE id = %s", (admin["id"],))
     monkeypatch.setenv("ADMIN_PASSWORD", "Changed-Passw0rd-Later")
     auth.bootstrap_users()
     assert scalar("SELECT password_hash FROM app_users WHERE id = %s", (admin["id"],)) == stored
-    monkeypatch.setenv("DEMO_USER_EMAIL", weak_email)
-    monkeypatch.setenv("DEMO_USER_PASSWORD", "test")
+    monkeypatch.setenv("ADMIN_EMAIL", weak_email)
+    monkeypatch.setenv("ADMIN_PASSWORD", "test")
     auth.bootstrap_users()
     assert auth.get_user_by_email(weak_email) is None
 
@@ -179,7 +177,6 @@ def test_first_admin_is_promoted_only_while_there_is_none(monkeypatch):
     user = auth.create_user(unique_email("first"), "First", "user", STRONG_PASSWORD)
     monkeypatch.setenv("ADMIN_EMAIL", user["email"])
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
-    monkeypatch.delenv("DEMO_USER_EMAIL", raising=False)
     auth.create_user(unique_email("existing"), "Existing", "admin", None)
     auth.ensure_first_admin()
     assert auth.get_user(user["id"])["role"] == "user"

@@ -239,6 +239,3 @@ def record_hits(token_ids: list[int], incident_id: int | None, provider: str, so
         for token_id in token_ids:
             conn.execute("INSERT INTO honeytoken_hits (honeytoken_id, incident_id, provider, source) VALUES (%s, %s, %s, %s)",
                          (token_id, incident_id, provider[:80], source[:255]))
-
-
-_find_real = find   # tests: the db fixture stubs find(); this keeps the real one reachable

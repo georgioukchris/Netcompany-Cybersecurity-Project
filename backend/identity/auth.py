@@ -158,29 +158,22 @@ def touch_login(user_id: int) -> None:
 
 
 def bootstrap_users() -> None:
-    """Create the demo user and the first admin from the environment, then make sure there is an
-    administrator. Passwords of existing accounts are never overwritten."""
-    # Demo user first: ADMIN_EMAIL may point at the demo account (e.g. ADMIN_EMAIL=test@test.com).
-    for prefix, role in (("DEMO_USER", "user"), ("ADMIN", "admin")):
-        email = normalize_email(os.getenv(f"{prefix}_EMAIL", ""))
-        password = os.getenv(f"{prefix}_PASSWORD", "")
-        if not email:
-            continue
-        try:
-            if get_user_by_email(email):
-                continue
+    """Create the first admin from the environment (ADMIN_EMAIL / ADMIN_PASSWORD / ADMIN_NAME), then make
+    sure there is an administrator. Passwords of existing accounts are never overwritten."""
+    email = normalize_email(os.getenv("ADMIN_EMAIL", ""))
+    password = os.getenv("ADMIN_PASSWORD", "")
+    try:
+        if email and not get_user_by_email(email):
             if not password:
-                logger.warning("%s_EMAIL is set but %s_PASSWORD is empty: the %s account was not created.", prefix, prefix, role)
-                continue
-            # Every account, including the demo user, must pass the password policy
-            # (the old DEMO_ALLOW_WEAK_PASSWORD escape hatch was removed).
-            if (problem := password_problem(password)):
-                logger.error("%s_PASSWORD rejected (%s): the %s account was not created.", prefix, problem, role)
-                continue
-            create_user(email, os.getenv(f"{prefix}_NAME", "") or email.split("@")[0], role, password)
-            logger.info("Created %s account %s", role, email)
-        except Exception as exc:     # start-up must continue; the traceback says what to fix
-            logger.warning("Could not create %s account from .env: %s", role, exc, exc_info=True)
+                logger.warning("ADMIN_EMAIL is set but ADMIN_PASSWORD is empty: the admin account was not created.")
+            elif (problem := password_problem(password)):
+                # The password policy applies (the old DEMO_ALLOW_WEAK_PASSWORD escape hatch was removed).
+                logger.error("ADMIN_PASSWORD rejected (%s): the admin account was not created.", problem)
+            else:
+                create_user(email, os.getenv("ADMIN_NAME", "") or email.split("@")[0], "admin", password)
+                logger.info("Created admin account %s", email)
+    except Exception as exc:         # start-up must continue; the traceback says what to fix
+        logger.warning("Could not create the admin account from .env: %s", exc, exc_info=True)
     try:
         ensure_first_admin()
     except Exception as exc:         # start-up must continue; the traceback says what to fix
@@ -201,11 +194,10 @@ def ensure_first_admin() -> None:
         return
     # Never promote an account whose configured password is weak (e.g. the old test/test demo user).
     # No password in .env = the account keeps its own, which was set under the policy.
-    for prefix in ("ADMIN", "DEMO_USER"):
-        configured = os.getenv(f"{prefix}_PASSWORD", "")
-        if normalize_email(os.getenv(f"{prefix}_EMAIL", "")) == email and configured and password_problem(configured):
-            logger.error("Account %s was NOT made admin: its configured password does not meet the policy.", email)
-            return
+    configured = os.getenv("ADMIN_PASSWORD", "")
+    if configured and password_problem(configured):
+        logger.error("Account %s was NOT made admin: its configured password does not meet the policy.", email)
+        return
     update_user(user["id"], role="admin")
     log_activity("system", "ROLE", email, "admin από ADMIN_EMAIL (.env), πρώτη εκκίνηση")
     logger.info("Account %s is now admin (ADMIN_EMAIL, no administrator existed).", email)

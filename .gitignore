@@ -19,6 +19,3 @@ dist/
 # Test run outputs (scripts/test_report.py input)
 backend/report.json
 node.tap
-
-# Unpacked extension builds (make extension)
-browser-extension/build/

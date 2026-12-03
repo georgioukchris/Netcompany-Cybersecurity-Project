@@ -16,7 +16,6 @@ from dlp.validators import afm_ok, amka_ok, digits_only, iban_ok, iban_trim, luh
 # (only that capture group is redacted).
 Detector = dict[str, Any]
 
-SEP = r"[\s.\-]?"
 LABEL_SEP = r"[\s\*\_`\"'«»“”()\[\]]*[:=\-–—]?[\s\*\_`\"'«»“”]*"
 # Same, but a ':' or '=' is mandatory (for generic words like "token", "name").
 LABEL_REQ = r"[\s\*\_`\"'«»“”()\[\]]*[:=][\s\*\_`\"'«»“”]*"

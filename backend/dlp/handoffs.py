@@ -24,7 +24,6 @@ from core import state
 from core.database import get_connection, one
 
 HANDOFF_TTL_SECONDS = 120
-MAX_PENDING = 2000
 STATUS_RANK = {"APPROVED": 0, "REVIEW": 1, "UNAPPROVED": 2}
 
 HANDOFF_NS = "handoff"
@@ -65,10 +64,6 @@ def redeem(token: str, user_id: int) -> dict | None:
                             (entry["provider_key"],)).fetchone()
     name = (tool or {}).get("provider_name") or entry["provider_key"]
     return {"prompt": prompt, "provider_key": entry["provider_key"], "provider_name": name}
-
-
-def pending_count() -> int:
-    return state.get_store().count(HANDOFF_NS)
 
 
 # ------------------------------------------------------------------ provider status

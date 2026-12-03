@@ -1,7 +1,7 @@
 # Developer shortcuts. Run from the repository root.
 PY ?= python3
 
-.PHONY: help setup env up down logs admin-password backup backup-secrets restore package test test-backend test-extension lint audit version extension
+.PHONY: help setup env up down logs admin-password backup backup-secrets restore package test test-backend test-extension lint audit version
 
 help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -55,9 +55,6 @@ restore:         ## Restore an encrypted backup (REPLACES current data): make re
 
 package:         ## Extension packages for signing / stores (dist/). Company server built in: make package SERVER=https://…
 	$(PY) scripts/package_extension.py $(if $(SERVER),--server $(SERVER))
-
-extension:       ## Unpacked extension builds for development: browser-extension/build/{chrome,firefox}
-	$(PY) scripts/package_extension.py --unpacked
 
 test: test-backend test-extension  ## All tests
 

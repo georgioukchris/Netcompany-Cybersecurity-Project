@@ -48,6 +48,6 @@ def test_near_miss_is_not_found(dtype, text):
 
 def test_policy_version_follows_the_rules():
     """Expected: the version is a content hash: same rules -> same version, any change -> new version"""
-    assert policy.policy_fingerprint(dict(policy.POLICY_RULES)) == policy.POLICY_VERSION
-    changed = {**policy.POLICY_RULES, "EMAIL": "BLOCK"}
-    assert policy.policy_fingerprint(changed) != policy.POLICY_VERSION
+    version = policy.policy_fingerprint(policy.POLICY_RULES)
+    assert policy.policy_fingerprint(dict(policy.POLICY_RULES)) == version
+    assert policy.policy_fingerprint({**policy.POLICY_RULES, "EMAIL": "BLOCK"}) != version

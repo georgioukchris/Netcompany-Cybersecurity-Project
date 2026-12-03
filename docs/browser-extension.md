@@ -12,7 +12,7 @@ there is no build step:
 - Chrome / Edge / Brave: `chrome://extensions` → *Developer mode* → *Load unpacked* → `browser-extension/src`.
 - Firefox: `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on…* → `browser-extension/src/manifest.json`.
 
-The in-app download, `make package` and `make extension` use one builder, `backend/extension_build.py`, which
+The in-app download and `make package` use one builder, `backend/extension_build.py`, which
 copies `src/` and writes a manifest without the other browser's keys (`FOREIGN_KEYS`), so store packages carry no
 warnings. To extend the extension: put new code in `src/`, list it in `manifest.json`; a browser-only key goes
 into `FOREIGN_KEYS` for the browser that must not see it.

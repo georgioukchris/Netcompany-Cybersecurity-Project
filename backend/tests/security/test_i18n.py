@@ -5,7 +5,9 @@
   crawlers and equal to the catalog);
 - JavaScript has no Greek UI strings: they are catalog entries;
 - every catalog is valid, has the same keys as el.json and the same {placeholders};
-- no catalog entry contains markup (texts are always inserted as text).
+- no catalog entry contains markup (texts are always inserted as text);
+- every catalog entry is used: by a page, a script or the backend, literally or through one of the
+  DYNAMIC_PREFIXES (keys built from server values), so texts of removed features do not pile up.
 """
 import json
 import re
@@ -28,7 +30,8 @@ DYNAMIC_PREFIXES = ("admin.cat.", "admin.window.", "admin.bucket.", "admin.statu
                     "admin.users.status.", "admin.users.act.", "admin.users.confirm_", "admin.users.btn_",
                     "admin.incidents.new_", "admin.incidents.count_", "admin.case.", "admin.users.", "admin.intel.th_",
                     "compliance.status.", "compliance.risk.", "compliance.decision.", "compliance.pending.",
-                    "compliance.verification.")
+                    "compliance.verification.", "admin.pv.state.", "admin.pv.confirm_", "admin.redirect.mode.",
+                    "admin.alerts.channel.", "admin.honey.type.")
 
 rel = lambda p: p.relative_to(ROOT).as_posix()  # noqa: E731
 
@@ -113,3 +116,12 @@ def test_catalogs_are_complete_and_consistent(catalog):
         assert isinstance(text, str) and text.strip(), key
         assert sorted(re.findall(r"\{\w+\}", text)) == sorted(re.findall(r"\{\w+\}", EL[key])), f"{key}: placeholders differ"
         assert not re.search(r"<[a-zA-Z/]", text), f"{key}: no markup in catalog texts"
+
+
+def test_every_catalog_key_is_used():
+    """Expected: no entry that nothing shows (left over from a removed or renamed feature)"""
+    backend = ROOT / "backend"
+    code = "\n".join(p.read_text(encoding="utf-8") for p in [*PAGES, *SCRIPTS])
+    code += "\n".join(p.read_text(encoding="utf-8") for p in backend.rglob("*.py") if "tests" not in p.parts)
+    unused = [k for k in EL if k not in code and not k.startswith(DYNAMIC_PREFIXES)]
+    assert unused == []

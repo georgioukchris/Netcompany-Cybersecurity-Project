@@ -20,7 +20,6 @@ CRITICAL_TYPES: set[str] = {t.key for t in TYPES if t.critical}
 #   ALLOW        sent as it is (still counted in the dashboard)
 # ---------------------------------------------------------------------------
 POLICY_RULES: dict[str, str] = {t.key: t.action for t in TYPES}
-ACTION_RANK = {"ALLOW": 0, "REDACT": 1, "WARN": 2, "BLOCK": 3}
 REDACT_RULES = {"REDACT", "WARN_REDACT"}
 WARN_RULES = {"WARN", "WARN_REDACT"}
 _STRICTNESS = STRICTNESS
@@ -46,8 +45,6 @@ def policy_fingerprint(rules: dict[str, str]) -> str:
     canon = json.dumps(sorted(rules.items()), separators=(",", ":"))
     return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
-
-POLICY_VERSION = policy_fingerprint(POLICY_RULES)
 
 
 def policy_rows(rules: dict[str, str] | None = None) -> list[dict[str, Any]]:

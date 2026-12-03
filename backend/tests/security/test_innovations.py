@@ -17,6 +17,8 @@ from dlp.policy import evaluate_policy
 from dlp.scanner import scan_prompt
 from dlp.validators import afm_ok, iban_ok, luhn_ok
 
+REAL_FIND = honeytokens.find   # the db fixture stubs find(); the honeytoken tests need the real one
+
 
 # ================================================================== honeytokens: values
 @pytest.mark.parametrize("token_type", honeytokens.TYPES)
@@ -105,7 +107,7 @@ def test_extension_prompt_with_honeytoken_is_blocked_and_hit_recorded(db, plante
     """Expected: BLOCK, finding PROTECTED_DOCUMENT, no safe rewrite (the document stays protected),
     hit recorded with the incident, nothing of the value in the response."""
     hits = []
-    monkeypatch.setattr(honeytokens, "find", lambda text, ents: honeytokens.__dict__["_find_real"](text, ents))
+    monkeypatch.setattr(honeytokens, "find", REAL_FIND)
     monkeypatch.setattr(honeytokens, "record_hits", lambda ids, inc, prov, src: hits.append((ids, inc, prov, src)))
     client = deps.require_extension(req(headers={"Authorization": db.credential()}))
     body = schemas.ShadowPromptScanRequest(prompt=f"Από το συμβόλαιο: πελάτης ΑΦΜ {planted['AFM']}, ποσό 12.000€",
@@ -156,7 +158,7 @@ def test_honeytoken_request_validation(bad):
 
 
 def test_honeytoken_value_never_reaches_the_logs(db, planted, monkeypatch, caplog):
-    monkeypatch.setattr(honeytokens, "find", lambda text, ents: honeytokens.__dict__["_find_real"](text, ents))
+    monkeypatch.setattr(honeytokens, "find", REAL_FIND)
     monkeypatch.setattr(honeytokens, "record_hits", lambda *a: None)
     caplog.set_level(logging.INFO)
     client = deps.require_extension(req(headers={"Authorization": db.credential()}))
@@ -250,7 +252,7 @@ def test_handoff_store_is_bounded(db, memory_handoffs, monkeypatch):
     state.use(state.MemoryStore(max_items=5))
     for i in range(12):
         handoffs.create(f"p{i}", "deepseek", "Finance", 11)
-    assert handoffs.pending_count() == 5
+    assert state.get_store().count(handoffs.HANDOFF_NS) == 5
 
 
 def test_handoff_needs_identities(db):

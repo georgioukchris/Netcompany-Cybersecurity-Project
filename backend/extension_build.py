@@ -5,8 +5,8 @@ That manifest is valid for Chrome and Firefox as it is, so the folder loads dire
 browser-extension/src/manifest.json). It carries both background forms (Chrome's service_worker, Firefox's
 scripts) and Firefox's browser_specific_settings; each browser ignores the other's keys.
 
-For the packages (in-app download api/routes_downloads.py, store packages scripts/package_extension.py,
-`make extension`) the keys the target browser does not use are dropped (FOREIGN_KEYS), so store reviews
+For the packages (in-app download api/routes_downloads.py, store packages scripts/package_extension.py)
+the keys the target browser does not use are dropped (FOREIGN_KEYS), so store reviews
 see a clean manifest. A new browser = one entry in BROWSERS and FOREIGN_KEYS; a new AI site = its URL
 pattern in the manifest (content_scripts matches + host_permissions) and, if needed, its composer
 selectors in prompt-guard.js.
@@ -16,7 +16,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -80,16 +79,3 @@ def build_zip(root: Path, browser: str, server: str | None = None, signing_key: 
         if server:
             zf.writestr("nexguard-server.json", json.dumps({"apiBase": server, **({"signingKey": signing_key} if signing_key else {})}) + "\n")
     return buf.getvalue()
-
-
-def build_dir(root: Path, browser: str, out: Path) -> Path:
-    """Unpacked build for "Load unpacked" / about:debugging (replaces `out`)."""
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    for name, path in files(root, browser):
-        (out / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, out / name)
-    (out / "manifest.json").write_text(json.dumps(manifest(root, browser), ensure_ascii=False, indent=2) + "\n",
-                                       encoding="utf-8")
-    return out

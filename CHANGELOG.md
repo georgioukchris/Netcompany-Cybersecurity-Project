@@ -16,6 +16,11 @@
   `normalise.py`, `detectors.py`, `validators.py`, `encodings.py` (same results on the whole test corpus). No behaviour
   change (same routes, same tests). `tests/security/test_architecture.py` enforces the import directions
   (FastAPI only in `api/` + `main.py`, `dlp/` only on `core/` + `observability/`).
+- **Clean-up of leftovers.** Removed: the undocumented `DEMO_USER_*` start-up account (the old demo user;
+  only `ADMIN_*` creates an account now), `make extension` / `package_extension.py --unpacked` (the source
+  folder loads directly), unused constants (`POLICY_VERSION`, `ACTION_RANK`, `MAX_PENDING`, `SEP`), test-only
+  hooks in production code (`handoffs.pending_count`, `honeytokens._find_real`) and an unused CSS selector.
+  New test: every i18n catalogue entry must be used.
 - **Extension: one `manifest.json`.** `browser-extension/src/` now loads directly in Chrome (*Load unpacked*) and
   Firefox (*Load Temporary Add-on* → `manifest.json`); `browser-extension/manifests/` is gone. Store packages drop the
   other browser's keys (`FOREIGN_KEYS` in `extension_build.py`); the packaged manifests are unchanged.
