@@ -6,4 +6,4 @@ pip-audit
 bandit
 httpx>=0.27            # FastAPI TestClient (HTTP smoke tests)
 playwright>=1.48          # real-browser front-end tests (tests/e2e); browser: python -m playwright install chromium
-pytest-cov>=5.0          # coverage report in CI (backend/.coveragerc)
+pytest-cov>=7.1.0          # coverage report in CI (backend/.coveragerc)
