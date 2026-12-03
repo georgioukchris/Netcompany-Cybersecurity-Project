@@ -113,7 +113,7 @@ def run(directory: str, env: dict[str, str], chown: bool = True) -> tuple[list[s
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="One-shot secrets bootstrap for docker compose.")
     parser.add_argument("--dir", default=SECRETS_DIR)
     args = parser.parse_args(argv)
     try:

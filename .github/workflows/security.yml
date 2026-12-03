@@ -117,7 +117,7 @@ jobs:
           # The API cannot read the database owner password; PostgreSQL is not published on the host.
           # (`if` and not `!`: bash -e ignores the status of a negated command)
           if docker compose exec -T backend cat /run/nexguard-secrets/postgres_password; then exit 1; fi
-          if docker compose port db 5432; then exit 1; fi
+          test -z "$(docker port "$(docker compose ps -q db)")"
           test -z "$(docker compose exec -T backend printenv POSTGRES_PASSWORD)"
           docker compose exec -T db psql -U ai_shield -d ai_shield -Atc "SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = 'nexguard_app'" | grep -qx 'f|f'
       - name: Restart keeps data and secrets
