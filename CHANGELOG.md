@@ -12,7 +12,8 @@
   Employee productivity scoring and automated employment decisions are rejected by design. Catalogues are drafts
   pending legal review. Docs: `docs/compliance.md`.
 - **Backend packages.** The loose modules of `backend/` are grouped by responsibility: `dlp/`, `identity/`,
-  `observability/`, `core/`; the compliance routes are one module per area in `api/compliance/`. No behaviour
+  `observability/`, `core/`; the compliance routes are one module per area in `api/compliance/`; the scanner is split into
+  `normalise.py`, `detectors.py`, `validators.py`, `encodings.py` (same results on the whole test corpus). No behaviour
   change (same routes, same tests). `tests/security/test_architecture.py` enforces the import directions
   (FastAPI only in `api/` + `main.py`, `dlp/` only on `core/` + `observability/`).
 - **Extension: one `manifest.json`.** `browser-extension/src/` now loads directly in Chrome (*Load unpacked*) and

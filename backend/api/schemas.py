@@ -17,7 +17,7 @@ from dlp.intelligence import (
     TRANSITIONS,
 )
 from dlp.policy import CATEGORY_LABELS, REDACT_RULES, rule_for
-from dlp.scanner import TOKEN_PREFIX
+from dlp.detectors import TOKEN_PREFIX
 
 # The only AI services NexGuard supports (catalog, extension and Prompt Guard).
 # Single list: config/providers.json (test_provider_registry.py keeps this in sync).

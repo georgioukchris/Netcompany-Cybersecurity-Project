@@ -2,7 +2,7 @@
 import pytest
 
 from security.helpers import AFM, CARD, IBAN, OPENAI, action, hidden_values_leak, types_of
-from dlp.scanner import count_obfuscation, normalise
+from dlp.normalise import count_obfuscation, normalise
 
 INVISIBLES = [
     ("\u200b", "zero width space"), ("\u200c", "zero width non-joiner"), ("\u200d", "zero width joiner"),

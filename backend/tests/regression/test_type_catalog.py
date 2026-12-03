@@ -5,7 +5,7 @@ import pytest
 from dlp import datatypes
 from dlp import intelligence
 from dlp import policy
-from dlp import scanner
+from dlp import detectors, scanner
 from regression.type_vectors import FOUND, NOT_FOUND
 
 SCANNER_TYPES = {t.key for t in datatypes.TYPES if t.source == "scanner"}
@@ -13,7 +13,7 @@ SCANNER_TYPES = {t.key for t in datatypes.TYPES if t.source == "scanner"}
 
 def test_every_detector_type_is_catalogued():
     """Expected: no detector produces a type that has no rule, label or category"""
-    assert {d["type"] for d in scanner.DETECTORS} <= SCANNER_TYPES
+    assert {d["type"] for d in detectors.DETECTORS} <= SCANNER_TYPES
 
 
 def test_derived_tables_cover_every_type():

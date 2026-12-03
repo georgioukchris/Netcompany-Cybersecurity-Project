@@ -27,7 +27,8 @@
 │   │   ├── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
 │   │   └── compliance/       /api/v1/compliance/*: common.py (session, MFA, tenant, permission) + one module
 │   │                         per area (organisation, requirements, registers, evidence, work, reports, members)
-│   ├── dlp/                  DLP engine, no HTTP: datatypes.py (type catalogue), scanner.py, policy.py,
+│   ├── dlp/                  DLP engine, no HTTP: datatypes.py (type catalogue), scanner.py (runs normalise.py,
+│   │                         detectors.py, validators.py, encodings.py), policy.py,
 │   │                         policy_versions.py, file_scan.py + pdf_extract.py (isolated worker), pseudonymizer.py,
 │   │                         safe_rewrite.py, honeytokens.py, handoffs.py (Safe Redirect), intelligence.py
 │   ├── identity/             auth.py (users, sessions), mfa.py, access.py (who may scan), credentials.py +
@@ -252,7 +253,8 @@ automatically). The database keeps metadata only, for `/api/admin/safe-redirect`
 1. Declare the type once in `dlp/datatypes.py` (label, default action, category, policy row, token prefix, and a
    `floor` if no policy may ever be weaker than it). `dlp/policy.py`, `dlp/intelligence.py` and the scanner's
    placeholders read it from there; `_check()` refuses an inconsistent catalogue at import.
-2. Add the pattern / validator to `dlp/scanner.py` (linear-time regexes only: there are ReDoS performance tests).
+2. Add the pattern to `dlp/detectors.py` (`DETECTORS`), a checksum to `dlp/validators.py` if the format has one, a new
+   encoding to `dlp/encodings.py` (linear-time regexes only: there are ReDoS performance tests).
    If values of this type may be broken over two lines and the type has a checksum or a self-evident shape,
    add it to `scanner.JOIN_ACROSS_LINES`.
 3. Add FOUND / NOT_FOUND vectors in `tests/regression/type_vectors.py` (`test_type_catalog.py` fails until

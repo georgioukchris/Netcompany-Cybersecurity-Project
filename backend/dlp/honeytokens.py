@@ -25,7 +25,8 @@ import time
 from collections.abc import Callable
 
 from core.database import get_connection, one
-from dlp.scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
+from dlp.scanner import scan_prompt
+from dlp.validators import afm_ok, iban_ok, luhn_ok
 
 logger = logging.getLogger("ai_shield")
 

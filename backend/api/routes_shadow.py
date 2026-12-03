@@ -30,7 +30,7 @@ from core.database import (
     record_shadow_event,
 )
 from dlp.policy import CATEGORY_LABELS, evaluate_policy, policy_rows
-from dlp.scanner import TOKEN_PREFIX
+from dlp.detectors import TOKEN_PREFIX
 
 logger = logging.getLogger("ai_shield")
 router = APIRouter()

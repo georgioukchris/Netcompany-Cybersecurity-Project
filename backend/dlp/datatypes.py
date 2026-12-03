@@ -1,8 +1,8 @@
 """The catalogue of sensitive data types: ONE declaration per type.
 
 Everything else is derived from here: the DLP rules and the policy table (policy.py), the labels shown to
-people, the pseudonym prefixes (scanner.py), the business categories of the dashboards (intelligence.py)
-and the incident filters. A new type = one DataType line here (+ its detector in scanner.py when it is
+people, the pseudonym prefixes (detectors.py), the business categories of the dashboards (intelligence.py)
+and the incident filters. A new type = one DataType line here (+ its detector in detectors.py when it is
 found in text, + its test vectors in tests/regression/type_vectors.py; tests check all three agree).
 
 Order matters: it is the order in which types are listed to people (most severe first).

@@ -14,7 +14,8 @@ from security.helpers import expire_state
 from dlp import honeytokens
 from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings
 from dlp.policy import evaluate_policy
-from dlp.scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
+from dlp.scanner import scan_prompt
+from dlp.validators import afm_ok, iban_ok, luhn_ok
 
 
 # ================================================================== honeytokens: values
