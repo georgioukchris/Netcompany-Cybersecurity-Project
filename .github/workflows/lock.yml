@@ -1,0 +1,22 @@
+name: lock
+# Regenerates backend/requirements.txt (exact versions + hashes) from backend/requirements.in on Python 3.12,
+# the version of the Docker image. Run it after editing requirements.in (Actions -> lock -> Run workflow),
+# download the "requirements-lock" artifact and commit it. Dependabot updates the lock file the same way.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
+        with: { python-version: "3.12" }
+      - name: Compile
+        run: |
+          pip install "pip-tools>=7.4,<8"
+          cd backend && pip-compile --quiet --generate-hashes --strip-extras --allow-unsafe \
+            --output-file requirements.txt requirements.in
+          pip install --require-hashes -r requirements.txt   # the lock installs as-is
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with: { name: requirements-lock, path: backend/requirements.txt }

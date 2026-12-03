@@ -1,0 +1,16 @@
+# Runtime dependencies. Lower bounds exclude versions with known CVEs (see SECURITY.md).
+# For reproducible builds generate a hashed lock file in CI / on a networked machine:
+#   pip-compile --generate-hashes -o requirements.lock requirements.txt
+# and install with:  pip install --require-hashes -r requirements.lock
+fastapi>=0.115,<1.0
+starlette>=0.49.1,<2.0          # CVE-2025-62727 (Range header DoS in StaticFiles) fixed in 0.49.1
+uvicorn[standard]>=0.30,<1.0
+psycopg[binary]>=3.2,<4.0
+psycopg-pool>=3.2,<4.0          # connection pooling (check_connection needs 3.2+)
+google-genai>=1.0,<2.0
+pypdf>=6.21.2,<7.0              # many 2026 DoS CVEs fixed up to 6.21.2
+defusedxml==0.7.1               # safe XML parsing for DOCX/XLSX/PPTX/XML (no DTD / entities)
+xlrd==2.0.2                     # legacy .xls (BIFF) reading only
+pillow>=13.0.0,<14.0            # image decoding for OCR (42 CVEs fixed in 13.0.0, found by pip-audit in CI)
+pytesseract==0.3.13             # local OCR (needs the tesseract binary, installed in the Dockerfile)
+cryptography>=46.0,<51.0         # AES-GCM encryption at rest (crypto_box.py)
