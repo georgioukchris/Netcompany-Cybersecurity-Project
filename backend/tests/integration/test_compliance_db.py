@@ -8,9 +8,9 @@ import pytest
 from integration.helpers import unique_email
 
 pytest.importorskip("psycopg")
-import auth
-import database
-import ledger
+from identity import auth
+from core import database
+from observability import ledger
 from compliance import evidence as ev
 from compliance import store
 

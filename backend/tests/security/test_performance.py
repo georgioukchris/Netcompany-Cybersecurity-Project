@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-import scanner
-from scanner import scan_prompt
+from dlp import scanner
+from dlp.scanner import scan_prompt
 
 NORMAL = "Καλημέρα, θα ήθελα ένα email για τη συνάντηση της Τρίτης με τον πελάτη. "
 

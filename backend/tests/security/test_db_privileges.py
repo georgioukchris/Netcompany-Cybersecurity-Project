@@ -3,8 +3,8 @@ used (DATABASE_URL), the owner password never reaches an API that does not migra
 without migration rights refuses to run on a missing schema."""
 import pytest
 
-import config_check
-import database
+from core import config_check
+from core import database
 
 STRONG = "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u"
 KEY = "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG"

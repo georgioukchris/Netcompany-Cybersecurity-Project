@@ -1,8 +1,8 @@
 """DLP policy matrix (category -> action). Synthetic data only."""
 import pytest
 
-from policy import REDACT_RULES, evaluate_policy, rule_for
-from scanner import scan_prompt
+from dlp.policy import REDACT_RULES, evaluate_policy, rule_for
+from dlp.scanner import scan_prompt
 
 # (prompt, expected action, types that must be pseudonymized, types that must stay visible)
 CASES = [

@@ -1,9 +1,9 @@
 """PDF attachments: text extraction + the same DLP policy as prompts. Synthetic data only."""
 import pytest
 
-from pdf_extract import PdfInspectionError, extract_pdf_text, is_pdf
-from policy import evaluate_policy
-from scanner import scan_prompt
+from dlp.pdf_extract import PdfInspectionError, extract_pdf_text, is_pdf
+from dlp.policy import evaluate_policy
+from dlp.scanner import scan_prompt
 
 
 def make_pdf(lines, pages=1):

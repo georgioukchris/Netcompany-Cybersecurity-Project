@@ -3,7 +3,7 @@ credential, policy, rotation, reuse detection, admin revocation, and what the co
 import pytest
 
 pytest.importorskip("psycopg")
-import installs
+from identity import installs
 
 pytestmark = pytest.mark.usefixtures("real_database")
 

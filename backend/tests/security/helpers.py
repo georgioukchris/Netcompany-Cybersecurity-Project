@@ -1,6 +1,6 @@
 """Synthetic test data only (test card numbers, checksum-valid but fictitious identifiers)."""
-from policy import evaluate_policy
-from scanner import scan_prompt
+from dlp.policy import evaluate_policy
+from dlp.scanner import scan_prompt
 
 CARD = "4111111111111111"                 # Visa test PAN
 CARD2 = "5555555555554444"                # Mastercard test PAN
@@ -34,7 +34,7 @@ def schema_sql() -> str:
 
 def expire_state() -> None:
     """Let every entry of the (memory) state store expire now."""
-    import state
+    from core import state
     store = state.get_store()
     for space in store._kv.values():
         for key, (_, value) in list(space.items()):

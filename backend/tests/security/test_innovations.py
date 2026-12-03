@@ -8,13 +8,13 @@ import pydantic
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401  (fixture + helpers)
-import handoffs
-import state
+from dlp import handoffs
+from core import state
 from security.helpers import expire_state
-import honeytokens
+from dlp import honeytokens
 from api import deps, routes_honeytokens, routes_redirect, routes_shadow, schemas, services, settings
-from policy import evaluate_policy
-from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
+from dlp.policy import evaluate_policy
+from dlp.scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
 
 
 # ================================================================== honeytokens: values
@@ -298,7 +298,7 @@ def test_one_policy_matrix_for_every_screen():
     """The User Dashboard, the Admin Console and the extension read the same DLP matrix.
     Expected: identical rows with readable type labels"""
     from api import routes_admin, routes_scan, routes_shadow
-    from policy import POLICY_TABLE
+    from dlp.policy import POLICY_TABLE
     rows = routes_scan.user_policy()["rows"]
     assert rows == routes_admin.admin_policy()["rows"]
     assert rows == routes_shadow.shadow_policy(client=None)["rows"]

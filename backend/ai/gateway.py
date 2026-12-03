@@ -13,7 +13,7 @@ import os
 from dataclasses import dataclass
 from collections.abc import Callable
 
-import limits
+from core import limits
 
 from . import gemini
 

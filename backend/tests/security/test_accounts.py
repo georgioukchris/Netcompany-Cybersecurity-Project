@@ -5,9 +5,9 @@ import pytest
 from starlette.requests import Request
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import auth
-import config_check
-import mfa
+from identity import auth
+from core import config_check
+from identity import mfa
 from api import routes_account, routes_auth
 
 GOOD_PW = "Correct-Horse-9"

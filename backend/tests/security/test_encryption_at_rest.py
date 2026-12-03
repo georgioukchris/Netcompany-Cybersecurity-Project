@@ -3,8 +3,8 @@ import time
 
 import pytest
 
-import crypto_box
-import mfa
+from core import crypto_box
+from identity import mfa
 
 
 def test_round_trip_and_ciphertext_is_not_the_secret():

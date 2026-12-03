@@ -7,7 +7,7 @@ from security import fastapi_shim
 
 fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
-import auth  # noqa: E402
+from identity import auth  # noqa: E402
 from api import routes_auth, routes_public  # noqa: E402
 from security.test_api_endpoints import expect_status, req  # noqa: E402
 

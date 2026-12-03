@@ -25,7 +25,7 @@ import urllib.request
 from datetime import datetime, UTC
 from urllib.parse import urlparse
 
-import state
+from core import state
 
 logger = logging.getLogger("ai_shield")
 
@@ -101,7 +101,7 @@ class EmailChannel:
         return bool(self.recipients() and os.getenv("SMTP_HOST"))
 
     def send(self, alert: dict) -> None:
-        import auth                                    # lazy: auth imports the database layer
+        from identity import auth                                    # lazy: auth imports the database layer
         lines = [alert["text"], ""] + [f"{k}: {v}" for k, v in alert.items() if k not in {"text"} and v not in (None, [])]
         for to in self.recipients():
             if not auth.send_mail(to, f"NexGuard · {alert['title']}", "\n".join(lines)):
@@ -155,7 +155,7 @@ def build(event: str, **fields) -> dict:
 def _with_documents(event: str, fields: dict) -> dict:
     if event == "honeytoken_hit" and fields.get("incident_id") and "documents" not in fields:
         try:
-            import honeytokens
+            from dlp import honeytokens
             fields["documents"] = [h["label"] for h in honeytokens.hits_for_incident(fields["incident_id"])]
         except Exception:
             logger.exception("Alert: could not read the honeytoken labels")
@@ -175,7 +175,7 @@ def _deliver(event: str, fields: dict) -> None:
             except Exception as exc:   # noqa: BLE001 - any channel failure is retried, then reported
                 if wait is None:
                     logger.warning("Alert via %s failed after %s attempts: %s", channel.name, attempt, type(exc).__name__)
-                    import security_log            # lazy: avoid an import cycle at start-up
+                    from observability import security_log            # lazy: avoid an import cycle at start-up
                     security_log.event("alert_failed", channel=channel.name, alert=event, attempts=attempt)
                 else:
                     time.sleep(wait)

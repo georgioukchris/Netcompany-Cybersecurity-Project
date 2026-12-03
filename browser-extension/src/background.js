@@ -38,11 +38,11 @@ async function packagedApiBase() {
 }
 
 // ------------------------------------------------------------------ signed verdicts / policy
-// The server signs every scan verdict and the policy with Ed25519 (backend/signing.py). The public key is
+// The server signs every scan verdict and the policy with Ed25519 (backend/identity/signing.py). The public key is
 // pinned at enrolment (or shipped in a company build). With a key, nothing leaves the page unless the
 // verdict is valid, bound to THIS text, THIS one-time nonce and THIS install, and not expired: a proxy
 // that intercepts TLS can block a request but cannot turn a BLOCK into an ALLOW or replay an old ALLOW.
-/** Same bytes as backend/signing.py canonical(): sorted keys, no spaces. */
+/** Same bytes as backend/identity/signing.py canonical(): sorted keys, no spaces. */
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") {

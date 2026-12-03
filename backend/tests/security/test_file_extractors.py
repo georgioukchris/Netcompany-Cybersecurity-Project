@@ -7,8 +7,8 @@ import zipfile
 
 import pytest
 
-import file_scan
-from file_scan import FileInspectionError, extract_in_process, sniff
+from dlp import file_scan
+from dlp.file_scan import FileInspectionError, extract_in_process, sniff
 
 AFM = "094014201"
 

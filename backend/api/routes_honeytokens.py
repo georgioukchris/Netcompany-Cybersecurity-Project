@@ -3,8 +3,8 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-import honeytokens
-import security_log
+from dlp import honeytokens
+from observability import security_log
 from api.deps import admin_actor, check_same_origin, require_admin
 from api.schemas import HoneytokenCreateRequest
 

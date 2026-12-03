@@ -24,8 +24,8 @@ import threading
 import time
 from collections.abc import Callable
 
-from database import get_connection, one
-from scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
+from core.database import get_connection, one
+from dlp.scanner import afm_ok, iban_ok, luhn_ok, scan_prompt
 
 logger = logging.getLogger("ai_shield")
 

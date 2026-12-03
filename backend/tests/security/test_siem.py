@@ -5,8 +5,8 @@ import socket
 
 import pytest
 
-import config_check
-import security_log
+from core import config_check
+from observability import security_log
 
 
 @pytest.mark.parametrize("case", [{"v": "udp://siem.local:514", "ok": True, "desc": "udp"},

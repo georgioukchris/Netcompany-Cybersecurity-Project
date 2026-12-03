@@ -1,7 +1,7 @@
 """Sensitive Data Intelligence and investigation helpers: categories, shares, privacy."""
 import json
 
-from intelligence import TRANSITIONS, analyse_incident, build_intelligence, categorize_findings
+from dlp.intelligence import TRANSITIONS, analyse_incident, build_intelligence, categorize_findings
 
 
 def test_categorize_findings():

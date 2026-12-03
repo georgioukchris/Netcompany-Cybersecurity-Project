@@ -3,8 +3,8 @@ import asyncio
 
 import pytest
 
-import config_check
-import retention
+from core import config_check
+from core import retention
 
 
 @pytest.mark.parametrize("case", [

@@ -120,7 +120,7 @@ Finding IDs refer to the audit (`COMPLETE_VULNERABILITY_REGISTER.md`).
 1. Throttling state shared across workers (DB / Redis) — NG-16.
 3. Decide on a checksum for the unlabelled ΑΦΜ detector; tune the password heuristic with real false-positive data — NG-21.
 4. Optional semantic / NER layer for unlabelled names, health and contract text.
-5. ~~Incident retention and deletion policy (GDPR Art. 5(1)(e)).~~ Done: `DATA_RETENTION_DAYS` (default 365), purged at start-up and daily (`backend/retention.py`).
+5. ~~Incident retention and deletion policy (GDPR Art. 5(1)(e)).~~ Done: `DATA_RETENTION_DAYS` (default 365), purged at start-up and daily (`backend/core/retention.py`).
 6. Separate analyst and admin roles; four-eyes review for resolving CRITICAL incidents.
 
 ## Human actions required 👤

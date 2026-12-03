@@ -8,9 +8,9 @@ import threading
 import pytest
 
 from security.test_api_endpoints import db, req  # noqa: F401
-import alerts
-import config_check
-import honeytokens
+from observability import alerts
+from core import config_check
+from dlp import honeytokens
 from api import routes_alerts, services
 from security.helpers import AFM, CARD, OPENAI
 
@@ -169,7 +169,7 @@ def test_admin_test_alert_goes_through_the_outbox(fresh, monkeypatch):
         def send(self, alert): got.append(alert)
     monkeypatch.setattr(alerts, "CHANNELS", [Ok()])
     monkeypatch.setattr(routes_alerts, "admin_actor", lambda r: ("admin@example.com", 1))
-    import state
+    from core import state
     assert routes_alerts.alert_test(make_req(path="/api/admin/alerts/test"))["queued"] is True
     store = state.get_store()
     store._pool.shutdown(wait=True)

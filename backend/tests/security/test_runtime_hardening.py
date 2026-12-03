@@ -7,10 +7,10 @@ import types
 
 import pytest
 
-import auth
-import database
-import file_scan
-import installs
+from identity import auth
+from core import database
+from dlp import file_scan
+from identity import installs
 
 
 # ------------------------------------------------------------------ file worker limits
@@ -45,8 +45,9 @@ def test_limits_apply_on_this_platform():
     """The CI / Docker platform (Linux) supports the limits, so files are inspected there."""
     if sys.platform.startswith("linux"):
         import subprocess
-        code = ("import file_scan, sys; sys.exit(0 if file_scan.apply_worker_limits() is None else 1)")
-        assert subprocess.run([sys.executable, "-c", code], cwd=file_scan.__file__.rsplit("/", 1)[0], check=False).returncode == 0
+        code = ("import sys; from dlp import file_scan; sys.exit(0 if file_scan.apply_worker_limits() is None else 1)")
+        backend = file_scan.__file__.rsplit("/", 2)[0]
+        assert subprocess.run([sys.executable, "-c", code], cwd=backend, check=False).returncode == 0
 
 
 def test_no_isolation_reaches_the_api_as_a_block(monkeypatch):

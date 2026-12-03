@@ -3,7 +3,7 @@
 The endpoints live in api/ (one router per area). This file only wires the application:
 lifespan (config check + database), error handlers, middlewares, routers and static pages.
 """
-import runtime_secrets  # noqa: F401 - FIRST: NAME_FILE secrets (bootstrap volume) -> environment on import
+from core import runtime_secrets  # noqa: F401 - FIRST: NAME_FILE secrets (bootstrap volume) -> environment on import
 import asyncio
 import logging
 import os
@@ -19,14 +19,14 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-import auth
-import mfa
-import config_check
-import limits
-import retention
-import security_log
-import signing
-import state
+from identity import auth
+from identity import mfa
+from core import config_check
+from core import limits
+from core import retention
+from observability import security_log
+from identity import signing
+from core import state
 from api import compliance as compliance_api
 from compliance import store as compliance_store
 from api import (
@@ -47,7 +47,7 @@ from api import (
 )
 from api.deps import session_user_from
 from api.settings import DEBUG, HSTS_VALUE, HTTPS
-from database import close_pool, init_db
+from core.database import close_pool, init_db
 from version import __version__
 
 logger = logging.getLogger("ai_shield")

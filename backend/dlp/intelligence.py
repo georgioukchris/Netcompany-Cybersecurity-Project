@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from datatypes import TYPES
-from policy import rule_for
+from dlp.datatypes import TYPES
+from dlp.policy import rule_for
 
 # The five business-level categories shown in the Technical Dashboard.
 CATEGORIES: dict[str, dict[str, Any]] = {

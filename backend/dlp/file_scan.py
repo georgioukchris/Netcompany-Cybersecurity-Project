@@ -433,7 +433,7 @@ def _pdf_images_text(data: bytes) -> str:
 
 def _extract(kind: str, data: bytes) -> dict:
     if kind == "pdf":
-        from pdf_extract import PdfInspectionError, extract_pdf_text
+        from dlp.pdf_extract import PdfInspectionError, extract_pdf_text
         try:
             r = extract_pdf_text(data)
         except PdfInspectionError as exc:
@@ -563,5 +563,5 @@ def inspect_file(data: bytes, filename: str | None = None, isolated: bool = True
 
 if __name__ == "__main__" and "--worker" in __import__("sys").argv:
     import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # our own modules (pdf_extract)
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # backend/: dlp.pdf_extract
     _child_main()

@@ -7,7 +7,7 @@ from security import fastapi_shim
 
 fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
-import limits  # noqa: E402
+from core import limits  # noqa: E402
 from ai import gateway, gemini  # noqa: E402
 from api import routes_scan  # noqa: E402
 from security.test_api_endpoints import expect_status  # noqa: E402

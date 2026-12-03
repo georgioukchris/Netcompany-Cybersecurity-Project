@@ -5,9 +5,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-import auth
-import mfa
-import security_log
+from identity import auth
+from identity import mfa
+from observability import security_log
 from api.deps import base_url, check_same_origin, client_ip, session_user_from
 
 router = APIRouter()

@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 
-from policy import CATEGORY_LABELS, evaluate_policy, rule_for
+from dlp.policy import CATEGORY_LABELS, evaluate_policy, rule_for
 
 MAX_PASSES = 2
 

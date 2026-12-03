@@ -3,7 +3,7 @@
 stored with every incident (stage names, types and rules only; never the text or the values)."""
 from security.test_api_endpoints import db  # noqa: F401
 from api import services
-import policy_versions
+from dlp import policy_versions
 
 SECRET_TEXT = "ΑΦΜ: 094014201 και IBAN GR16 0110 1250 0000 0001 2300 695"
 

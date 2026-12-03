@@ -3,10 +3,10 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-import access
-import handoffs
-import limits
-import security_log
+from identity import access
+from dlp import handoffs
+from core import limits
+from observability import security_log
 from api.deps import (
     enforce_rate,
     require_admin,

@@ -14,14 +14,14 @@ from security import fastapi_shim
 fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 import main  # noqa: E402,F401  (builds the app: every router is included)
-import auth  # noqa: E402
-import file_scan  # noqa: E402
-import handoffs  # noqa: E402
-import honeytokens  # noqa: E402
-import installs  # noqa: E402
+from identity import auth  # noqa: E402
+from dlp import file_scan  # noqa: E402
+from dlp import handoffs  # noqa: E402
+from dlp import honeytokens  # noqa: E402
+from identity import installs  # noqa: E402
 from api import deps, routes_auth, routes_extension, routes_scan, routes_shadow, schemas, services  # noqa: E402
-import credentials as cred  # noqa: E402
-import limits  # noqa: E402
+from identity import credentials as cred  # noqa: E402
+from core import limits  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 from security.helpers import AFM, CARD, IBAN  # noqa: E402
@@ -261,7 +261,7 @@ def test_uninspectable_file_blocked_and_logged(db):
 def test_image_with_card_is_blocked_not_redacted(db):
     """An image containing a card number is blocked: values cannot be removed from pixels.
     Expected: BLOCK, no text returned"""
-    import file_scan
+    from dlp import file_scan
     if not file_scan.ocr_available():
         pytest.skip("tesseract not installed")
     from PIL import Image, ImageDraw, ImageFont

@@ -145,7 +145,7 @@ def _run_memory_item(topic: str, handler: Handler, payload: dict) -> None:
 
 
 def one(cursor):
-    from database import one as _one          # lazy, as above
+    from core.database import one as _one          # lazy, as above
     return _one(cursor)
 
 
@@ -161,7 +161,7 @@ class PostgresStore:
 
     @staticmethod
     def _conn():
-        from database import get_connection   # lazy: database imports nothing from here
+        from core.database import get_connection   # lazy: database imports nothing from here
         return get_connection()
 
     def put(self, ns, key, value, ttl):
@@ -259,7 +259,7 @@ class PostgresStore:
                     if attempt > len(OUTBOX_RETRY_S):
                         conn.execute("""UPDATE outbox SET attempts = %s, failed_at = NOW(), last_error = %s
                                         WHERE id = %s""", (attempt, type(exc).__name__, item["id"]))
-                        import security_log
+                        from observability import security_log
                         security_log.event("outbox_gave_up", topic=item["topic"], attempts=attempt)
                     else:
                         conn.execute("""UPDATE outbox SET attempts = %s, last_error = %s,

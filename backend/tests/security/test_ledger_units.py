@@ -1,7 +1,7 @@
 """ledger.py without a database: entry hashing and keyed pseudonyms."""
 from datetime import UTC, datetime
 
-import ledger
+from observability import ledger
 
 AT = datetime(2026, 12, 1, 10, 0, 0, 123456, tzinfo=UTC)
 
@@ -38,7 +38,7 @@ def test_pseudonym_needs_the_key(monkeypatch):
 def test_signing_key_format_is_checked_at_start_up():
     import base64
 
-    import config_check
+    from core import config_check
     base = {"POSTGRES_PASSWORD": "Xk3vR9pLm2QwT7zN8bYc4HdJ6sF1aE5u", "DATA_ENCRYPTION_KEY": "Pq7wR2nX9vL4mK8tY3bZ6cH1dJ5sF0aG"}
     assert not config_check.validate_environment({**base, "SIGNING_KEY": base64.b64encode(b"k" * 32).decode()})
     assert config_check.validate_environment({**base, "SIGNING_KEY": "not-a-key"})

@@ -3,9 +3,9 @@ another user's MFA (lost phone). The sign-in itself is in routes_auth.py."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-import auth
-import mfa
-import security_log
+from identity import auth
+from identity import mfa
+from observability import security_log
 from api.deps import admin_actor, check_same_origin, client_ip, require_admin, session_user_from
 
 router = APIRouter()

@@ -7,7 +7,7 @@ import io
 import pytest
 
 pytest.importorskip("psycopg")
-import database
+from core import database
 import psycopg
 
 pytestmark = pytest.mark.usefixtures("real_database")

@@ -80,5 +80,5 @@ def pytest_sessionfinish(session, exitstatus):
 @pytest.fixture(autouse=True)
 def _fresh_state_store():
     """Every test starts with an empty short-lived state store (state.py, memory backend)."""
-    import state
+    from core import state
     state.use(state.MemoryStore())

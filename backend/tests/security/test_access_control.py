@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, UTC
 
 import pytest
 
-import access
-import credentials as cred
+from identity import access
+from identity import credentials as cred
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 

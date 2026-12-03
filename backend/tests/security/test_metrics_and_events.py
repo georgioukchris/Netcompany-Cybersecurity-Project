@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import event_catalog
-import metrics
-import security_log
+from observability import event_catalog
+from observability import metrics
+from observability import security_log
 from api import routes_metrics, services
 
 BACKEND = Path(__file__).resolve().parents[2]

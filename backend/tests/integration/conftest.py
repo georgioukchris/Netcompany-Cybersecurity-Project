@@ -18,7 +18,7 @@ def real_database():
         pytest.skip("AI_SHIELD_TEST_DATABASE_URL not set (no test database)")
     pytest.importorskip("psycopg")
     pytest.importorskip("psycopg_pool")
-    import database
+    from core import database
     old = database.DATABASE_URL
     database.close_pool()
     database.DATABASE_URL = URL
@@ -39,7 +39,7 @@ class Api:
         return lambda path, **kw: call(path, headers={"origin": "http://localhost", **kw.pop("headers", {})}, **kw)
 
     def new_user(self, role: str = "user", password: str | None = STRONG_PASSWORD, email: str | None = None) -> dict:
-        import auth
+        from identity import auth
         return auth.create_user(email or unique_email(role), role.title(), role, password)
 
     def sign_in(self, email: str, password: str = STRONG_PASSWORD):
@@ -61,7 +61,7 @@ def api(real_database, monkeypatch):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
-    import auth
+    from identity import auth
     import main
     monkeypatch.setenv("ADMIN_MFA", "optional")
     monkeypatch.delenv("SMTP_HOST", raising=False)

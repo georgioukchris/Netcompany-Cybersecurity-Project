@@ -14,10 +14,10 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import ledger
+from observability import ledger
 from compliance import evidence as ev
 from compliance.model import COMPLIANCE_ADMIN, ROLES
-from database import get_connection, one
+from core.database import get_connection, one
 
 
 # ------------------------------------------------------------------------------------------ tenants

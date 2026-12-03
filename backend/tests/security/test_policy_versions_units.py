@@ -1,8 +1,8 @@
 """policy_versions.effective() when the database is down: no wait per scan, last versions kept."""
 from contextlib import contextmanager
 
-import policy_versions
-from policy import POLICY_RULES
+from dlp import policy_versions
+from dlp.policy import POLICY_RULES
 
 
 class _Rows:

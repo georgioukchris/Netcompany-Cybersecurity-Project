@@ -14,7 +14,7 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 
-import runtime_secrets
+from core import runtime_secrets
 
 if TYPE_CHECKING:
     from psycopg_pool import ConnectionPool as Pool
@@ -99,9 +99,10 @@ def close_pool() -> None:
 # Docker: the `migrate` service (database owner) runs database/migrate.sh and the API runs as a role that
 # can only read and write rows (database/app_role.sql), so DB_MIGRATE=false there and the API only checks
 # the version. Without Docker (one database account) the API applies the migrations itself at start-up.
+BACKEND_DIR = Path(__file__).resolve().parents[1]   # backend/ (this file is backend/core/)
 MIGRATION_DIR_CANDIDATES = [
-    Path(__file__).resolve().parent / "migrations",                       # Docker image
-    Path(__file__).resolve().parent.parent / "database" / "migrations",   # source tree
+    BACKEND_DIR / "migrations",                       # Docker image (/app/migrations)
+    BACKEND_DIR.parent / "database" / "migrations",   # source tree
 ]
 _MIGRATION_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 MIGRATION_LOCK = 72_616_401         # pg_advisory_xact_lock key: one migrator at a time
@@ -364,7 +365,7 @@ def transition_incident(incident_id: int, action: str, to_status: str, allowed_f
                    VALUES (%s, %s, %s, %s, %s, %s)""",
             (incident_id, action, analyst, row["status"], to_status, note),
         )
-        import ledger                                   # lazy: ledger -> security_log -> (no database)
+        from observability import ledger                                   # lazy: ledger -> security_log -> (no database)
         ledger.record(conn, "incident", action, analyst, f"incident:{incident_id}")
         return updated
 

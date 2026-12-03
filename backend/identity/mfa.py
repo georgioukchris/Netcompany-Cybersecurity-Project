@@ -21,10 +21,10 @@ import struct
 import time
 from urllib.parse import quote
 
-import crypto_box
-import security_log
-import state
-from database import get_connection, one
+from core import crypto_box
+from observability import security_log
+from core import state
+from core.database import get_connection, one
 
 ISSUER = "NexGuard"
 DIGITS = 6

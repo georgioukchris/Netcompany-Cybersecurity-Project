@@ -21,7 +21,7 @@ Audit and remediation: [`docs/security/`](docs/security/).
 
 | Path | What |
 |---|---|
-| `backend/` | FastAPI service: `main.py` wires the app, `api/` holds the routers; the DLP engine is `scanner.py`, `policy.py`, `file_scan.py`, `pseudonymizer.py`, `safe_rewrite.py`, `honeytokens.py`, `handoffs.py` |
+| `backend/` | FastAPI service: `main.py` wires the app, `api/` holds the routers; `dlp/` (detection, policy, files), `identity/` (sign-in, MFA, extension installs), `observability/` (audit ledger, events, alerts), `core/` (database, limits, encryption, secrets) |
 | `browser-extension/` | The extension (`src/`, one `manifest.json` for Chrome and Firefox) and its tests |
 | `config/providers.json` | The single list of guarded AI services |
 | `database/migrations/` | Versioned schema migrations (`migrate.sh` applies each once, with a checksum) |
@@ -63,7 +63,7 @@ Back up both volumes (section 9).
 
 Why a volume and not generated environment variables: Compose interpolates `${VARS}` before any container starts,
 so no container can create variables for the others. The services therefore read their secrets from files
-(`POSTGRES_PASSWORD_FILE` natively in PostgreSQL, `NAME_FILE` in the API via `backend/runtime_secrets.py`).
+(`POSTGRES_PASSWORD_FILE` natively in PostgreSQL, `NAME_FILE` in the API via `backend/core/runtime_secrets.py`).
 
 ### Optional settings (`.env`)
 
@@ -156,7 +156,7 @@ force-install it by policy. Details, privacy and limits: same document.
 
 ## 4. How the policy decides
 
-One DLP matrix (`backend/policy.py`) is used by the extension, the Secure AI Chat and the Admin Console; the User
+One DLP matrix (`backend/dlp/policy.py`) is used by the extension, the Secure AI Chat and the Admin Console; the User
 Dashboard and the extension settings show it as served by `GET /api/policy` / `GET /api/shadow/policy`.
 
 | Data category | Examples | Action |

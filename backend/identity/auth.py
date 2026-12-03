@@ -23,11 +23,11 @@ import time
 from email.message import EmailMessage
 from typing import Final, LiteralString
 
-import ledger
-import mfa
-import state
+from observability import ledger
+from identity import mfa
+from core import state
 
-from database import LAST_SEEN_RESOLUTION_S, get_connection, one
+from core.database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
 logger = logging.getLogger("nexguard.auth")
 

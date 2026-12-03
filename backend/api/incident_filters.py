@@ -9,7 +9,7 @@ from datetime import datetime
 
 from fastapi import HTTPException
 
-from intelligence import CATEGORIES, THREAT_TYPES
+from dlp.intelligence import CATEGORIES, THREAT_TYPES
 
 STATUSES = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING", "RESOLVED")
 ACTIVE = ("OPEN", "ACKNOWLEDGED", "INVESTIGATING")

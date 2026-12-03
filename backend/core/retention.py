@@ -19,7 +19,7 @@ import os
 
 from typing import LiteralString
 
-from database import get_connection
+from core.database import get_connection
 
 logger = logging.getLogger("ai_shield")
 

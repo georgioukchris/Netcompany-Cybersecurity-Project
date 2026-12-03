@@ -3,7 +3,7 @@ from typing import Any
 import hashlib
 import json
 
-from datatypes import BY_KEY, POLICY_ROWS, STRICTNESS, TYPES
+from dlp.datatypes import BY_KEY, POLICY_ROWS, STRICTNESS, TYPES
 
 # Everything below is derived from the type catalogue (datatypes.py): one declaration per type.
 # Human-readable (Greek) labels for the block reason shown to the user.

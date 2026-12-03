@@ -12,9 +12,9 @@ pytestmark = pytest.mark.skipif(not URL, reason="AI_SHIELD_TEST_APP_DATABASE_URL
 psycopg = pytest.importorskip("psycopg")
 pytest.importorskip("psycopg_pool")
 
-import auth  # noqa: E402
-import database  # noqa: E402
-import retention  # noqa: E402
+from identity import auth  # noqa: E402
+from core import database  # noqa: E402
+from core import retention  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)

@@ -6,20 +6,20 @@ from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
-import alerts
-import honeytokens
-import limits
-import metrics
-import safe_rewrite
-import security_log
+from observability import alerts
+from dlp import honeytokens
+from core import limits
+from observability import metrics
+from dlp import safe_rewrite
+from observability import security_log
 from api.schemas import SEVERITY_ORDER, TOKEN_TYPE_TO_FINDING, VaultMatch
-from database import (
+from core.database import (
     confirm_warning_incident,
     save_incident,
 )
-import policy_versions
-from policy import CATEGORY_LABELS, REDACT_RULES, evaluate_policy, rule_for
-from scanner import ScanInputTooLarge, scan_prompt
+from dlp import policy_versions
+from dlp.policy import CATEGORY_LABELS, REDACT_RULES, evaluate_policy, rule_for
+from dlp.scanner import ScanInputTooLarge, scan_prompt
 
 logger = logging.getLogger("ai_shield")
 

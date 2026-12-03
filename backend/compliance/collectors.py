@@ -18,7 +18,7 @@ import version
 
 
 def _dlp_policy() -> dict[str, Any]:
-    import policy_versions
+    from dlp import policy_versions
     rules, version_label = policy_versions.effective(None)
     counts: dict[str, int] = {}
     for action in rules.values():
@@ -28,7 +28,7 @@ def _dlp_policy() -> dict[str, Any]:
 
 
 def _pseudonymization() -> dict[str, Any]:
-    import policy_versions
+    from dlp import policy_versions
     rules, version_label = policy_versions.effective(None)
     return {"policy_version": version_label,
             "types_pseudonymized": sorted(t for t, a in rules.items() if a in ("REDACT", "WARN_REDACT")),
@@ -36,20 +36,20 @@ def _pseudonymization() -> dict[str, Any]:
 
 
 def _admin_mfa() -> dict[str, Any]:
-    import mfa
+    from identity import mfa
     return {"admin_mfa_required": mfa.admin_mfa_required()}
 
 
 def _ledger() -> dict[str, Any]:
-    import ledger
-    from database import get_connection
+    from observability import ledger
+    from core.database import get_connection
     with get_connection() as conn:
         result = ledger.verify(conn)
     return {k: result.get(k) for k in ("ok", "entries", "head", "first_bad_seq", "problem", "unsigned_checkpoints")}
 
 
 def _retention() -> dict[str, Any]:
-    import retention
+    from core import retention
     return {"data_retention_days": retention.retention_days(), "tables": [t for t, _ in retention.PURGES]}
 
 
@@ -59,12 +59,12 @@ def _encryption() -> dict[str, Any]:
 
 
 def _signing() -> dict[str, Any]:
-    import signing
+    from identity import signing
     return {"enabled": signing.enabled(), "public_key": signing.public_key()}
 
 
 def _incidents() -> dict[str, Any]:
-    import database
+    from core import database
     stats = database.incident_stats()
     return {k: v for k, v in stats.items() if isinstance(v, int | float)}       # counts only
 

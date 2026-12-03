@@ -6,12 +6,12 @@ from urllib.parse import urlsplit
 
 from fastapi import Header, HTTPException, Request
 
-import access
-import config_check
-import auth
-import installs
-import limits
-import security_log
+from identity import access
+from core import config_check
+from identity import auth
+from identity import installs
+from core import limits
+from observability import security_log
 
 logger = logging.getLogger("ai_shield")
 

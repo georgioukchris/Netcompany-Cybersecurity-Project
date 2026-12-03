@@ -3,13 +3,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-import access
-import file_scan
-import installs
-import limits
-import policy_versions
-import signing
-import security_log
+from identity import access
+from dlp import file_scan
+from identity import installs
+from core import limits
+from dlp import policy_versions
+from identity import signing
+from observability import security_log
 from api.deps import admin_actor, client_ip, require_admin, require_extension
 from api.schemas import EnrollCodeRequest
 

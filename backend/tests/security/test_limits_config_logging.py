@@ -6,9 +6,9 @@ import json
 import pytest
 from datetime import timedelta
 
-import config_check
-import limits
-import security_log
+from core import config_check
+from core import limits
+from observability import security_log
 
 
 def run_asgi(middleware_app, headers, chunks):
@@ -143,7 +143,7 @@ def test_encryption_key_is_required(case):
 def test_password_policy(case):
     """Weak passwords (including the old test/test demo account) are rejected.
     Expected: only the strong password passes"""
-    import auth
+    from identity import auth
     assert (auth.password_problem(case["pw"]) is None) == case["ok"]
 
 

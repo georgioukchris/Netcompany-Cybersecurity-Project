@@ -6,9 +6,9 @@ import os
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-import database
-import metrics
-import state
+from core import database
+from observability import metrics
+from core import state
 from version import __version__
 
 router = APIRouter()

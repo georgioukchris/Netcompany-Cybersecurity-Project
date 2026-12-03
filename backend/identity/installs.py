@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, UTC
 from typing import Final
 
-import credentials as cred
-import ledger
-from database import LAST_SEEN_RESOLUTION_S, get_connection, one
+from identity import credentials as cred
+from observability import ledger
+from core.database import LAST_SEEN_RESOLUTION_S, get_connection, one
 
 # One column list per use (a new column is added in one place):
 # INSTALL_COLS: everything, for credential checks; PUBLIC_INSTALL_COLS: no secret hashes, for the console.

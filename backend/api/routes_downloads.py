@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 import extension_build
-import signing
+from identity import signing
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 

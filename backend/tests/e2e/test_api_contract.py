@@ -44,7 +44,7 @@ def test_incident_queue_contract(monkeypatch):
 
 
 def test_account_and_alert_contracts(monkeypatch):
-    import mfa
+    from identity import mfa
     monkeypatch.setattr(routes_account, "session_user_from", lambda r: {"id": 1, "email": "a@x.gr", "role": "admin"})
     monkeypatch.setattr(mfa, "status", lambda uid: {"enabled": True, "recovery_codes_left": 8})
     assert keys(routes_account.mfa_status(req(method="GET"))) == keys(fake("/api/auth/mfa"))
@@ -63,8 +63,8 @@ def test_user_dashboard_contracts():
 
 
 def test_innovation_contracts(monkeypatch):
-    import handoffs
-    import honeytokens
+    from dlp import handoffs
+    from dlp import honeytokens
     monkeypatch.setattr(handoffs, "summary", lambda days: {"created": 1, "redeemed": 1, "unapproved_visits": 2,
                                                            "by_provider": [], "by_team": []})
     assert keys(routes_redirect.safe_redirect_summary(days=7)) == keys(fake("/api/admin/safe-redirect"))

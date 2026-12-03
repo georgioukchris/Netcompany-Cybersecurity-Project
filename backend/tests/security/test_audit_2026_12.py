@@ -15,13 +15,13 @@ from security import fastapi_shim
 
 fastapi_shim.install()
 os.environ.setdefault("DATABASE_URL", "postgresql://unused")
-import auth  # noqa: E402
+from identity import auth  # noqa: E402
 import bootstrap_secrets  # noqa: E402
-import config_check  # noqa: E402
-import file_scan  # noqa: E402
-import runtime_secrets  # noqa: E402
-from policy import evaluate_policy  # noqa: E402
-from scanner import scan_prompt  # noqa: E402
+from core import config_check  # noqa: E402
+from dlp import file_scan  # noqa: E402
+from core import runtime_secrets  # noqa: E402
+from dlp.policy import evaluate_policy  # noqa: E402
+from dlp.scanner import scan_prompt  # noqa: E402
 
 CARD_SPACED = "4111 1111 1111 1111"
 OPENAI_KEY = "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zQ7rT0uV3"
@@ -212,13 +212,13 @@ def test_chat_answer_is_judged_by_the_active_policy(monkeypatch):
     """F-03: the AI answer is scanned with the rules of the policy version in force, not the defaults.
     Expected: an answer with an e-mail is blocked when the active version sets EMAIL=BLOCK"""
     from api import routes_scan, schemas, services
-    from policy import POLICY_RULES
-    import policy_versions
+    from dlp.policy import POLICY_RULES
+    from dlp import policy_versions
     from security.test_api_endpoints import FakeDB, req
     fake = FakeDB()
     monkeypatch.setattr(services, "save_incident", fake.save_incident)
     monkeypatch.setattr(auth, "session_user", lambda tok: fake.sessions.get(tok))
-    import honeytokens
+    from dlp import honeytokens
     monkeypatch.setattr(honeytokens, "find", lambda text, entities: [])
     stricter = {**POLICY_RULES, "EMAIL": "BLOCK"}
     monkeypatch.setattr(policy_versions, "effective", lambda team=None: (stricter, "v9-test"))

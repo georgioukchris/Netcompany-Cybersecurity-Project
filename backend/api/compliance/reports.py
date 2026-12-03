@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-import security_log
+from observability import security_log
 from api.compliance.common import P, catalogue, ctx, requirement_rows
 from compliance import assessment, records, reports, store
 from compliance.model import EXPORT

@@ -3,21 +3,21 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-import access
-import limits
-import safe_rewrite
-import security_log
+from identity import access
+from core import limits
+from dlp import safe_rewrite
+from observability import security_log
 from ai import gateway
 from ai.gateway import chat as ai_chat
 from api.deps import enforce_rate, require_scan_client, require_user, session_user_from
 from api.schemas import ChatRequest, ScanRequest
 from api.services import guarded_scan, mask_text, policy_check, redact_entities
 from api.settings import DEBUG as _DEBUG
-from database import get_connection
+from core.database import get_connection
 from version import __version__
-import policy_versions
-from policy import evaluate_policy, policy_rows
-from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
+from dlp import policy_versions
+from dlp.policy import evaluate_policy, policy_rows
+from dlp.pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
 
 logger = logging.getLogger("ai_shield")
 router = APIRouter()

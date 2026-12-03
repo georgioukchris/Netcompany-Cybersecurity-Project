@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import auth
+from identity import auth
 from security.helpers import schema_sql
 from api import routes_account, routes_users
 

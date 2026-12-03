@@ -11,7 +11,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-import crypto_box
+from core import crypto_box
 from compliance.assessment import RuleError
 from compliance.frameworks.gr_employee_privacy import PROHIBITED_PURPOSES
 from compliance.model import SENSITIVE, RegisterSpec, Transition

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections.abc import Callable
 
-import credentials as cred
+from identity import credentials as cred
 
 
 @dataclass(frozen=True)

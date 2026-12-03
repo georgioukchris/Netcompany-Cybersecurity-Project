@@ -1,7 +1,7 @@
 """Pseudonymization (context split, consistency, restore) and the central DLP policy."""
-from policy import evaluate_policy, rule_for
-from pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
-from scanner import scan_prompt
+from dlp.policy import evaluate_policy, rule_for
+from dlp.pseudonymizer import CHAT_SEPARATOR, Vault, pseudonymize, restore, split_entities
+from dlp.scanner import scan_prompt
 from security.helpers import AFM
 
 

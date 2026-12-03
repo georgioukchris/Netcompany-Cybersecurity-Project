@@ -28,7 +28,7 @@ import urllib.parse
 from typing import Any
 from collections.abc import Callable
 
-from datatypes import TYPES
+from dlp.datatypes import TYPES
 
 # --------------------------------------------------------------------------
 # Normalisation

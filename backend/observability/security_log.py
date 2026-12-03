@@ -39,8 +39,8 @@ def sanitize(fields: dict) -> dict:
 def event(name: str, **fields) -> dict:
     """One security event: the sanitized fields + its ECS classification (event_catalog.py), counted in the
     metrics (metrics.py)."""
-    import event_catalog
-    import metrics
+    from observability import event_catalog
+    from observability import metrics
     record = {"ts": round(time.time(), 3), "event": name, **sanitize(fields), **event_catalog.ecs(name)}
     metrics.inc("nexguard_security_events_total", "Security events by name (see event_catalog.py)", event=name)
     _logger.info(json.dumps(record, ensure_ascii=False, sort_keys=True))

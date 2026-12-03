@@ -7,12 +7,12 @@ import uuid
 import pytest
 
 pytest.importorskip("psycopg")
-import alerts
-import auth
-import database
-import handoffs
-import mfa
-import state
+from observability import alerts
+from identity import auth
+from core import database
+from dlp import handoffs
+from identity import mfa
+from core import state
 
 pytestmark = pytest.mark.usefixtures("real_database")
 

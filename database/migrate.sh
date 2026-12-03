@@ -2,7 +2,7 @@
 # Applies database/migrations/NNNN_name.sql in order, each once, in its own transaction, and records it
 # with the SHA-256 of the file. An applied migration whose file has changed stops the run (never edit an
 # applied migration: add a new one). Used by the docker-compose `migrate` service and by CI.
-# backend/database.py `migrate()` does the same for DB_MIGRATE=true (same table, same checksums).
+# backend/core/database.py `migrate()` does the same for DB_MIGRATE=true (same table, same checksums).
 #   PGHOST=... PGUSER=<owner> PGDATABASE=... sh database/migrate.sh [migrations-dir]
 set -eu
 export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"     # no "already exists, skipping" noise

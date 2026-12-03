@@ -8,8 +8,8 @@ import pytest
 from integration.helpers import STRONG_PASSWORD, unique_email
 
 pytest.importorskip("psycopg")
-import auth
-import database
+from identity import auth
+from core import database
 
 pytestmark = pytest.mark.usefixtures("real_database")
 

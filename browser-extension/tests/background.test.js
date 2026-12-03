@@ -206,7 +206,7 @@ test("a build downloaded from a company server uses that server by default", asy
   assert.strictEqual(bg.requests[0].url, "https://nexguard.company.example/api/shadow/scan-prompt");
 });
 
-// ------------------------------------------------------------------ signed verdicts (backend/signing.py)
+// ------------------------------------------------------------------ signed verdicts (backend/identity/signing.py)
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;

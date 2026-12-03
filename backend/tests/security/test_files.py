@@ -7,9 +7,9 @@ import zipfile
 
 import pytest
 
-import file_scan as fs
-from policy import evaluate_policy
-from scanner import scan_prompt
+from dlp import file_scan as fs
+from dlp.policy import evaluate_policy
+from dlp.scanner import scan_prompt
 from security.helpers import AFM, CARD, IBAN
 
 SENSITIVE = f"Πελάτης Μαρία, ΑΦΜ {AFM}, IBAN {IBAN}, κάρτα {CARD}"

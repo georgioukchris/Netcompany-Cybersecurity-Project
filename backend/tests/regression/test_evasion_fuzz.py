@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-import scanner
+from dlp import scanner
 from regression.evasion_fuzz import MUTATIONS
 from regression.type_vectors import FOUND
 

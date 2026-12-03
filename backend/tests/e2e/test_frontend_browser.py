@@ -99,7 +99,7 @@ def incident(i, **kw):
 def intelligence():
     import sys
     sys.path.insert(0, str(ROOT / "backend"))
-    from intelligence import build_intelligence
+    from dlp.intelligence import build_intelligence
     bucket = int(time.time()) // 3600 * 3600
     rows = [{"type": "CREDIT_CARD", "findings": 4, "incidents": 3}, {"type": "AFM", "findings": 6, "incidents": 4},
             {"type": "API_SECRET", "findings": 2, "incidents": 2}]

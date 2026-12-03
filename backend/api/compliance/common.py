@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-import limits
-import security_log
+from core import limits
+from observability import security_log
 from api.deps import session_user_from
 from compliance import assessment, registry, store
 from compliance.assessment import RuleError

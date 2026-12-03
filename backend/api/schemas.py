@@ -11,13 +11,13 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
-import file_scan
-from intelligence import (
+from dlp import file_scan
+from dlp.intelligence import (
     RESOLUTION_CATEGORIES,
     TRANSITIONS,
 )
-from policy import CATEGORY_LABELS, REDACT_RULES, rule_for
-from scanner import TOKEN_PREFIX
+from dlp.policy import CATEGORY_LABELS, REDACT_RULES, rule_for
+from dlp.scanner import TOKEN_PREFIX
 
 # The only AI services NexGuard supports (catalog, extension and Prompt Guard).
 # Single list: config/providers.json (test_provider_registry.py keeps this in sync).

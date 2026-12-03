@@ -4,7 +4,7 @@ from typing import ClassVar
 
 import pytest
 
-import auth
+from identity import auth
 
 PASSWORD = "Unit-Test-Passw0rd!!"
 

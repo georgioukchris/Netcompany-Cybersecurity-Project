@@ -15,7 +15,7 @@ os.environ.setdefault("DATA_ENCRYPTION_KEY", "k" * 48)
 
 from fastapi import HTTPException  # noqa: E402
 
-import auth  # noqa: E402
+from identity import auth  # noqa: E402
 from api.compliance import evidence as evidence_api  # noqa: E402
 from api.compliance import registers as registers_api  # noqa: E402
 from api.compliance import reports as reports_api  # noqa: E402
@@ -130,7 +130,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(store, "applicability", lambda tid: {})
     monkeypatch.setattr(store, "list_remediations", lambda tid: [])
     monkeypatch.setattr(store, "record_events", lambda tid, rid: [])
-    import limits
+    from core import limits
     monkeypatch.setattr(limits.compliance_rate, "allow", lambda key, cost=1.0, now=None: True)
     return f
 

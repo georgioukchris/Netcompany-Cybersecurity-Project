@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-import auth
-import security_log
+from identity import auth
+from observability import security_log
 from api.deps import admin_actor, base_url, require_admin
 
 router = APIRouter()

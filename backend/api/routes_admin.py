@@ -10,16 +10,16 @@ from datetime import datetime, UTC
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 
-import handoffs
-import honeytokens
-import installs
-import ledger
-import policy_versions
-import security_log
+from dlp import handoffs
+from dlp import honeytokens
+from identity import installs
+from observability import ledger
+from dlp import policy_versions
+from observability import security_log
 from api.deps import admin_actor, require_admin, session_user_from
 from api.incident_filters import parse_filters
 from api.schemas import IncidentActionRequest, ShadowToolStatusRequest
-from database import (
+from core.database import (
     get_connection,
     TransitionError,
     get_incident,
@@ -34,15 +34,15 @@ from database import (
     transition_incident,
     update_shadow_tool_status,
 )
-from intelligence import (
+from dlp.intelligence import (
     RESOLUTION_CATEGORIES,
     TRANSITIONS,
     analyse_incident,
     build_intelligence,
     categorize_findings,
 )
-from datatypes import TYPES
-from policy import CATEGORY_LABELS, policy_rows
+from dlp.datatypes import TYPES
+from dlp.policy import CATEGORY_LABELS, policy_rows
 
 router = APIRouter()
 

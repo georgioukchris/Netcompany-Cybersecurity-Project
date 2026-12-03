@@ -15,9 +15,9 @@ pytestmark = pytest.mark.skipif(not URL, reason="AI_SHIELD_TEST_DATABASE_URL not
 psycopg = pytest.importorskip("psycopg")
 pytest.importorskip("psycopg_pool")
 
-import auth  # noqa: E402
-import database  # noqa: E402
-import installs  # noqa: E402
+from identity import auth  # noqa: E402
+from core import database  # noqa: E402
+from identity import installs  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -108,7 +108,7 @@ def test_install_heartbeat_is_throttled():
 
 def test_honeytoken_lifecycle_against_a_real_database():
     """Create -> a prompt carrying it is blocked and the hit names the document -> revoke."""
-    import honeytokens
+    from dlp import honeytokens
     from api import services
     row, value = honeytokens.create("IBAN", f"Συμβόλαιο IT-{uuid.uuid4().hex[:6]}", "it@example.com")
     stored = scalar("SELECT value_digest FROM honeytokens WHERE id = %s", (row["id"],))
@@ -126,7 +126,7 @@ def test_honeytoken_lifecycle_against_a_real_database():
 
 
 def test_safe_redirect_against_a_real_database():
-    import handoffs
+    from dlp import handoffs
     with database.get_connection() as conn:
         conn.execute("UPDATE shadow_ai_tools SET status = 'UNAPPROVED' WHERE provider_key = 'deepseek'")
     handoffs.invalidate_status_cache()
@@ -144,7 +144,7 @@ def test_data_retention_purges_only_old_rows():
     """Rows older than the retention are deleted (an incident takes its activity log with it);
     newer rows, honeytokens themselves and the Shadow AI inventory stay.
     Expected: old rows gone, fresh rows kept"""
-    import retention
+    from core import retention
     marker = uuid.uuid4().hex[:10]
     with database.get_connection() as conn:
         def incident(age_days):
@@ -199,11 +199,11 @@ def test_mfa_storage_against_a_real_database():
     Expected: as asserted; recovery codes stored only as hashes"""
     import time as _time
 
-    import mfa
+    from identity import mfa
     user = auth.create_user(f"mfa-{uuid.uuid4().hex[:10]}@example.com", "MFA", "admin", None)
     secret = mfa.start_setup(user["id"])
     assert mfa.start_setup(user["id"]) != secret                # unfinished set-up can restart
-    import crypto_box
+    from core import crypto_box
     stored = scalar("SELECT secret FROM user_mfa WHERE user_id = %s", (user["id"],))
     assert stored.startswith("v1:")                                   # encrypted at rest
     secret = crypto_box.decrypt(stored, f"user_mfa:{user['id']}")

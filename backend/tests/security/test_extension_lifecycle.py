@@ -4,10 +4,10 @@ rotation, central policy, admin codes / list / revoke; and incident actions (api
 import pytest
 
 from security.test_api_endpoints import db, expect_status, req  # noqa: F401
-import installs
-import limits
+from identity import installs
+from core import limits
 from api import deps, routes_admin, routes_extension, schemas
-from database import TransitionError
+from core.database import TransitionError
 
 INSTALL = {"id": 5, "install_uid": "abcdefghijklmnop1234", "team_label": "Finance", "created_by": "boss@company.gr",
            "expires_at": "2099-01-01T00:00:00Z", "revoked_at": None}

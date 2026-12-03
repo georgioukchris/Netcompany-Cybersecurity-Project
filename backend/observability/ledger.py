@@ -23,8 +23,8 @@ import json
 import os
 from datetime import UTC, datetime
 
-import crypto_box
-import security_log
+from core import crypto_box
+from observability import security_log
 
 GENESIS = "0" * 64
 LOCK_KEY = 72_616_402                       # pg_advisory_xact_lock: one writer extends the chain at a time
@@ -66,13 +66,13 @@ def record(conn, kind: str, action: str, actor: str, target: str = "") -> dict:
 
 
 def _signing_key():
-    import signing                      # SIGNING_KEY (also signs the extension's policy and verdicts)
+    from identity import signing                      # SIGNING_KEY (also signs the extension's policy and verdicts)
     return signing._key()
 
 
 def public_key() -> str | None:
     """Base64 Ed25519 public key of SIGNING_KEY (give it to auditors), or None."""
-    import signing
+    from identity import signing
     return signing.public_key()
 
 
@@ -159,7 +159,7 @@ def main() -> int:                                   # python -m ledger verify |
     if command == "pubkey":
         print(public_key() or "")
         return 0 if public_key() else 1
-    from database import get_connection
+    from core.database import get_connection
     with get_connection() as conn:
         out = verify(conn) if command == "verify" else checkpoint(conn)
     print(json.dumps(out, ensure_ascii=False, default=str))

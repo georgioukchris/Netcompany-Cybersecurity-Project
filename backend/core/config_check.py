@@ -7,10 +7,10 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote, urlparse
 
-import alerts
-import security_log
-import mfa
-import retention
+from observability import alerts
+from observability import security_log
+from identity import mfa
+from core import retention
 
 MIN_SECRET_LEN = 32
 KNOWN_WEAK = {

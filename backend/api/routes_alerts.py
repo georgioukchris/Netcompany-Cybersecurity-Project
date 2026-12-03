@@ -1,8 +1,8 @@
 """Admin Console: real-time alert channels (see alerts.py). Read-only status + a test alert."""
 from fastapi import APIRouter, Depends, Request
 
-import alerts
-import security_log
+from observability import alerts
+from observability import security_log
 from api.deps import admin_actor, check_same_origin, require_admin
 
 router = APIRouter()

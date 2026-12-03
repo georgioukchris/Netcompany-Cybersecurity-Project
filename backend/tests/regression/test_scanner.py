@@ -3,9 +3,9 @@ import os
 
 import pytest
 
-from policy import evaluate_policy
-from pseudonymizer import Vault, pseudonymize, restore
-from scanner import scan_prompt
+from dlp.policy import evaluate_policy
+from dlp.pseudonymizer import Vault, pseudonymize, restore
+from dlp.scanner import scan_prompt
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_sensitive.txt"), encoding="utf-8") as _f:
     SAMPLE = _f.read()

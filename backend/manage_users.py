@@ -12,8 +12,8 @@ import argparse
 import getpass
 import sys
 
-import auth
-from database import get_connection, init_db
+from identity import auth
+from core.database import get_connection, init_db
 
 
 def ask_password() -> str:

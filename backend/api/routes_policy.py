@@ -3,8 +3,8 @@ activation and rollback. Every change is in the audit ledger."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-import policy_versions
-import security_log
+from dlp import policy_versions
+from observability import security_log
 from api.deps import admin_actor, require_admin
 
 router = APIRouter()

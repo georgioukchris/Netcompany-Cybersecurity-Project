@@ -24,13 +24,20 @@
 │   │   ├── routes_alerts.py       /api/admin/alerts (channel status, test alert)
 │   │   ├── incident_filters.py    validation of the incident-queue filters (list + CSV)
 │   │   ├── routes_public.py       /api/public/config, /.well-known/security.txt
-│   │   └── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
-│   ├── scanner.py, policy.py, pseudonymizer.py, safe_rewrite.py, file_scan.py   DLP engine (no HTTP)
-│   ├── honeytokens.py, handoffs.py   innovations: leak tracing, Safe Redirect
-│   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels), crypto_box.py (encryption at rest)
-│   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
-│   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
-│   ├── compliance/           Compliance Center engine (docs/compliance.md), routes in api/compliance/
+│   │   ├── routes_downloads.py  /api/extension/info, /downloads/ai-shield-*.zip
+│   │   └── compliance/       /api/v1/compliance/*: common.py (session, MFA, tenant, permission) + one module
+│   │                         per area (organisation, requirements, registers, evidence, work, reports, members)
+│   ├── dlp/                  DLP engine, no HTTP: datatypes.py (type catalogue), scanner.py, policy.py,
+│   │                         policy_versions.py, file_scan.py + pdf_extract.py (isolated worker), pseudonymizer.py,
+│   │                         safe_rewrite.py, honeytokens.py, handoffs.py (Safe Redirect), intelligence.py
+│   ├── identity/             auth.py (users, sessions), mfa.py, access.py (who may scan), credentials.py +
+│   │                         installs.py (per-install extension credentials), signing.py (Ed25519 verdicts)
+│   ├── observability/        ledger.py (hash-chained audit), security_log.py + event_catalog.py, alerts.py, metrics.py
+│   ├── core/                 database.py (pool, migrations), state.py, limits.py, crypto_box.py (encryption at rest),
+│   │                         runtime_secrets.py, config_check.py (start-up refusal), retention.py (daily purge)
+│   ├── compliance/           Compliance Center engine (docs/compliance.md)
+│   ├── ai/                   AI provider gateway for the Secure AI Chat
+│   ├── version.py, manage_users.py (CLI), bootstrap_secrets.py (compose bootstrap), extension_build.py
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
 │                             PDF, intelligence cases), integration/ (real PostgreSQL), e2e/ (real browser)
 ├── browser-extension/
@@ -59,14 +66,17 @@
 └── .github/workflows/security.yml   CI: gitleaks, pip-audit, bandit, pytest, node tests, docker build + trivy
 ```
 
-Engine modules (`scanner`, `policy`, `file_scan`, …) never import FastAPI, so they can be tested and
-reused on their own. Routers never call the scanner directly: they go through `api/services.py`, which
+Only `api/` and `main.py` import FastAPI; `dlp/` uses nothing but `core/` and `observability/`; nothing below
+the HTTP layer imports it (`tests/security/test_architecture.py` enforces all three). Where new code goes: a
+detector or data type → `dlp/`; anything about who is calling → `identity/`; an audit / event / alert →
+`observability/`; shared infrastructure → `core/`; an endpoint → `api/` (one router module per area). Routers never call the scanner directly: they go through `api/services.py`, which
 enforces the size cap, the concurrency gate and the audit record (NO SCAN — NO SEND).
 
 ## Guard rails that catch mistakes
 
 | Test | Fails when |
 |---|---|
+| `tests/security/test_architecture.py` | a package imports in the wrong direction (e.g. FastAPI outside `api/`, `dlp/` reaching into `identity/`) or a module is left loose in `backend/` |
 | `tests/security/test_api_surface.py` + `api_surface.json` | a route is added, removed or loses its auth dependency; middleware order or static mounts change |
 | `tests/security/test_http_smoke.py` (CI, real FastAPI) | unauthenticated calls stop returning 401, host check / security headers / login redirect break |
 | `tests/security/test_provider_registry.py` | backend, the migrations, manifests, `prompt-guard.js` or the extension settings page disagree with `config/providers.json` |
@@ -123,14 +133,14 @@ Docker a single account with `DB_MIGRATE=true` (default) applies the pending mig
 
 ## Database access
 
-Always `with get_connection() as conn:` (from `database.py`): a pooled connection that commits on success and
+Always `with get_connection() as conn:` (from `core/database.py`): a pooled connection that commits on success and
 rolls back on error. Pool size and wait time come from `DB_POOL_*` (see `.env.example`). Add a test under
 `tests/integration/` for new SQL; CI runs it against a real PostgreSQL. Frequently refreshed timestamps follow
 the `LAST_SEEN_RESOLUTION_S` pattern (write only when stale) instead of an UPDATE per request.
 
 ## Data retention and backups
 
-`retention.py` deletes records older than `DATA_RETENTION_DAYS` (default 365; `0` keeps everything; below 30 the
+`core/retention.py` deletes records older than `DATA_RETENTION_DAYS` (default 365; `0` keeps everything; below 30 the
 server refuses to start): incidents (their `incident_activity` rows follow by `ON DELETE CASCADE`),
 `shadow_ai_events`, `honeytoken_hits`, `safe_handoffs`, `account_activity`, `security_policy_audit`. It runs as a
 background task started in `main.py`'s lifespan: once at start-up, then every 24 hours; a failure is logged and
@@ -161,15 +171,15 @@ Backups: `make backup` (`pg_dump -Fc` inside the `db` container into `backups/`,
 
 ## Sign-in, MFA and alerts
 
-`mfa.py`: TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step) with the standard library; a code is accepted once
-(`last_step`); the secret is stored AES-GCM-encrypted (`crypto_box.py`, bound to the user id); 8 recovery codes
+`identity/mfa.py`: TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step) with the standard library; a code is accepted once
+(`last_step`); the secret is stored AES-GCM-encrypted (`core/crypto_box.py`, bound to the user id); 8 recovery codes
 stored as SHA-256. Sessions record `mfa_at`; `auth.session_user` ends admin sessions without it (when required)
 or idle longer than `ADMIN_IDLE_MINUTES`. `/api/auth/login` answers `{mfa: "verify" | "setup", mfa_token}`
 instead of a session when a second step is needed; `/api/auth/mfa` finishes the sign-in. The pending sign-in lives in
 the state store (5 minutes, 5 attempts; see *State store*), so any worker can finish it. Wrong
 codes count on the same per-account / per-IP throttle as wrong passwords.
 
-`alerts.py`: `notify()` is called from `api/services.policy_check` and never blocks or raises; it puts the alert in
+`observability/alerts.py`: `notify()` is called from `api/services.policy_check` and never blocks or raises; it puts the alert in
 the state store's outbox (`alerts.enqueue`), which delivers it with retries — durably when `STATE_BACKEND=postgres`; webhook redirects are not followed and only https (or http to localhost) is accepted at start-up.
 
 ## Front-end
@@ -218,7 +228,7 @@ working; add a case to `test_schemas.py::test_removed_fields_from_old_extensions
 
 ## Honeytokens (leak tracing)
 
-`honeytokens.py`. An admin creates a decoy value (ΑΦΜ, IBAN, card, email, API key) for a named document; it is
+`dlp/honeytokens.py`. An admin creates a decoy value (ΑΦΜ, IBAN, card, email, API key) for a named document; it is
 generated to pass the scanner's own validators, shown once, and stored only as an HMAC-SHA256 digest (key in
 `app_secrets`) plus a short hint. `services.policy_check` looks the scanner's entity spans up in the cached
 digest set (evasions included, since the spans already see through them): a hit adds a `PROTECTED_DOCUMENT`
@@ -229,7 +239,7 @@ type in the `honeytokens.token_type` CHECK (a new migration).
 
 ## Safe Redirect (Shadow AI → company AI)
 
-`handoffs.py` + `api/routes_redirect.py`. For a provider whose inventory status is UNAPPROVED, `/api/shadow/scan-prompt`
+`dlp/handoffs.py` + `api/routes_redirect.py`. For a provider whose inventory status is UNAPPROVED, `/api/shadow/scan-prompt`
 (and `/api/shadow/scan-file` for attached files) returns `redirect` and the extension offers "continue in the company Secure AI Chat". Accepting creates a handoff:
 the prompt (or a file's extracted text, via `scan-file` with `handoff: true`) is kept in process memory only (2 minutes, single use) and the browser opens `/app/#handoff=<token>`;
 the dashboard removes the token from the address bar, redeems it and puts the prompt in the input box (never sent
@@ -239,10 +249,10 @@ automatically). The database keeps metadata only, for `/api/admin/safe-redirect`
 
 ## Add a detector
 
-1. Declare the type once in `datatypes.py` (label, default action, category, policy row, token prefix, and a
-   `floor` if no policy may ever be weaker than it). `policy.py`, `intelligence.py` and the scanner's
+1. Declare the type once in `dlp/datatypes.py` (label, default action, category, policy row, token prefix, and a
+   `floor` if no policy may ever be weaker than it). `dlp/policy.py`, `dlp/intelligence.py` and the scanner's
    placeholders read it from there; `_check()` refuses an inconsistent catalogue at import.
-2. Add the pattern / validator to `scanner.py` (linear-time regexes only: there are ReDoS performance tests).
+2. Add the pattern / validator to `dlp/scanner.py` (linear-time regexes only: there are ReDoS performance tests).
    If values of this type may be broken over two lines and the type has a checksum or a self-evident shape,
    add it to `scanner.JOIN_ACROSS_LINES`.
 3. Add FOUND / NOT_FOUND vectors in `tests/regression/type_vectors.py` (`test_type_catalog.py` fails until
@@ -259,15 +269,15 @@ request was blocked and under which policy version.
 
 ## Policy versions
 
-`policy_versions.py` + `/api/admin/policy/versions…`: rules are data (table `policy_versions`), life-cycle
+`dlp/policy_versions.py` + `/api/admin/policy/versions…`: rules are data (table `policy_versions`), life-cycle
 draft → canary (listed teams) → active → retired, per-team overrides, `simulate` (replays the data types and teams of recent incidents under the
-draft — no text is stored or re-scanned — and counts which decisions would become stricter or looser), `rollback` to the previous active. Floors from `datatypes.py` are enforced on every
+draft — no text is stored or re-scanned — and counts which decisions would become stricter or looser), `rollback` to the previous active. Floors from `dlp/datatypes.py` are enforced on every
 save, so no version can allow a credential or a card. Every change is written to the audit ledger.
 `effective(team)` is cached for 10 s per worker.
 
 ## State store
 
-`state.py`: one interface (`StateStore`) for short-lived shared state — MFA challenges, AI hand-offs (prompt
+`core/state.py`: one interface (`StateStore`) for short-lived shared state — MFA challenges, AI hand-offs (prompt
 encrypted with `crypto_box`), rate-limit counters, alert dedup — and an outbox for work that must survive a crash
 (alerts). `STATE_BACKEND=memory` (one process) or `postgres` (UNLOGGED tables `state_kv` / `state_hits`, outbox with
 `FOR UPDATE SKIP LOCKED`, so several workers can share it). `WEB_CONCURRENCY>1` requires `postgres` (start-up check).
@@ -276,7 +286,7 @@ New shared state: `state.get_store().put / get / take / hits`; new background wo
 
 ## Audit ledger
 
-`ledger.py` (migration `0003`): an append-only hash chain of accountable actions (accounts, installs, security
+`observability/ledger.py` (migration `0003`): an append-only hash chain of accountable actions (accounts, installs, security
 policy, policy versions, incident transitions), written in the same transaction as the change. People are HMAC
 pseudonyms, never e-mails, so GDPR erasure needs no rewrite. Checkpoints every `LEDGER_CHECKPOINT_EVERY` entries
 are signed with `SIGNING_KEY` and copied to the security log (SIEM). `python -m ledger verify` finds the first
@@ -297,7 +307,7 @@ Chrome 137+ / Firefox 129+ (Ed25519 in WebCrypto); extensions enrolled before th
 
 `GET /metrics` (Prometheus text, `Authorization: Bearer <METRICS_TOKEN>`; 404 when unset): decisions per action,
 findings per type, security events per name, scan latency, outbox backlog, pool usage — counts only, never values.
-`event_catalog.py` lists every security-log event with its ECS fields (`event.category`, `event.type`,
+`observability/event_catalog.py` lists every security-log event with its ECS fields (`event.category`, `event.type`,
 `event.outcome`); `security_log.event()` adds them, so a SIEM needs no per-event parsing. A new event = one entry
 there (a test fails for an event that is logged but not catalogued).
 
@@ -312,7 +322,7 @@ docker compose up --build
 ```
 
 Compose interpolates `${VARS}` before any container starts, so secrets cannot be generated as environment variables;
-they are files, and `runtime_secrets.apply()` (first import of `main.py`, also in `database.py`) turns `NAME_FILE`
+they are files, and `runtime_secrets.apply()` (first import of `main.py`, also in `core/database.py`) turns `NAME_FILE`
 into `NAME` and builds `DATABASE_URL` from `DB_HOST` + the app password. A variable set explicitly (from `.env`) always
 wins, and `bootstrap` copies it into the volume, so both paths agree. `NEXGUARD_ENV=production` makes `bootstrap`
 generate nothing and `config_check.production_problems()` require the public settings.

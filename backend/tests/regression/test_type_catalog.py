@@ -2,10 +2,10 @@
 the scanner can produce is catalogued, and every scanner type has test vectors that it really detects."""
 import pytest
 
-import datatypes
-import intelligence
-import policy
-import scanner
+from dlp import datatypes
+from dlp import intelligence
+from dlp import policy
+from dlp import scanner
 from regression.type_vectors import FOUND, NOT_FOUND
 
 SCANNER_TYPES = {t.key for t in datatypes.TYPES if t.source == "scanner"}

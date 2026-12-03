@@ -6,14 +6,14 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-import access
-import file_scan
-import handoffs
-import limits
-import policy_versions
-import safe_rewrite
-import security_log
-import signing
+from identity import access
+from dlp import file_scan
+from dlp import handoffs
+from core import limits
+from dlp import policy_versions
+from dlp import safe_rewrite
+from observability import security_log
+from identity import signing
 from api.deps import enforce_rate, require_extension
 from api.schemas import (
     HANDOFF_MAX_CHARS,
@@ -24,13 +24,13 @@ from api.schemas import (
 )
 from api.services import guarded_scan, policy_check, record_event, redact_entities
 from api.settings import UNAPPROVED_AI_MODE
-from database import (
+from core.database import (
     confirm_warning_incident,
     get_shadow_catalog,
     record_shadow_event,
 )
-from policy import CATEGORY_LABELS, evaluate_policy, policy_rows
-from scanner import TOKEN_PREFIX
+from dlp.policy import CATEGORY_LABELS, evaluate_policy, policy_rows
+from dlp.scanner import TOKEN_PREFIX
 
 logger = logging.getLogger("ai_shield")
 router = APIRouter()

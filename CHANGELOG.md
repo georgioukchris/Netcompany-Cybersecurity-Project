@@ -11,6 +11,10 @@
   remediations; multi-tenant with six roles; CSV and HTML/PDF reports with a no-certification disclaimer.
   Employee productivity scoring and automated employment decisions are rejected by design. Catalogues are drafts
   pending legal review. Docs: `docs/compliance.md`.
+- **Backend packages.** The loose modules of `backend/` are grouped by responsibility: `dlp/`, `identity/`,
+  `observability/`, `core/`; the compliance routes are one module per area in `api/compliance/`. No behaviour
+  change (same routes, same tests). `tests/security/test_architecture.py` enforces the import directions
+  (FastAPI only in `api/` + `main.py`, `dlp/` only on `core/` + `observability/`).
 - **Extension: one `manifest.json`.** `browser-extension/src/` now loads directly in Chrome (*Load unpacked*) and
   Firefox (*Load Temporary Add-on* → `manifest.json`); `browser-extension/manifests/` is gone. Store packages drop the
   other browser's keys (`FOREIGN_KEYS` in `extension_build.py`); the packaged manifests are unchanged.

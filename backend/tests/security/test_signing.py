@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from security.test_api_endpoints import db, req  # noqa: F401
-import signing
+from identity import signing
 from api import routes_extension, routes_shadow, schemas
 
 BACKGROUND = Path(__file__).resolve().parents[3] / "browser-extension" / "src" / "background.js"

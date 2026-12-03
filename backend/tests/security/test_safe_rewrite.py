@@ -2,9 +2,9 @@
 only when it is no longer BLOCK. It never leaks the removed values."""
 import pytest
 
-from policy import evaluate_policy
-from safe_rewrite import build_safe_rewrite, placeholder
-from scanner import scan_prompt
+from dlp.policy import evaluate_policy
+from dlp.safe_rewrite import build_safe_rewrite, placeholder
+from dlp.scanner import scan_prompt
 from security.helpers import AFM, CARD, OPENAI
 
 

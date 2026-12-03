@@ -2,7 +2,7 @@
 import pytest
 
 from security.helpers import AFM, CARD, IBAN, OPENAI, action, hidden_values_leak, types_of
-from scanner import count_obfuscation, normalise
+from dlp.scanner import count_obfuscation, normalise
 
 INVISIBLES = [
     ("\u200b", "zero width space"), ("\u200c", "zero width non-joiner"), ("\u200d", "zero width joiner"),
@@ -109,6 +109,6 @@ def test_redaction_applies_to_original_offsets_with_invisibles():
     """Redaction removes the original characters, including the invisible ones inside the value.
     Expected: no digit of the card remains"""
     text = "κάρτα " + "\u2063".join(CARD) + " ok"
-    red = __import__("scanner").scan_prompt(text)["redacted_prompt"]
+    red = __import__("dlp.scanner", fromlist=["scan_prompt"]).scan_prompt(text)["redacted_prompt"]
     assert not any(ch.isdigit() for ch in red)
     assert red.endswith(" ok")

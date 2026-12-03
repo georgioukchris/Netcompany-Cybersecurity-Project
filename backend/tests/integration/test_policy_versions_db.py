@@ -4,10 +4,10 @@ audit ledger, and the version recorded on each incident."""
 import pytest
 
 pytest.importorskip("psycopg")
-import database
-import ledger
-import policy_versions as pv
-from policy import POLICY_RULES
+from core import database
+from observability import ledger
+from dlp import policy_versions as pv
+from dlp.policy import POLICY_RULES
 
 pytestmark = pytest.mark.usefixtures("real_database")
 ADMIN = "policy-admin@example.com"

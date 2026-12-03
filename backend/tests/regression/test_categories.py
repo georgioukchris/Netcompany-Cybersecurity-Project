@@ -6,8 +6,8 @@ must produce no finding.
 """
 import pytest
 
-from pseudonymizer import Vault, pseudonymize, restore
-from scanner import scan_prompt
+from dlp.pseudonymizer import Vault, pseudonymize, restore
+from dlp.scanner import scan_prompt
 
 POS = {
  "1 ΑΦΜ": "Ο ΑΦΜ του είναι 094014201", "1 ΑΜΚΑ": "ΑΜΚΑ: 15038501234",

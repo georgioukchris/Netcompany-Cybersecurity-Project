@@ -102,7 +102,7 @@ class TokenBucket:
 
     def allow(self, key: str, cost: float = 1.0, now: float | None = None) -> bool:
         if self.name is not None and now is None:
-            import state                           # lazy: state -> database
+            from core import state                           # lazy: state -> database
             store = state.get_store()
             if store.persistent:
                 # Shared by every worker: at most `rate` requests per `per` seconds (sliding window).
