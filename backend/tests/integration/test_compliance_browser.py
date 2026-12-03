@@ -107,7 +107,11 @@ def test_a_dpo_day_in_the_compliance_center(api, chromium, monkeypatch):
     field(page, "Κατηγορίες δεδομένων").fill("ταυτότητα, ΑΦΜ, IBAN εργαζομένων")
     field(page, "Ταξινόμηση").select_option(index=1)
     page.get_by_role("button", name=EL["compliance.reg.create"]).click()
-    page.wait_for_selector("td:has-text('Μισθοδοσία (ERP)')")
+    try:
+        page.wait_for_selector("td:has-text('Μισθοδοσία (ERP)')", timeout=10_000)
+    except Exception as exc:  # noqa: BLE001 - say what the page showed
+        toasts = page.locator(".toast").all_inner_texts()
+        raise AssertionError(f"record not listed; toasts={toasts}; view={page.locator('#view').inner_text()[:800]}") from exc
     assert [r["data"]["title"] for r in admin.get(f"{base}/registers/gdpr_inventory").json()["records"]] == ["Μισθοδοσία (ERP)"]
 
     # Reports: one HTML and one CSV link per report kind, both answered as attachments by the server

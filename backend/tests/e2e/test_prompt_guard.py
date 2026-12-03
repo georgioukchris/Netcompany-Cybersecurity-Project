@@ -83,6 +83,7 @@ def chat(browser):  # noqa: F811
         page.add_init_script(FAKE_EXTENSION)
         page.goto(f"https://{host}/")
         page.add_script_tag(path=str(EXT / "pseudonym-core.js"))
+        page.add_script_tag(path=str(EXT / "guard-core.js"))
         page.add_script_tag(path=str(EXT / "prompt-guard.js"))
         page.evaluate("plan => { window.__plan = plan; }", plan or {})
         page.problems = problems

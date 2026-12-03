@@ -337,3 +337,34 @@ def test_applicability_conditions_on_a_realistic_profile():
         with pytest.raises(ValueError):
             conditions.evaluate(broken, facts)
     assert conditions.facts_used({"not": {"any": [{"fact": "a", "eq": 1}, {"fact": "b", "eq": 2}]}}) == {"a", "b"}
+
+
+def test_register_forms_accept_what_people_type_and_reject_mistakes():
+    """Every field type of the real registers, with typical input: dates from a date picker, a breach time
+    with or without zone, a count of affected people, a link to the notification, yes/no answers.
+    Expected: valid input normalised (ISO dates, UTC, trimmed); mistakes refused with the field's name"""
+    from compliance import records
+    reg = registry.load()
+    by_type = {}
+    for spec in reg.registers.values():
+        for f in spec.fields:
+            by_type.setdefault(f.type, (spec, f))
+    ok_cases = {"date": ("2026-11-30", "2026-11-30"), "datetime": ("2026-12-01T09:00", "2026-12-01T09:00:00+00:00"),
+                "int": (340, 340), "bool": (True, True), "url": ("  https://www.dpa.gr/el/notification  ", "https://www.dpa.gr/el/notification"),
+                "text": ("  Λάθος αποστολή email  ", "Λάθος αποστολή email")}
+    bad_cases = {"date": "30/11/2026", "datetime": "αύριο το πρωί", "int": -5, "bool": "ναι", "url": "javascript:alert(1)",
+                 "text": 42}
+    def check(ftype):
+        _, f = by_type[ftype]
+        given, expected = ok_cases[ftype]
+        assert records._coerce(f, given) == expected
+        with pytest.raises(RuleError) as exc:
+            records._coerce(f, bad_cases[ftype])
+        assert f.label in str(exc.value)
+    each([t for t in ok_cases if t in by_type], check)
+    assert records._coerce(by_type["datetime"][1], "2026-12-01T11:00+02:00") == "2026-12-01T09:00:00+00:00"
+    with pytest.raises(RuleError):
+        records._coerce(by_type["int"][1], True)                    # a checkbox value is not a number
+    spec, f = by_type["text"]
+    with pytest.raises(RuleError):
+        records._coerce(f, "x" * (f.max_length + 1))

@@ -52,6 +52,7 @@
       ],
       "js": [
         "pseudonym-core.js",
+        "guard-core.js",
         "prompt-guard.js"
       ],
       "run_at": "document_start"

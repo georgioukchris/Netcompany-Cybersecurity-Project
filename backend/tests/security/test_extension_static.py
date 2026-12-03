@@ -128,7 +128,7 @@ def test_additional_ai_sites_covered():
         matches = m["content_scripts"][0]["matches"]
         for site in ("copilot.microsoft.com", "perplexity.ai", "chat.deepseek.com", "chat.mistral.ai"):
             assert any(site in x for x in matches), site
-        js = src(case["b"], "prompt-guard.js")
+        js = src(case["b"], "guard-core.js")
         assert all(f'"{k}"' in js for k in ("copilot", "perplexity", "deepseek", "mistral"))
     each([{"b": b, "desc": b} for b in BUILDS], check)
 

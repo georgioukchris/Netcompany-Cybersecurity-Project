@@ -63,7 +63,7 @@ test-backend:    ## Backend tests (pytest)
 	cd backend && $(PY) -m pytest -q tests
 
 test-extension:  ## Browser-extension tests (node --test)
-	node --test browser-extension/tests/background.test.js
+	node --test browser-extension/tests/*.test.js
 
 lint:            ## Static checks (same as CI: bandit; ruff if installed)
 	cd backend && $(PY) -m bandit -q -r . -x ./tests -ll

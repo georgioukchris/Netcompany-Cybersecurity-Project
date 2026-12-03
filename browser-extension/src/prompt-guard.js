@@ -12,15 +12,9 @@
   const ext = globalThis.browser || globalThis.chrome;
   if (!ext?.runtime || !ext?.storage) return;
 
-  const host = location.hostname.toLowerCase();
-  const provider = host.includes("chatgpt.com") || host === "chat.openai.com" ? "chatgpt"
-    : host === "claude.ai" || host.endsWith(".claude.ai") ? "claude"
-    : host === "gemini.google.com" ? "gemini"
-    : host === "copilot.microsoft.com" ? "copilot"
-    : host === "perplexity.ai" || host === "www.perplexity.ai" ? "perplexity"
-    : host === "chat.deepseek.com" ? "deepseek"
-    : host === "chat.mistral.ai" ? "mistral"
-    : "unknown-ai";
+  const core = globalThis.NexGuardGuard;          // guard-core.js: the decisions, tested on their own
+  if (!core) return;
+  const provider = core.providerFor(location.hostname);
 
   const selectors = [
     '[data-testid="prompt-textarea"]',
@@ -122,7 +116,7 @@
     const label = [button.getAttribute("aria-label"), button.getAttribute("title"),
       button.getAttribute("data-testid"), button.getAttribute("type"),
       button.getAttribute("class")].join(" ").toLowerCase();
-    if (/(^|[\s_-])send|submit|αποστολ/.test(label)) return true;
+    if (core.isSendLabel(label)) return true;
     if (safeQueryAll(button, 'mat-icon[fonticon="send"], mat-icon[data-mat-icon-name="send"]').length) return true;
     const form = button.closest("form");
     return button.getAttribute("type") === "submit" && !!form;
@@ -315,17 +309,18 @@
       // Shadow AI: an UNAPPROVED service gets the Safe Redirect offer first.
       if (await offerSafeRedirect(result, prompt)) return;
 
-      // DLP matrix decided by the backend: BLOCK > WARN > REDACT > ALLOW.
-      const action = String(result.action || "BLOCK").toUpperCase();
+      // DLP matrix decided by the backend: BLOCK > WARN > REDACT > ALLOW (guard-core.js gate()).
+      let verdict = core.gate(result);
+      const action = verdict.action;
 
-      if (action === "BLOCK") {
+      if (verdict.next === "rewrite") {
         // Smart BLOCK: offer the same prompt without the forbidden values. It is never sent
         // automatically; the user reviews it and presses Send, which runs the full guard again.
         if (await offerSafeRewrite(result, composer)) return;
         toast(`🛑 BLOCK · ${result.reason || "Η πολιτική DLP μπλόκαρε την αποστολή."} Το μήνυμα ΔΕΝ στάλθηκε.`, "danger");
         return;
       }
-      if (action === "WARN") {
+      if (verdict.next === "confirm") {
         const approved = window.confirm(
           `⚠️ NexGuard · Προειδοποίηση DLP\n\n${result.reason || "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο."}` +
           `\n\nΘέλεις να το στείλεις στο AI;`
@@ -336,22 +331,12 @@
         }
         // Confirm with the backend as well: the same incident is marked "confirmed by the user".
         result = await scan(prompt, true, Number.isInteger(result.incident_id) ? result.incident_id : null);
-        if (!result || result.error || result.forward_allowed !== true || !Array.isArray(result.entities)) {
-          toast("Η πολιτική του backend δεν επέτρεψε την αποστολή.", "danger");
-          return;
-        }
-      } else if (action === "REDACT") {
-        if (result.forward_allowed !== true || !Array.isArray(result.entities)) {
-          toast("Δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων. Η αποστολή σταμάτησε.", "danger");
-          return;
-        }
-      } else if (action === "ALLOW") {
-        if (result.forward_allowed !== true) {
-          toast("Η πολιτική του backend δεν επέτρεψε την αποστολή.", "danger");
-          return;
-        }
-      } else {
-        toast("Άγνωστη απόφαση πολιτικής. Η αποστολή σταμάτησε.", "danger");
+        verdict = core.confirmedGate(result);
+      }
+      if (verdict.next !== "send") {
+        toast({ no_entities: "Δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων. Η αποστολή σταμάτησε.",
+                unknown_action: "Άγνωστη απόφαση πολιτικής. Η αποστολή σταμάτησε." }[verdict.reason]
+              || "Η πολιτική του backend δεν επέτρεψε την αποστολή.", "danger");
         return;
       }
 
@@ -410,7 +395,7 @@
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     await new Promise(r => setTimeout(r, 150));
   }
-  const normalize = text => String(text || "").replace(/\s+/g, " ").trim();
+  const normalize = core.normalize;
 
   // Listeners on WINDOW in the capture phase run before every listener the page registers on document or
   // on its own elements; with run_at=document_start they are also in place before the page's scripts run.

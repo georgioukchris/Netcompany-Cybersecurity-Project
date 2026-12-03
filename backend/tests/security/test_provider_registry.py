@@ -62,10 +62,10 @@ def test_manifest_guards_every_registered_site():
 
 def test_prompt_guard_maps_every_site_to_its_key():
     def check(browser):
-        js = (ROOT / "browser-extension" / "src" / "prompt-guard.js").read_text(encoding="utf-8")
-        mapping = js[js.index("const provider ="):js.index('"unknown-ai"')]
+        js = (ROOT / "browser-extension" / "src" / "guard-core.js").read_text(encoding="utf-8")
+        mapping = js[js.index("const PROVIDERS ="):js.index('"unknown-ai"')]
         for p in REGISTRY:
-            assert f'? "{p["key"]}"' in mapping, p["key"]
+            assert f', "{p["key"]}"]' in mapping, p["key"]
             for m in p["extension_matches"]:
                 host = m[len("https://"):-2]
                 assert f'"{host}"' in mapping, host
