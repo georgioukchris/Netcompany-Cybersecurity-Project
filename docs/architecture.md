@@ -30,7 +30,7 @@
 │   ├── mfa.py (two-step sign-in), alerts.py (real-time alert channels), crypto_box.py (encryption at rest)
 │   ├── access.py, credentials.py, installs.py, auth.py, limits.py, config_check.py, security_log.py
 │   ├── database.py, retention.py (daily purge of old records), intelligence.py, ai/ (AI provider gateway)
-│   ├── compliance/           Compliance Center engine (docs/compliance.md), routes in api/routes_compliance.py
+│   ├── compliance/           Compliance Center engine (docs/compliance.md), routes in api/compliance/
 │   └── tests/                pytest: security/ (audit regression suite), regression/ (detection, policy,
 │                             PDF, intelligence cases), integration/ (real PostgreSQL), e2e/ (real browser)
 ├── browser-extension/

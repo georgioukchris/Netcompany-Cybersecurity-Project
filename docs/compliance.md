@@ -24,7 +24,8 @@ backend/compliance/
   frameworks/<id>.py  one module per regulation: facts, applicability, registers, workflows, deadlines
   catalog/<id>.json   versioned requirement catalogue per regulation (official source, dates, amendments)
   catalog/controls.json  NexGuard controls and the requirements each one supports
-backend/api/routes_compliance.py   /api/v1/compliance/...
+backend/api/compliance/           /api/v1/compliance/... (one module per area: organisation, requirements,
+                                   registers, evidence, work, reports, members; common.py = auth context)
 frontend/compliance-center/        the UI (strict CSP, all text in frontend/shared/i18n/el.json)
 database/migrations/0006_compliance.sql
 ```
