@@ -5,6 +5,7 @@ import itertools
 import os
 from datetime import UTC, datetime
 
+import pydantic
 import pytest
 
 from security import fastapi_shim
@@ -17,11 +18,12 @@ from fastapi import HTTPException  # noqa: E402
 
 from identity import auth  # noqa: E402
 from api.compliance import evidence as evidence_api  # noqa: E402
+from api.compliance import members as members_api  # noqa: E402
 from api.compliance import registers as registers_api  # noqa: E402
 from api.compliance import reports as reports_api  # noqa: E402
 from api.compliance import requirements as requirements_api  # noqa: E402
 from compliance import evidence as ev  # noqa: E402
-from compliance import store  # noqa: E402
+from compliance import registry, store  # noqa: E402
 from security.test_api_endpoints import req  # noqa: E402
 
 ORIGIN = "http://localhost:8000"
@@ -281,3 +283,45 @@ def test_report_is_an_attachment_with_a_strict_csp(fake, monkeypatch):
 
 def test_unknown_report_is_404(fake):
     assert status_of(reports_api.report, "acme", "secrets", "csv", who="exec", method="GET") == 404
+
+
+def test_membership_is_managed_only_by_the_compliance_admin(fake, monkeypatch):
+    """The DPO asks the admin to add the new legal counsel; the admin adds her, then removes a former auditor.
+    Expected: DPO / executive cannot list, add or remove members (403); the admin can; an unknown e-mail is
+    404; the last compliance admin cannot be removed (409); an invented role is rejected by the body model"""
+    calls = []
+    monkeypatch.setattr(store, "members", lambda tid: [{"user_id": 1, "role": "compliance_admin"}])
+    monkeypatch.setattr(store, "grant", lambda tid, email, role, actor: calls.append(("grant", tid, email, role))
+                        or email.endswith("@corp.gr"))
+    monkeypatch.setattr(store, "revoke", lambda tid, uid, role, actor: {1: "last_admin", 99: "missing"}.get(uid, "ok"))
+    new_member = members_api.Grant(email="legal@corp.gr", role="legal_reviewer")
+    for who in ("dpo", "exec"):
+        assert status_of(members_api.list_members, "acme", who=who, method="GET") == 403
+        assert status_of(members_api.grant_member, "acme", new_member, who=who) == 403
+        assert status_of(members_api.revoke_member, "acme", 5, "internal_auditor", who=who, method="DELETE") == 403
+    assert call(members_api.list_members, "acme", who="admin", method="GET")["members"]
+    assert call(members_api.grant_member, "acme", new_member, who="admin") == {"ok": True}
+    assert calls == [("grant", 1, "legal@corp.gr", "legal_reviewer")]           # tenant from the path, not the body
+    assert status_of(members_api.grant_member, "acme", members_api.Grant(email="x@gmail.com", role="dpo"),
+                     who="admin") == 404
+    assert call(members_api.revoke_member, "acme", 5, "internal_auditor", who="admin", method="DELETE") == {"ok": True}
+    assert status_of(members_api.revoke_member, "acme", 1, "compliance_admin", who="admin", method="DELETE") == 409
+    assert status_of(members_api.revoke_member, "acme", 99, "dpo", who="admin", method="DELETE") == 404
+    with pytest.raises(pydantic.ValidationError):
+        members_api.Grant(email="legal@corp.gr", role="owner")
+
+
+def test_tenant_settings_accept_only_known_deadlines_registers_and_frameworks(fake, monkeypatch):
+    """The admin shortens the internal DSR target and switches DORA on for a fintech client.
+    Expected: valid settings saved; unknown deadline, out-of-range retention or a non-optional framework 422"""
+    saved = []
+    monkeypatch.setattr(store, "update_settings", lambda tid, data, actor: saved.append(data))
+    deadline = next(d.key for r in registry.load().registers.values() if r.workflow for d in r.workflow.deadlines)
+    good = members_api.Settings(deadlines={deadline: 48}, retention={"evidence": 3650}, enabled_optional=["dora"])
+    assert call(members_api.update_settings, "acme", good, who="admin", method="PUT") == {"ok": True} and saved
+    for bad in ({"deadlines": {"made_up": 24}}, {"deadlines": {deadline: 0}}, {"retention": {"evidence": 5}},
+                {"retention": {"no_such_register": 365}}, {"enabled_optional": ["gdpr"]}):
+        assert status_of(members_api.update_settings, "acme", members_api.Settings(**bad), who="admin",
+                         method="PUT") == 422, bad
+    assert status_of(members_api.update_settings, "acme", good, who="dpo", method="PUT") == 403
+

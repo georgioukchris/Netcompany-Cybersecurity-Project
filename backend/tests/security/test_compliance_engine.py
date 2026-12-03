@@ -305,3 +305,35 @@ def test_deadlines_stay_open_until_met():
     assert {d["key"] for d in records.deadlines(nis, inc, now=NOW)} == {"nis2_early_warning", "nis2_notification", "nis2_final"}
     inc["state"] = "notified"
     assert [d["key"] for d in records.deadlines(nis, inc, now=NOW)] == ["nis2_final"]
+
+
+def test_applicability_conditions_on_a_realistic_profile():
+    """A 120-person Greek software company, not in a NIS2 sector, sells a product with an AI feature.
+    Expected: each operator answers as written; an unanswered fact is UNKNOWN, never yes / no; a broken
+    condition is an error, not a silent "applies\""""
+    facts = {"employees": 120, "nis2_sector": "none", "sells_products": True, "established_in_eu": True,
+             "uses_ai": "provider", "financial_entity": False, "turnover_m": None}
+    def check(cond, expected):
+        assert conditions.evaluate(cond, facts)[0] is expected
+    each([
+        ({"fact": "employees", "gte": 50}, True),
+        ({"fact": "employees", "lte": 49}, False),
+        ({"fact": "nis2_sector", "in": ["annex1", "annex2"]}, False),
+        ({"fact": "nis2_sector", "ne": "none"}, False),
+        ({"fact": "uses_ai", "eq": "provider"}, True),
+        ({"fact": "financial_entity", "truthy": False}, True),
+        ({"fact": "turnover_m", "gte": 10}, None),                                    # unanswered
+        ({"not": {"fact": "turnover_m", "gte": 10}}, None),
+        ({"not": {"fact": "financial_entity", "eq": True}}, True),
+        ({"any": [{"fact": "turnover_m", "gte": 10}, {"fact": "employees", "gte": 50}]}, True),
+        ({"any": [{"fact": "turnover_m", "gte": 10}, {"fact": "employees", "gte": 250}]}, None),
+        ({"any": [{"fact": "employees", "gte": 250}, {"fact": "nis2_sector", "eq": "annex1"}]}, False),
+        ({"all": [{"fact": "sells_products", "eq": True}, {"fact": "turnover_m", "gte": 10}]}, None),
+        (False, False),
+    ], check)
+    _, reasons = conditions.evaluate({"fact": "employees", "gte": 50}, facts, {"employees": "Εργαζόμενοι"})
+    assert reasons == ["«Εργαζόμενοι» = 120 → ισχύει"]
+    for broken in ({"fact": "employees"}, {"maybe": []}, "yes"):
+        with pytest.raises(ValueError):
+            conditions.evaluate(broken, facts)
+    assert conditions.facts_used({"not": {"any": [{"fact": "a", "eq": 1}, {"fact": "b", "eq": 2}]}}) == {"a", "b"}

@@ -62,6 +62,8 @@ jobs:
           AI_SHIELD_REQUIRE_BROWSER: "1"
           AI_SHIELD_TEST_REPORT: report.json
         run: cd backend && python -m pytest -q -rs --cov --cov-config=.coveragerc --cov-report=term-missing:skip-covered tests
+      - name: Coverage floor (backend/.coveragerc fail_under; pytest-cov only printed it, it did not fail the job)
+        run: cd backend && python -m coverage report --rcfile=.coveragerc --format=total
       - name: Extension tests
         # Two reporters, no pipe: a failing test fails the step (the default shell has no pipefail).
         run: >-
