@@ -94,13 +94,17 @@ def _check_requirement(req: dict[str, Any], framework: str) -> None:
         conditions.evaluate(req["applies_if"], {})          # syntax check (unknown facts are fine)
 
 
-def build(module_names: tuple[str, ...] = FRAMEWORK_MODULES, catalog_dir: Path = CATALOG_DIR) -> Registry:
+def _load_frameworks(module_names: tuple[str, ...]) -> dict[str, Framework]:
     frameworks: dict[str, Framework] = {}
     for name in module_names:
         fw = importlib.import_module(f"compliance.frameworks.{name}").FRAMEWORK
         if fw.id in frameworks:
             raise CatalogError(f"duplicate framework {fw.id}")
         frameworks[fw.id] = fw
+    return frameworks
+
+
+def _load_catalogs(frameworks, catalog_dir: Path) -> tuple[dict[str, Catalog], dict[str, dict[str, Any]]]:
     catalogs: dict[str, Catalog] = {}
     requirements: dict[str, dict[str, Any]] = {}
     for fw_id in frameworks:
@@ -115,6 +119,11 @@ def build(module_names: tuple[str, ...] = FRAMEWORK_MODULES, catalog_dir: Path =
         catalogs[fw_id] = Catalog(fw_id, str(data["version"]), checksum, data.get("review_status", "draft"),
                                   data.get("prepared_by", ""), data.get("published", ""),
                                   tuple(data["requirements"]), dict(data.get("sources", {})), data.get("note", ""))
+    return catalogs, requirements
+
+
+def _load_controls(catalog_dir: Path, requirements: dict[str, dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], str]:
+    """controls.json; each control is linked back into the requirements it supports."""
     controls_data, _ = _read_json(catalog_dir / "controls.json")
     controls: dict[str, dict[str, Any]] = {}
     for ctl in controls_data["controls"]:
@@ -126,6 +135,10 @@ def build(module_names: tuple[str, ...] = FRAMEWORK_MODULES, catalog_dir: Path =
         controls[ctl["id"]] = ctl
         for rid in ctl["requirements"]:
             requirements[rid]["controls"].append(ctl["id"])
+    return controls, str(controls_data["version"])
+
+
+def _check_registers_and_dependencies(frameworks, requirements) -> dict[str, RegisterSpec]:
     registers: dict[str, RegisterSpec] = {}
     for fw in frameworks.values():
         for reg in fw.registers:
@@ -140,7 +153,16 @@ def build(module_names: tuple[str, ...] = FRAMEWORK_MODULES, catalog_dir: Path =
         for dep in fw.depends_on:
             if dep not in frameworks:
                 raise CatalogError(f"{fw.id} depends on unknown framework {dep}")
-    return Registry(frameworks, catalogs, requirements, controls, registers, str(controls_data["version"]))
+    return registers
+
+
+def build(module_names: tuple[str, ...] = FRAMEWORK_MODULES, catalog_dir: Path = CATALOG_DIR) -> Registry:
+    """Load and cross-check everything; any inconsistency is a CatalogError at start-up, never at runtime."""
+    frameworks = _load_frameworks(module_names)
+    catalogs, requirements = _load_catalogs(frameworks, catalog_dir)
+    controls, controls_version = _load_controls(catalog_dir, requirements)
+    registers = _check_registers_and_dependencies(frameworks, requirements)
+    return Registry(frameworks, catalogs, requirements, controls, registers, controls_version)
 
 
 @lru_cache(maxsize=1)

@@ -180,6 +180,36 @@ def shadow_scan_file(request: ShadowFileScanRequest, http_request: Request,
     return with_verdict(_scan_file(request, http_request, client), client, request.nonce, request.content_base64)
 
 
+def _uninspectable(exc: file_scan.FileInspectionError, size: int, request: ShadowFileScanRequest,
+                   client: access.InstallClient) -> dict:
+    """A file that cannot be inspected completely: BLOCK, an incident, a security event (NO SCAN - NO SEND)."""
+    findings = [{"type": "UNINSPECTABLE_FILE", "severity": "high", "count": 1}]
+    incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file", client.install_id)
+    security_log.event("file_blocked", client=client.audit_id, provider=request.provider_key,
+                       reason=exc.code, size=size, incident=incident["id"])
+    return {"inspection": exc.code, "action": "BLOCK", "risk": "HIGH", "findings": findings,
+            "incident_id": incident["id"], "reason": f"{exc.message} Για ασφάλεια δεν αποστέλλεται.",
+            "forward_allowed": False, "upload_original": False}
+
+
+def _without_text(request: ShadowFileScanRequest, client: access.InstallClient, content_type: str) -> dict:
+    """Inspected, but no text at all (a photo, or a scan where OCR found nothing): WARN, needs confirmation."""
+    findings = [{"type": "NO_TEXT_CONTENT", "severity": "medium", "count": 1}]
+    incident = None
+    if request.confirm_warning and request.warn_incident_id:
+        incident = confirm_warning_incident(request.warn_incident_id, client.audit_id, request.provider_key)
+    if incident is None:
+        incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type,
+                                client.install_id)
+        if request.confirm_warning:
+            incident = confirm_warning_incident(incident["id"], client.audit_id, request.provider_key) or incident
+    return {"inspection": "no_text", "action": "WARN", "risk": "MEDIUM", "findings": findings,
+            "incident_id": incident["id"],
+            "reason": "Το αρχείο δεν περιέχει αναγνώσιμο κείμενο, οπότε το περιεχόμενό του (π.χ. φωτογραφία) "
+                      "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
+            "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
+
+
 def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: access.InstallClient) -> dict:
     """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
 
@@ -214,34 +244,13 @@ def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: ac
     except limits.Busy as exc:
         raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
     except file_scan.FileInspectionError as exc:
-        findings = [{"type": "UNINSPECTABLE_FILE", "severity": "high", "count": 1}]
-        incident = record_event(client.audit_id, request.provider_key, "BLOCK", "HIGH", findings, "file",
-                                client.install_id)
-        security_log.event("file_blocked", client=client.audit_id, provider=request.provider_key,
-                           reason=exc.code, size=len(data), incident=incident["id"])
-        return {**base, "inspection": exc.code, "action": "BLOCK", "risk": "HIGH", "findings": findings,
-                "incident_id": incident["id"], "reason": f"{exc.message} Για ασφάλεια δεν αποστέλλεται.",
-                "forward_allowed": False, "upload_original": False}
+        return {**base, **_uninspectable(exc, len(data), request, client)}
     finally:
         del data
     kind, text = extracted["kind"], extracted.get("text") or ""
     content_type = incident_content_type(kind)
     if not text.strip():
-        # Inspected, but there is no text at all (e.g. a photo, or a scan where OCR found nothing).
-        findings = [{"type": "NO_TEXT_CONTENT", "severity": "medium", "count": 1}]
-        incident = None
-        if request.confirm_warning and request.warn_incident_id:
-            incident = confirm_warning_incident(request.warn_incident_id, client.audit_id, request.provider_key)
-        if incident is None:
-            incident = record_event(client.audit_id, request.provider_key, "WARN", "MEDIUM", findings, content_type,
-                                    client.install_id)
-            if request.confirm_warning:
-                incident = confirm_warning_incident(incident["id"], client.audit_id, request.provider_key) or incident
-        return {**base, "kind": kind, "inspection": "no_text", "pages": extracted.get("pages"), "action": "WARN",
-                "risk": "MEDIUM", "findings": findings, "incident_id": incident["id"],
-                "reason": "Το αρχείο δεν περιέχει αναγνώσιμο κείμενο, οπότε το περιεχόμενό του (π.χ. φωτογραφία) "
-                          "δεν μπορεί να ελεγχθεί πλήρως. Χρειάζεται επιβεβαίωση.",
-                "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
+        return {**base, "kind": kind, "pages": extracted.get("pages"), **_without_text(request, client, content_type)}
     is_image = kind in file_scan.IMAGE_KINDS
     redirect, blocked_provider = safe_redirect(request.provider_key)
     if request.handoff:

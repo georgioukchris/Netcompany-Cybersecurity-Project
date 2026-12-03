@@ -51,45 +51,66 @@ def validate(spec: RegisterSpec, data: dict[str, Any], *, partial: bool = False)
     return clean
 
 
+def _text(f, value: Any) -> str:
+    if not isinstance(value, str):
+        raise RuleError(f"«{f.label}»: αναμένεται κείμενο.")
+    limit = f.max_length if f.type == "text" else max(f.max_length, 8000)
+    value = value.strip()
+    if len(value) > limit:
+        raise RuleError(f"«{f.label}»: έως {limit} χαρακτήρες.")
+    return value
+
+
+def _enum(f, value: Any) -> str:
+    if value not in {k for k, _ in f.options}:
+        if value in PROHIBITED_PURPOSES:
+            raise RuleError("Ο σκοπός αυτός δεν υποστηρίζεται από το NexGuard (αξιολόγηση / προφίλ εργαζομένων).")
+        raise RuleError(f"«{f.label}»: μη έγκυρη επιλογή.")
+    return value
+
+
+def _bool(f, value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise RuleError(f"«{f.label}»: αναμένεται ναι / όχι.")
+    return value
+
+
+def _int(f, value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (0 <= value <= 10**12):
+        raise RuleError(f"«{f.label}»: αναμένεται μη αρνητικός ακέραιος.")
+    return value
+
+
+def _date(f, value: Any) -> str:
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError as exc:
+        raise RuleError(f"«{f.label}»: ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ.") from exc
+
+
+def _datetime(f, value: Any) -> str:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RuleError(f"«{f.label}»: ημερομηνία και ώρα ISO 8601.") from exc
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+
+
+def _url(f, value: Any) -> str:
+    if not isinstance(value, str) or not _URL.match(value.strip()):
+        raise RuleError(f"«{f.label}»: διεύθυνση http(s).")
+    return value.strip()
+
+
+COERCE = {"text": _text, "longtext": _text, "enum": _enum, "bool": _bool, "int": _int, "date": _date,
+          "datetime": _datetime, "url": _url}
+
+
 def _coerce(f, value: Any) -> Any:
-    if f.type in ("text", "longtext"):
-        if not isinstance(value, str):
-            raise RuleError(f"«{f.label}»: αναμένεται κείμενο.")
-        limit = f.max_length if f.type == "text" else max(f.max_length, 8000)
-        value = value.strip()
-        if len(value) > limit:
-            raise RuleError(f"«{f.label}»: έως {limit} χαρακτήρες.")
-        return value
-    if f.type == "enum":
-        if value not in {k for k, _ in f.options}:
-            if value in PROHIBITED_PURPOSES:
-                raise RuleError("Ο σκοπός αυτός δεν υποστηρίζεται από το NexGuard (αξιολόγηση / προφίλ εργαζομένων).")
-            raise RuleError(f"«{f.label}»: μη έγκυρη επιλογή.")
-        return value
-    if f.type == "bool":
-        if not isinstance(value, bool):
-            raise RuleError(f"«{f.label}»: αναμένεται ναι / όχι.")
-        return value
-    if f.type == "int":
-        if isinstance(value, bool) or not isinstance(value, int) or not (0 <= value <= 10**12):
-            raise RuleError(f"«{f.label}»: αναμένεται μη αρνητικός ακέραιος.")
-        return value
-    if f.type == "date":
-        try:
-            return date.fromisoformat(str(value)).isoformat()
-        except ValueError as exc:
-            raise RuleError(f"«{f.label}»: ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ.") from exc
-    if f.type == "datetime":
-        try:
-            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise RuleError(f"«{f.label}»: ημερομηνία και ώρα ISO 8601.") from exc
-        return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
-    if f.type == "url":
-        if not isinstance(value, str) or not _URL.match(value.strip()):
-            raise RuleError(f"«{f.label}»: διεύθυνση http(s).")
-        return value.strip()
-    raise RuleError(f"«{f.label}»: άγνωστος τύπος πεδίου.")
+    """One function per field type (COERCE): a new field type is one function + one entry."""
+    if f.type not in COERCE:
+        raise RuleError(f"«{f.label}»: άγνωστος τύπος πεδίου.")
+    return COERCE[f.type](f, value)
 
 
 def seal(spec: RegisterSpec, tenant_id: int, data: dict[str, Any]) -> dict[str, Any]:

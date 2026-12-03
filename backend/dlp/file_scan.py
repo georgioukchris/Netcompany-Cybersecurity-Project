@@ -85,41 +85,28 @@ def _decode_text(data: bytes) -> str | None:
     return text
 
 
-def sniff(data: bytes, filename: str | None = None) -> str:
-    """Return the real kind from the content (magic bytes / structure), never from the name."""
-    head = data[:16]
-    if b"%PDF-" in data[:1024]:
-        return "pdf"
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if head.startswith(b"\xff\xd8\xff"):
-        return "jpeg"
-    if head[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
-    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
-        # OLE2 compound file: Excel 97-2003 has a "Workbook"/"Book" stream, Word has "WordDocument".
-        window = data[:min(len(data), 1 << 20)]
-        if "Workbook".encode("utf-16-le") in window or "Book".encode("utf-16-le") in window:
-            return "xls"
-        if "WordDocument".encode("utf-16-le") in window:
-            return "doc"
-        return "ole"
-    if head.startswith(b"PK\x03\x04"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                names = set(zf.namelist()[:MAX_ZIP_ENTRIES + 1])
-        except (zipfile.BadZipFile, ValueError, OSError):
-            return "zip"
-        if "word/document.xml" in names:
-            return "docx"
-        if "xl/workbook.xml" in names:
-            return "xlsx"
-        if "ppt/presentation.xml" in names:
-            return "pptx"
+_MAGIC = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"))
+_OOXML_MAIN_PART = (("word/document.xml", "docx"), ("xl/workbook.xml", "xlsx"), ("ppt/presentation.xml", "pptx"))
+
+
+def _sniff_ole(data: bytes) -> str:
+    """OLE2 compound file: Excel 97-2003 has a "Workbook"/"Book" stream, Word has "WordDocument"."""
+    window = data[:min(len(data), 1 << 20)]
+    if "Workbook".encode("utf-16-le") in window or "Book".encode("utf-16-le") in window:
+        return "xls"
+    return "doc" if "WordDocument".encode("utf-16-le") in window else "ole"
+
+
+def _sniff_zip(data: bytes) -> str:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = set(zf.namelist()[:MAX_ZIP_ENTRIES + 1])
+    except (zipfile.BadZipFile, ValueError, OSError):
         return "zip"
-    text = _decode_text(data)
-    if text is None:
-        return "binary"
+    return next((kind for part, kind in _OOXML_MAIN_PART if part in names), "zip")
+
+
+def _sniff_text(text: str, filename: str | None) -> str:
     stripped = text.lstrip()
     if stripped.startswith(("{", "[")):
         try:
@@ -133,6 +120,24 @@ def sniff(data: bytes, filename: str | None = None) -> str:
     if _extension(filename) == "csv" or (len(first_lines) >= 2 and all("," in line or ";" in line for line in first_lines)):
         return "csv"
     return "txt"
+
+
+def sniff(data: bytes, filename: str | None = None) -> str:
+    """Return the real kind from the content (magic bytes / structure), never from the name."""
+    head = data[:16]
+    if b"%PDF-" in data[:1024]:
+        return "pdf"
+    for magic, kind in _MAGIC:
+        if head.startswith(magic):
+            return kind
+    if head[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return _sniff_ole(data)
+    if head.startswith(b"PK\x03\x04"):
+        return _sniff_zip(data)
+    text = _decode_text(data)
+    return "binary" if text is None else _sniff_text(text, filename)
 
 
 def check_extension(kind: str, filename: str | None) -> bool:
@@ -260,39 +265,37 @@ def _pptx_text(data: bytes) -> str:
     return text + "\n" + _ooxml_other_parts_text(zf, set(members))
 
 
+def _xlsx_shared_strings(zf: zipfile.ZipFile, names: set[str]) -> list[str]:
+    if "xl/sharedStrings.xml" not in names:
+        return []
+    root = _xml_root(_read_member(zf, "xl/sharedStrings.xml"))
+    return ["".join(t.text or "" for t in si.iter() if _local(t.tag) == "t") for si in root.iter() if _local(si.tag) == "si"]
+
+
+def _xlsx_cell(c, shared: list[str]) -> str:
+    ctype = c.get("t")
+    value = ""
+    for child in c.iter():
+        lt = _local(child.tag)
+        if lt == "v" and child.text is not None:
+            value = child.text
+        elif lt == "t" and ctype == "inlineStr" and child.text:
+            value += child.text
+    if ctype == "s" and value.isdigit() and int(value) < len(shared):
+        return shared[int(value)]
+    return value
+
+
 def _xlsx_text(data: bytes) -> str:
     zf = _safe_zip(data)
     _ooxml_guard(zf)
     names = set(zf.namelist())
-    shared: list[str] = []
-    if "xl/sharedStrings.xml" in names:
-        root = _xml_root(_read_member(zf, "xl/sharedStrings.xml"))
-        for si in root.iter():
-            if _local(si.tag) == "si":
-                shared.append("".join(t.text or "" for t in si.iter() if _local(t.tag) == "t"))
+    shared = _xlsx_shared_strings(zf, names)
     out: list[str] = []
     sheets = sorted(n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
     for name in sheets:
-        root = _xml_root(_read_member(zf, name))
-        for row in root.iter():
-            if _local(row.tag) != "row":
-                continue
-            cells = []
-            for c in row:
-                if _local(c.tag) != "c":
-                    continue
-                ctype = c.get("t")
-                value = ""
-                for child in c.iter():
-                    lt = _local(child.tag)
-                    if lt == "v" and child.text is not None:
-                        value = child.text
-                    elif lt == "t" and ctype == "inlineStr" and child.text:
-                        value += child.text
-                if ctype == "s" and value.isdigit() and int(value) < len(shared):
-                    value = shared[int(value)]
-                cells.append(value)
-            out.append("\t".join(cells))
+        rows = (r for r in _xml_root(_read_member(zf, name)).iter() if _local(r.tag) == "row")
+        out += ["\t".join(_xlsx_cell(c, shared) for c in row if _local(c.tag) == "c") for row in rows]
         out.append("\n")
     read = set(sheets) | {"xl/sharedStrings.xml"}
     if "docProps/core.xml" in names:

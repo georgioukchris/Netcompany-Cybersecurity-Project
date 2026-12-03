@@ -129,120 +129,118 @@ def _digit_run_candidates(cased: str, index_map: list[int]) -> list[dict[str, An
     return out
 
 
-def _collect_spans(cased: str, skeleton: str, index_map: list[int],
-                   only_types: set[str] | None = None) -> list[dict[str, Any]]:
+def _views_for(det: dict[str, Any], views: dict, skeleton: str, cased: str, index_map: list[int]):
+    """(text to match, its index map, text the value is read from) for each view the detector runs on."""
+    if det["target"] == "skeleton":
+        return [(skeleton, index_map, cased)]
+    return [(views[name][0], views[name][1], views[name][0]) for name in (det["target"], *det.get("extra_views", ()))]
+
+
+def _match_span(det: dict[str, Any], m: re.Match, text: str, value_text: str, skeleton: str) -> tuple[int, int] | None:
+    """The span a detector match stands for in its view, or None when the match is not a finding."""
+    start, end = m.span(det["group"]) if det.get("group") else m.span()
+    if start < 0 or end <= start:
+        return None
+    context_re = det.get("context_re")
+    if context_re is not None and not context_re.search(skeleton[max(0, start - det.get("proximity", 300)): end + 80]):
+        return None
+    if det.get("whole_line"):
+        # Linear-time "whole line" match: find the keyword, then expand to the line.
+        ls = text.rfind("\n", 0, start) + 1
+        le = text.find("\n", end)
+        start, end = ls, (len(text) if le == -1 else le)
+        if is_generic_question(skeleton[start:end]):
+            return None
+    value = value_text[start:end]
+    if not value.strip() or _PLACEHOLDER_RE.fullmatch(value.strip()):
+        return None                     # our own placeholders ([REMOVED_PASSWORD], [AFM_001]) are not values
+    validator: Callable[[str], bool] | None = det.get("validator")
+    if validator and not validator(value):
+        return None
+    if det.get("trim"):
+        keep = det["trim"](value)
+        if not keep:
+            return None
+        end = start + keep
+    while start < end and value_text[start].isspace():          # tidy redaction: no surrounding spaces
+        start += 1
+    while end > start and value_text[end - 1].isspace():
+        end -= 1
+    return (start, end) if end > start else None
+
+
+def _detector_candidates(cased: str, skeleton: str, index_map: list[int], only_types: set[str] | None) -> list[dict[str, Any]]:
     views = _build_views(cased, index_map)
     candidates = []
     for det in DETECTORS:
         if only_types is not None and det["type"] not in only_types:
             continue
-        validator: Callable[[str], bool] | None = det.get("validator")
-        trim = det.get("trim")
-        group = det.get("group")
-        context_re = det.get("context_re")
-        if det["target"] == "skeleton":
-            view_list = [(skeleton, index_map, cased)]
-        else:
-            view_list = [(views[det["target"]][0], views[det["target"]][1], views[det["target"]][0])]
-            for extra in det.get("extra_views", ()):
-                view_list.append((views[extra][0], views[extra][1], views[extra][0]))
-        for text, vmap, value_text in view_list:
+        for text, vmap, value_text in _views_for(det, views, skeleton, cased, index_map):
             for m in det["compiled"].finditer(text):
-                start, end = (m.span(group) if group else m.span())
-                if start < 0 or end <= start:
-                    continue
-                if context_re is not None:
-                    window = skeleton[max(0, start - det.get("proximity", 300)): end + 80]
-                    if not context_re.search(window):
-                        continue
-                if det.get("whole_line"):
-                    # Linear-time "whole line" match: find the keyword, then expand to the line.
-                    ls = text.rfind("\n", 0, start) + 1
-                    le = text.find("\n", end)
-                    start, end = ls, (len(text) if le == -1 else le)
-                    if is_generic_question(skeleton[start:end]):
-                        continue
-                value = value_text[start:end]
-                if not value.strip() or _PLACEHOLDER_RE.fullmatch(value.strip()):
-                    # Our own placeholders ([REMOVED_PASSWORD], [AFM_001]) are not sensitive values.
-                    continue
-                if validator and not validator(value):
-                    continue
-                if trim:
-                    keep = trim(value)
-                    if not keep:
-                        continue
-                    end = start + keep
-                # trim whitespace so redaction is tidy
-                while start < end and value_text[start].isspace():
-                    start += 1
-                while end > start and value_text[end - 1].isspace():
-                    end -= 1
-                if end <= start:
-                    continue
-                orig_start, orig_end = _orig_span(vmap, start, end)
-                candidates.append({
-                    "type": det["type"], "severity": det["severity"],
-                    "priority": det["priority"], "start": orig_start, "end": orig_end,
-                })
+                span = _match_span(det, m, text, value_text, skeleton)
+                if span:
+                    orig_start, orig_end = _orig_span(vmap, *span)
+                    candidates.append({"type": det["type"], "severity": det["severity"],
+                                       "priority": det["priority"], "start": orig_start, "end": orig_end})
+    return candidates
 
-    if only_types is None or only_types & {"CREDIT_CARD", "AFM", "AMKA"}:
-        candidates += [c for c in _digit_run_candidates(cased, index_map)
-                       if only_types is None or c["type"] in only_types]
 
-    if only_types is None:
-        candidates += _base64_candidates(cased, index_map)
-
-    # Names on the same line as (or the line just before) an identifier / contact detail.
+def _name_candidates(cased: str, index_map: list[int], candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Names on the same line as (or the line just before) an identifier / contact detail."""
     newlines = [i for i, ch in enumerate(cased) if ch == "\n"]
-
-    def line_of(pos: int) -> int:
-        return bisect.bisect_left(newlines, pos)
-
     orig_to_norm = {o: n for n, o in enumerate(index_map)}
     anchor_lines = set()
     for c in candidates:
         if c["type"] in NAME_ANCHORS:
-            ln = line_of(orig_to_norm.get(c["start"], 0))
+            ln = bisect.bisect_left(newlines, orig_to_norm.get(c["start"], 0))
             anchor_lines.update({ln, ln - 1})
-    if anchor_lines and only_types is None:
-        for m in NAME_RE.finditer(cased):
-            if line_of(m.start()) not in anchor_lines:
-                continue
-            if any(skel(w) in NAME_STOPWORDS for w in re.split(r"[ \-]", m.group())):
-                continue
-            if cased[m.end():m.end() + 3].lstrip().startswith(":"):   # it is a label, not a name
-                continue
-            candidates.append({"type": "PERSON_NAME", "severity": "medium", "priority": 52,
-                               "start": index_map[m.start()], "end": index_map[m.end() - 1] + 1})
+    names = []
+    for m in NAME_RE.finditer(cased) if anchor_lines else ():
+        if bisect.bisect_left(newlines, m.start()) not in anchor_lines:
+            continue
+        if any(skel(w) in NAME_STOPWORDS for w in re.split(r"[ \-]", m.group())):
+            continue
+        if cased[m.end():m.end() + 3].lstrip().startswith(":"):   # it is a label, not a name
+            continue
+        names.append({"type": "PERSON_NAME", "severity": "medium", "priority": 52,
+                      "start": index_map[m.start()], "end": index_map[m.end() - 1] + 1})
+    return names
 
-    # Higher priority first, then longer spans; keep non-overlapping (O(n log n) interval check).
-    candidates.sort(key=lambda c: (-c["priority"], -(c["end"] - c["start"])))
+
+def _resolve_overlaps(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Higher priority first, then longer spans; keep non-overlapping ones (O(n log n) interval check).
+    A line-level category (health, confidential) overlapped by a stronger span is still counted ("shadow")."""
+    candidates = sorted(candidates, key=lambda c: (-c["priority"], -(c["end"] - c["start"])))
     starts: list[int] = []
     ends: list[int] = []
     chosen: list[dict[str, Any]] = []
-    shadow_seen: dict[str, list[tuple[int, int]]] = {}
-
-    def overlaps(s0: int, e0: int) -> bool:
-        k = bisect.bisect_left(starts, e0)        # intervals starting before e0
-        return k > 0 and ends[k - 1] > s0 if k else False
-
+    seen: dict[str, list[tuple[int, int]]] = {}
     for c in candidates:
         s0, e0 = c["start"], c["end"]
-        if overlaps(s0, e0):
-            # Overlap with a higher-priority span. Still count line-level
-            # categories (health/confidential) so the finding is not lost.
-            if c["type"] in LINE_TYPES and not any(
-                    s0 < e and s < e0 for s, e in shadow_seen.get(c["type"], [])):
-                shadow_seen.setdefault(c["type"], []).append((s0, e0))
+        k = bisect.bisect_left(starts, e0)            # kept spans are disjoint, so ends grow with starts
+        if k > 0 and ends[k - 1] > s0:
+            if c["type"] in LINE_TYPES and not any(s0 < e and s < e0 for s, e in seen.get(c["type"], [])):
+                seen.setdefault(c["type"], []).append((s0, e0))
                 chosen.append({**c, "shadow": True})
             continue
         k = bisect.bisect_left(starts, s0)
         starts.insert(k, s0)
         ends.insert(k, e0)
         chosen.append(c)
-        shadow_seen.setdefault(c["type"], []).append((s0, e0))
+        seen.setdefault(c["type"], []).append((s0, e0))
     return chosen
+
+
+def _collect_spans(cased: str, skeleton: str, index_map: list[int],
+                   only_types: set[str] | None = None) -> list[dict[str, Any]]:
+    candidates = _detector_candidates(cased, skeleton, index_map, only_types)
+    if only_types is None or only_types & {"CREDIT_CARD", "AFM", "AMKA"}:
+        candidates += [c for c in _digit_run_candidates(cased, index_map)
+                       if only_types is None or c["type"] in only_types]
+    if only_types is None:
+        candidates += _base64_candidates(cased, index_map)
+        candidates += _name_candidates(cased, index_map, candidates)
+    return _resolve_overlaps(candidates)
 
 
 def _base64_candidates(cased: str, index_map: list[int]) -> list[dict[str, Any]]:

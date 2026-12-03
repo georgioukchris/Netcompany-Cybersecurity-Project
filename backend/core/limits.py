@@ -32,16 +32,8 @@ class BodySizeLimitMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         limit = self.limit_for(scope.get("path", ""))
-        for name, value in scope.get("headers", []):
-            if name == b"content-length":
-                try:
-                    declared = int(value)
-                except ValueError:
-                    return await _json_error(send, 400, "Μη έγκυρο Content-Length.")
-                if declared < 0:
-                    return await _json_error(send, 400, "Μη έγκυρο Content-Length.")
-                if declared > limit:
-                    return await _json_error(send, 413, f"Το αίτημα ξεπερνά το όριο των {limit // 1024} KB.")
+        if (refusal := _declared_length_problem(scope, limit)) is not None:
+            return await _json_error(send, *refusal)
         received = 0
         too_large = False
 
@@ -73,6 +65,22 @@ class BodySizeLimitMiddleware:
                 await _json_error(send, 413, f"Το αίτημα ξεπερνά το όριο των {limit // 1024} KB.")
             else:
                 raise
+
+
+def _declared_length_problem(scope, limit: int) -> tuple[int, str] | None:
+    """(status, message) when a Content-Length header is invalid or over the limit; None otherwise."""
+    for name, value in scope.get("headers", []):
+        if name != b"content-length":
+            continue
+        try:
+            declared = int(value)
+        except ValueError:
+            return 400, "Μη έγκυρο Content-Length."
+        if declared < 0:
+            return 400, "Μη έγκυρο Content-Length."
+        if declared > limit:
+            return 413, f"Το αίτημα ξεπερνά το όριο των {limit // 1024} KB."
+    return None
 
 
 class _BodyTooLarge(Exception):

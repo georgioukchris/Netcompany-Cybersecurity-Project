@@ -73,39 +73,50 @@ def admin_token_problems(env: dict[str, str]) -> list[str]:
     return []
 
 
-def validate_environment(env: dict[str, str] | None = None) -> list[str]:
-    """Returns the list of problems (empty = OK)."""
-    env = dict(os.environ) if env is None else env
+def _ed25519_key_ok(raw: str) -> bool:
+    import base64
+    import binascii
+    try:
+        return len(base64.b64decode(raw, validate=True)) == 32
+    except (binascii.Error, ValueError):
+        return False
+
+
+def _secret_problems(env: dict[str, str]) -> list[str]:
     problems = []
     # The database password actually used: the one in DATABASE_URL (Docker: the limited app role),
     # otherwise POSTGRES_PASSWORD (single-account setups without Docker).
     url_password = urlparse(env.get("DATABASE_URL", "")).password
     if url_password is not None:
-        if (p := secret_problem("Ο κωδικός της βάσης στο DATABASE_URL", unquote(url_password))):
-            problems.append(p)
+        problems.append(secret_problem("Ο κωδικός της βάσης στο DATABASE_URL", unquote(url_password)))
     else:
-        for name in REQUIRED_SECRETS:
-            if (p := secret_problem(name, env.get(name))):
-                problems.append(p)
-    for name in ALWAYS_REQUIRED:
-        if (p := secret_problem(name, env.get(name))):
-            problems.append(p)
-    if env.get("DATA_ENCRYPTION_KEY_OLD") and (p := secret_problem("DATA_ENCRYPTION_KEY_OLD", env["DATA_ENCRYPTION_KEY_OLD"])):
-        problems.append(p)
+        problems += [secret_problem(name, env.get(name)) for name in REQUIRED_SECRETS]
+    problems += [secret_problem(name, env.get(name)) for name in ALWAYS_REQUIRED]
+    if env.get("DATA_ENCRYPTION_KEY_OLD"):
+        problems.append(secret_problem("DATA_ENCRYPTION_KEY_OLD", env["DATA_ENCRYPTION_KEY_OLD"]))
     if env.get("DB_MIGRATE", "true").lower() == "false" and env.get("POSTGRES_PASSWORD"):
         problems.append("Το backend δεν πρέπει να έχει τον κωδικό του ιδιοκτήτη της βάσης (POSTGRES_PASSWORD) "
                         "όταν DB_MIGRATE=false: χρησιμοποιεί μόνο τον περιορισμένο ρόλο του DATABASE_URL")
-    for name in OPTIONAL_SECRETS:
-        if env.get(name) and (p := secret_problem(name, env.get(name))):
-            problems.append(p)
+    problems += [secret_problem(name, env.get(name)) for name in OPTIONAL_SECRETS if env.get(name)]
+    return problems
+
+
+def _removed_setting_problems(env: dict[str, str]) -> list[str]:
+    """Settings of removed features: refused, so nobody relies on a behaviour that no longer exists."""
+    problems = []
     if env.get("SHADOW_INGEST_TOKEN"):
         problems.append("SHADOW_INGEST_TOKEN δεν υποστηρίζεται πλέον: κάθε extension παίρνει δικά του, ανακλήσιμα "
                         "credentials μέσω enrolment code (Admin Console → Extensions)")
     if env.get("DEMO_ALLOW_WEAK_PASSWORD", "").lower() == "true":
         problems.append("DEMO_ALLOW_WEAK_PASSWORD δεν υποστηρίζεται πλέον (αδύναμοι κωδικοί δεν επιτρέπονται)")
+    return problems
+
+
+def _state_problems(env: dict[str, str]) -> list[str]:
     # Pending MFA sign-ins, Safe Redirect links, rate limits and alert de-duplication live in the state
     # store (state.py). In memory (the default) several worker processes would fail at random; with
     # STATE_BACKEND=postgres they are shared, so several workers / containers are fine.
+    problems = []
     backend = (env.get("STATE_BACKEND") or "memory").strip().lower()
     if backend not in ("memory", "postgres"):
         problems.append("STATE_BACKEND πρέπει να είναι memory ή postgres")
@@ -113,29 +124,23 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     if workers not in ("", "1") and backend != "postgres":
         problems.append("WEB_CONCURRENCY > 1 χρειάζεται STATE_BACKEND=postgres: αλλιώς οι εκκρεμείς συνδέσεις MFA, "
                         "οι σύνδεσμοι Safe Redirect και τα όρια ρυθμού κρατιούνται στη μνήμη κάθε process")
-    if env.get("METRICS_TOKEN") and (p := secret_problem("METRICS_TOKEN", env["METRICS_TOKEN"])):
-        problems.append(p)
-    if raw := (env.get("SIGNING_KEY") or "").strip():
-        import base64
-        import binascii
-        try:
-            ok = len(base64.b64decode(raw, validate=True)) == 32
-        except (binascii.Error, ValueError):
-            ok = False
-        if not ok:
-            problems.append("SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
-    for old_key in (env.get("SIGNING_PUBLIC_KEYS_OLD") or "").split(","):
-        if old_key.strip():
-            import base64
-            import binascii
-            try:
-                ok = len(base64.b64decode(old_key.strip(), validate=True)) == 32
-            except (binascii.Error, ValueError):
-                ok = False
-            if not ok:
-                problems.append("SIGNING_PUBLIC_KEYS_OLD: κάθε κλειδί πρέπει να είναι δημόσιο Ed25519 (32 bytes, base64)")
-                break
-    problems.extend(alerts.config_problems(env))
+    if env.get("METRICS_TOKEN"):
+        problems.append(secret_problem("METRICS_TOKEN", env["METRICS_TOKEN"]))
+    return problems
+
+
+def _signing_problems(env: dict[str, str]) -> list[str]:
+    problems = []
+    if (raw := (env.get("SIGNING_KEY") or "").strip()) and not _ed25519_key_ok(raw):
+        problems.append("SIGNING_KEY πρέπει να είναι 32 bytes σε base64 (make env το δημιουργεί)")
+    if any(k.strip() and not _ed25519_key_ok(k.strip()) for k in (env.get("SIGNING_PUBLIC_KEYS_OLD") or "").split(",")):
+        problems.append("SIGNING_PUBLIC_KEYS_OLD: κάθε κλειδί πρέπει να είναι δημόσιο Ed25519 (32 bytes, base64)")
+    return problems
+
+
+def _subsystem_problems(env: dict[str, str]) -> list[str]:
+    """Each subsystem validates its own settings (alerts, security log, MFA, retention)."""
+    problems = list(alerts.config_problems(env))
     try:
         security_log.syslog_target(env.get("SECURITY_LOG_SYSLOG"))
     except ValueError as exc:
@@ -145,6 +150,11 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
         retention.parse_days(env.get("DATA_RETENTION_DAYS"))
     except ValueError as exc:
         problems.append(str(exc))
+    return problems
+
+
+def _public_address_problems(env: dict[str, str]) -> list[str]:
+    problems = []
     # E-mailed links (invitations, password reset) must point at the real address, never at whatever
     # Host header a request carried.
     if env.get("SMTP_HOST") and not env.get("PUBLIC_BASE_URL", "").startswith(("https://", "http://localhost",
@@ -154,8 +164,15 @@ def validate_environment(env: dict[str, str] | None = None) -> list[str]:
     problems.extend(admin_token_problems(env))
     if env.get("DEBUG", "").lower() == "true" and env.get("PUBLIC_BASE_URL", "").startswith("https://"):
         problems.append("DEBUG=true δεν επιτρέπεται σε δημόσια (HTTPS) εγκατάσταση")
-    problems.extend(production_problems(env))
     return problems
+
+
+def validate_environment(env: dict[str, str] | None = None) -> list[str]:
+    """Returns the list of problems (empty = OK). One check per concern, in this order."""
+    env = dict(os.environ) if env is None else env
+    checks = (_secret_problems, _removed_setting_problems, _state_problems, _signing_problems, _subsystem_problems,
+              _public_address_problems, production_problems)
+    return [p for check in checks for p in check(env) if p]
 
 
 DEPLOYMENT_MODES = ("development", "production")
