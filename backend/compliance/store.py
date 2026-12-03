@@ -9,6 +9,7 @@ Rules every function follows:
 """
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -256,6 +257,30 @@ def status_history(tenant_id: int, requirement_id: str) -> list[dict[str, Any]]:
 
 # ------------------------------------------------------------------------------------------ records
 RECORD_COLUMNS = "id, register, data, state, version, created_by, created_at, updated_by, updated_at, retention_until"
+
+
+INVESTIGATION_STATES = ("authorized", "in_progress")
+
+
+def authorised_investigation(incident_id: int, today: date | None = None) -> int | None:
+    """The authorised investigation (gr_investigations, ν. 4624/2019) of the installation's organisation (the
+    `default` tenant) that names this incident and whose period covers today, or None. Approval is four-eyes in
+    the register's workflow; this only reads its outcome. incident_ids is a free list ("12, 15 #19")."""
+    today = today or datetime.now(UTC).date()
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT r.id, r.data FROM compliance_records r JOIN compliance_tenants t ON t.id = r.tenant_id
+               WHERE t.slug = 'default' AND r.register = 'gr_investigations' AND r.state = ANY(%s)
+               ORDER BY r.id DESC LIMIT 200""", (list(INVESTIGATION_STATES),)).fetchall()
+    for row in rows:
+        data = row["data"] or {}
+        try:
+            start, end = date.fromisoformat(data.get("period_from", "")), date.fromisoformat(data.get("period_to", ""))
+        except ValueError:
+            continue
+        if start <= today <= end and str(incident_id) in re.findall(r"\d+", str(data.get("incident_ids") or "")):
+            return row["id"]
+    return None
 
 
 def list_records(tenant_id: int, register: str, limit: int = 500) -> list[dict[str, Any]]:

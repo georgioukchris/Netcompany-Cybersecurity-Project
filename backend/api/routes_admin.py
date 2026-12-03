@@ -16,6 +16,7 @@ from identity import installs
 from observability import ledger
 from dlp import policy_versions
 from observability import security_log
+from compliance import store as compliance_store
 from api.deps import admin_actor, require_admin, session_user_from
 from api.incident_filters import parse_filters
 from api.schemas import IncidentActionRequest, ShadowToolStatusRequest
@@ -108,15 +109,30 @@ def admin_incidents_csv(request: Request, status: str | None = None, risk: str |
                              "X-Total-Count": str(total), "Cache-Control": "no-store"})
 
 
+PERSON_CONTEXT = ("same_source_24h", "same_source_open")
+
+
 @router.get("/api/admin/incidents/{incident_id}", dependencies=[Depends(require_admin)])
-def admin_incident_detail(incident_id: int):
-    """Full technical analysis for INVESTIGATE. Metadata only: no prompt, no values."""
+def admin_incident_detail(incident_id: int, request: Request):
+    """Full technical analysis for INVESTIGATE. Metadata only: no prompt, no values.
+
+    The person's other activity (their incidents around this one) is shown only under an authorised
+    investigation that names this incident (ν. 4624/2019 art. 27, gr_investigations register, approved by a
+    second person); every such view is an audit event. Otherwise the case is handled on its own facts."""
     incident = get_incident(incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     related, provider_status = get_incident_context(incident)
+    investigation = compliance_store.authorised_investigation(incident_id)
+    if investigation is None:
+        related = {k: v for k, v in related.items() if k not in PERSON_CONTEXT}
+    else:
+        actor, _ = admin_actor(request)
+        security_log.event("investigation_context_viewed", actor=actor, incident_id=incident_id,
+                           investigation_id=investigation)
     return {
         "incident": with_categories(incident),
+        "investigation_id": investigation,
         "analysis": analyse_incident(incident, related, provider_status),
         "activity": get_incident_activity(incident_id),
         # Honeytoken hits: which protected document the text came from.

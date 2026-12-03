@@ -19,6 +19,8 @@ class Event(NamedTuple):
 E = Event
 EVENTS: dict[str, Event] = {
     # sign-in / accounts
+    "investigation_context_viewed": E("iam", "info", "success",
+                                      "Προβολή ιστορικού προσώπου υπό εξουσιοδοτημένη διερεύνηση (ν. 4624/2019)"),
     "login_ok": E("authentication", "start", "success", "Σύνδεση χρήστη"),
     "login_failed": E("authentication", "start", "failure", "Αποτυχημένη σύνδεση"),
     "login_throttled": E("authentication", "denied", "failure", "Σύνδεση μπλοκαρίστηκε (όριο προσπαθειών)"),

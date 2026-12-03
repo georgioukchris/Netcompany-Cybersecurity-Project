@@ -18,5 +18,6 @@ jobs:
           cd backend && pip-compile --quiet --generate-hashes --strip-extras --allow-unsafe \
             --output-file requirements.txt requirements.in
           pip install --require-hashes -r requirements.txt   # the lock installs as-is
+          echo "----- requirements.txt -----"; cat requirements.txt; echo "----- end -----"   # also in the log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with: { name: requirements-lock, path: backend/requirements.txt }

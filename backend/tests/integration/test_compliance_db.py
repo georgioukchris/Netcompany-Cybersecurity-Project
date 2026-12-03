@@ -163,3 +163,29 @@ def test_the_api_role_cannot_rewrite_compliance_history():
                     "UPDATE compliance_status_history SET note = 'x'", "UPDATE compliance_record_events SET action = 'x'"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(sql)
+
+
+def test_only_an_authorised_current_investigation_unlocks_a_persons_history(real_database):
+    """Investigation of the default organisation for incidents 9001 and 9003, period around today.
+    Expected: None while requested; the record id once authorized, only for the incidents it names and only
+    inside its period; another tenant's investigation never counts; closed again -> None"""
+    from datetime import date, timedelta
+    admin = _user("admin")
+    with database.get_connection() as conn:
+        default = conn.execute("SELECT id FROM compliance_tenants WHERE slug = 'default'").fetchone()
+    today = date.today()  # noqa: DTZ011 - same calendar day as the server code under test
+    data = {"title": "Πιθανή διαρροή IBAN", "incident_ids": "9001, #9003", "subject_ref": "team:Finance",
+            "scope": "περιστατικά DLP", "period_from": (today - timedelta(days=1)).isoformat(),
+            "period_to": (today + timedelta(days=7)).isoformat()}
+    rid = store.create_record(default["id"], "gr_investigations", data, "requested", None, admin)
+    assert store.authorised_investigation(9001) is None
+    assert store.move_record(default["id"], rid, "requested", "authorized", admin)
+    assert store.authorised_investigation(9001) == rid and store.authorised_investigation(9003) == rid
+    assert store.authorised_investigation(9002) is None
+    assert store.authorised_investigation(9001, today=today + timedelta(days=30)) is None
+    other = _tenant(admin)
+    store.create_record(other["id"], "gr_investigations", {**data, "incident_ids": "9010"}, "authorized", None, admin)
+    assert store.authorised_investigation(9010) is None
+    assert store.move_record(default["id"], rid, "authorized", "in_progress", admin)
+    assert store.move_record(default["id"], rid, "in_progress", "closed", admin)
+    assert store.authorised_investigation(9001) is None

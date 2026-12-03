@@ -112,8 +112,34 @@ def test_incident_detail_includes_the_reporting_install(monkeypatch):
     monkeypatch.setattr(routes_admin, "get_incident_activity", lambda i: [])
     monkeypatch.setattr(routes_admin.honeytokens, "hits_for_incident", lambda i: [])
     monkeypatch.setattr(installs, "get_install", lambda iid: {"id": iid, "install_uid": "abc", "team_label": "Finance"})
-    assert routes_admin.admin_incident_detail(1)["install"]["install_uid"] == "abc"
+    monkeypatch.setattr(routes_admin.compliance_store, "authorised_investigation", lambda i: None)
+    assert routes_admin.admin_incident_detail(1, req())["install"]["install_uid"] == "abc"
     inc["install_id"] = None
-    assert routes_admin.admin_incident_detail(1)["install"] is None
+    assert routes_admin.admin_incident_detail(1, req())["install"] is None
     monkeypatch.setattr(routes_admin, "get_incident", lambda i: None)
-    expect_status(lambda: routes_admin.admin_incident_detail(2), 404)
+    expect_status(lambda: routes_admin.admin_incident_detail(2, req()), 404)
+
+
+def test_a_persons_other_activity_needs_an_authorised_investigation(monkeypatch):
+    """A DLP analyst opens incident 41 (Finance pasted IBANs into ChatGPT). Without an investigation the case
+    shows the incident and provider context only; after legal + DPO approve investigation #7 for incident 41,
+    the person's other incidents around it appear and the view is an audit event (ν. 4624/2019 art. 27).
+    Expected: no same_source_* before; present with investigation_id after; event logged with both ids"""
+    inc = {"id": 41, "findings": [{"type": "IBAN", "count": 3}], "install_id": None, "user_id": "team:Finance",
+           "tool_name": "chatgpt", "action": "REDACT", "status": "OPEN"}
+    monkeypatch.setattr(routes_admin, "get_incident", lambda i: inc)
+    monkeypatch.setattr(routes_admin, "get_incident_context", lambda x: ({"same_provider_24h": 4, "same_source_24h": 6,
+                                                                          "same_source_open": 2}, "APPROVED"))
+    monkeypatch.setattr(routes_admin, "get_incident_activity", lambda i: [])
+    monkeypatch.setattr(routes_admin.honeytokens, "hits_for_incident", lambda i: [])
+    events = []
+    monkeypatch.setattr(routes_admin.security_log, "event", lambda name, **kw: events.append((name, kw)))
+    monkeypatch.setattr(routes_admin.compliance_store, "authorised_investigation", lambda i: None)
+    case = routes_admin.admin_incident_detail(41, req())
+    assert case["investigation_id"] is None and case["analysis"]["related"] == {"same_provider_24h": 4}
+    assert events == []
+    monkeypatch.setattr(routes_admin.compliance_store, "authorised_investigation", lambda i: 7 if i == 41 else None)
+    case = routes_admin.admin_incident_detail(41, req())
+    assert case["investigation_id"] == 7 and case["analysis"]["related"]["same_source_24h"] == 6
+    assert events and events[0][0] == "investigation_context_viewed"
+    assert events[0][1]["incident_id"] == 41 and events[0][1]["investigation_id"] == 7

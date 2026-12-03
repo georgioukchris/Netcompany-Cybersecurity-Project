@@ -996,5 +996,7 @@
  "compliance.verification.unverified": "Μη επαληθευμένο",
  "compliance.verification.verified": "Επαληθευμένο",
  "compliance.verification.rejected": "Απορρίφθηκε",
- "common.nav_compliance": "Συμμόρφωση"
+ "common.nav_compliance": "Συμμόρφωση",
+ "admin.case.person_locked": "Το ιστορικό του προσώπου (άλλα περιστατικά του) εμφανίζεται μόνο με εγκεκριμένη διερεύνηση που αναφέρει αυτό το περιστατικό (ν. 4624/2019, Compliance Center → Εξουσιοδοτημένες διερευνήσεις).",
+ "admin.case.person_unlocked": "Ιστορικό προσώπου υπό εξουσιοδοτημένη διερεύνηση #{id} (η προβολή καταγράφεται)."
 }

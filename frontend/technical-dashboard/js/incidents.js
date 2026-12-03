@@ -258,9 +258,10 @@ function renderCase(data) {
     <h4>${L("correlation")}</h4>
     <div class="kv three">
       <div><span>${L("same_provider")}</span><b>${a.related.same_provider_24h}</b></div>
-      <div><span>${L("same_source")}</span><b>${a.related.same_source_24h}</b></div>
-      <div><span>${L("same_source_open")}</span><b>${a.related.same_source_open}</b></div>
+      ${data.investigation_id ? `<div><span>${L("same_source")}</span><b>${a.related.same_source_24h}</b></div>
+      <div><span>${L("same_source_open")}</span><b>${a.related.same_source_open}</b></div>` : ""}
     </div>
+    <p class="muted">${data.investigation_id ? esc(t("admin.case.person_unlocked", { id: data.investigation_id })) : L("person_locked")}</p>
     <h4>${L("recommendations")}</h4>
     <ul class="recs">${a.recommendations.map(r => `<li>${esc(r)}</li>`).join("") || "<li>—</li>"}</ul>
     ${x.status === "RESOLVED" ? `<div class="callout ok"><b>${esc(t("admin.case.resolution", { category: state.resolutionCategories[x.resolution_category] || x.resolution_category || "" }))}</b>${esc(x.resolution_note || "")}</div>` : ""}
