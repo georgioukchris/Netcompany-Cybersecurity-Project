@@ -329,3 +329,18 @@ they are files, and `runtime_secrets.apply()` (first import of `main.py`, also i
 into `NAME` and builds `DATABASE_URL` from `DB_HOST` + the app password. A variable set explicitly (from `.env`) always
 wins, and `bootstrap` copies it into the volume, so both paths agree. `NEXGUARD_ENV=production` makes `bootstrap`
 generate nothing and `config_check.production_problems()` require the public settings.
+
+## Names: NexGuard and "AI Shield"
+
+The product is **NexGuard**. Its earlier working name, *AI Shield*, remains only where changing it would break
+existing installations, so it is kept on purpose:
+
+| Where | Name | Why it stays |
+|---|---|---|
+| Environment variables of the tests and some settings | `AI_SHIELD_*` | existing `.env` files and CI configuration |
+| PostgreSQL database and owner account | `ai_shield` | existing database volumes |
+| Firefox add-on id | `ai-shield-shadow-radar@local.demo` | a new id would be a different add-on: installed copies would stop receiving updates |
+| Download file names, extension message types | `ai-shield-*.zip`, `AI_SHIELD_*` | links and installed extensions in the field |
+
+New code and documentation use NexGuard.
+

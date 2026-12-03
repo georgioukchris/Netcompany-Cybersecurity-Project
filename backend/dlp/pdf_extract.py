@@ -47,7 +47,7 @@ def extract_pdf_text(data: bytes) -> dict:
                     raise PdfInspectionError("encrypted", "Το PDF προστατεύεται με κωδικό και δεν μπορεί να ελεγχθεί.")
             except PdfInspectionError:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # any decryption error means encrypted (BLOCK)
                 raise PdfInspectionError("encrypted", "Το PDF είναι κρυπτογραφημένο και δεν μπορεί να ελεγχθεί.") from exc
         pages = len(reader.pages)
         if pages > MAX_PDF_PAGES:
@@ -63,7 +63,7 @@ def extract_pdf_text(data: bytes) -> dict:
             parts.append(text)
     except PdfInspectionError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # any parser error on a hostile PDF means unreadable (BLOCK)
         raise PdfInspectionError("unreadable", "Το PDF είναι κατεστραμμένο ή δεν μπορεί να διαβαστεί.") from exc
     text = "\n\n".join(p.strip() for p in parts if p and p.strip())
     return {"text": text, "pages": pages}

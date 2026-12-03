@@ -309,7 +309,7 @@ def _xls_text(data: bytes) -> str:
     import xlrd
     try:
         book = xlrd.open_workbook(file_contents=data, on_demand=True, formatting_info=False)
-    except Exception as exc:
+    except Exception as exc:  # xlrd raises many types on hostile files: any of them means unreadable (BLOCK)
         raise FileInspectionError("unreadable", "Το αρχείο Excel (.xls) δεν μπορεί να διαβαστεί.") from exc
     out: list[str] = []
     try:
@@ -411,7 +411,7 @@ def _image_text(data: bytes) -> str:
         raise FileInspectionError("too_large", "Η εικόνα είναι πιθανό decompression bomb.") from exc
     except RuntimeError as exc:   # pytesseract timeout
         raise FileInspectionError("timeout", "Ο έλεγχος της εικόνας δεν ολοκληρώθηκε εγκαίρως.") from exc
-    except Exception as exc:
+    except Exception as exc:  # any decoder error on a hostile image means unreadable (BLOCK)
         raise FileInspectionError("unreadable", "Η εικόνα είναι κατεστραμμένη ή δεν μπορεί να διαβαστεί.") from exc
 
 

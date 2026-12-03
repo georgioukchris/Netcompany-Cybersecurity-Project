@@ -34,7 +34,7 @@ def health_ready():
     try:
         with get_connection() as conn:
             conn.execute("SELECT 1")
-    except Exception as exc:
+    except Exception as exc:  # readiness says not ready; no details to the caller
         logger.warning("Readiness check failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return {"status": "ready", "service": "NexGuard", "version": __version__}
@@ -141,7 +141,7 @@ def chat(request: ChatRequest, http_request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except limits.Busy as exc:
         raise HTTPException(status_code=503, detail="Το AI είναι απασχολημένο αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.") from exc
-    except Exception as exc:
+    except Exception as exc:  # any provider SDK error: 502 with a safe message
         logger.exception("AI provider request failed")
         message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
         raise HTTPException(status_code=502, detail=message) from exc

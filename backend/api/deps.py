@@ -39,7 +39,7 @@ def verify_admin(token: str | None, request: Request | None = None):
 def session_user_from(request: Request) -> dict | None:
     try:
         return auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
-    except Exception:
+    except Exception:  # fail closed: a broken lookup means not signed in
         logger.exception("Session lookup failed")
         return None
 
@@ -119,7 +119,7 @@ def require_extension(request: Request) -> access.InstallClient:
         raise HTTPException(status_code=401, detail="Απαιτούνται έγκυρα credentials του extension (enrolment).")
     try:
         installs.touch_install(client.install_id, guard_state="on", version=request.headers.get("x-extension-version"))
-    except Exception:
+    except Exception:  # the heartbeat is bookkeeping; it never fails a scan
         logger.exception("Could not update install heartbeat")
     return client
 

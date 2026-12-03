@@ -72,7 +72,7 @@ def prepare_database(attempts: int = 1) -> bool:
                      "(docker compose ps / logs migrate) and that APP_DB_PASSWORD in .env is the one the "
                      "migrate service set (it runs on every 'docker compose up').",
                      str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__)
-    except Exception:
+    except Exception:  # start anyway: /health/ready and every DB route answer 503 until fixed
         logger.exception("Database schema init failed")
     return _schema["ready"]
 

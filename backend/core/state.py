@@ -140,7 +140,7 @@ class MemoryStore:
 def _run_memory_item(topic: str, handler: Handler, payload: dict) -> None:
     try:
         handler(payload)
-    except Exception:
+    except Exception:  # one failing channel must not stop the outbox thread
         logger.exception("Outbox item %s failed (memory backend: not retried)", topic)
 
 
@@ -280,7 +280,7 @@ class PostgresStore:
                     if time.monotonic() - last_housekeeping > 600:
                         self.housekeeping()
                         last_housekeeping = time.monotonic()
-                except Exception:
+                except Exception:  # keep the outbox loop alive; the next round retries
                     logger.exception("Outbox worker round failed")
 
         self._worker = threading.Thread(target=loop, name="outbox", daemon=True)

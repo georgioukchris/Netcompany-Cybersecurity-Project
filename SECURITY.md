@@ -49,7 +49,6 @@ Do not open a public issue. Email the maintainers privately (repository owners `
 - `pypdf>=6.21.2`: a series of 2026 denial-of-service CVEs in PDF parsing were fixed up to 6.21.2. Parsing also runs in the isolated worker.
 - `starlette>=0.49.1`: CVE-2025-62727 (Range header DoS in `StaticFiles`).
 - `defusedxml` is used for every XML part (OOXML, XML files).
-- A hashed lock file must be generated on a networked machine (see `docs/security/REMEDIATION_PLAN.md`).
 
 ## Secrets
 

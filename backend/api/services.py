@@ -30,7 +30,7 @@ def record_event(user_id, provider, action, risk, findings, content_type="text",
         return save_incident(user_id=user_id, tool_name=provider, action=action, risk=risk, findings=findings,
                              content_type=content_type, install_id=install_id, decision=decision,
                              policy_version=policy_version)
-    except Exception as exc:
+    except Exception as exc:  # fail closed: 503, the request is not forwarded
         logger.exception("Could not save incident")
         raise HTTPException(status_code=503,
                             detail="Database unavailable - security event could not be logged") from exc
@@ -85,7 +85,7 @@ def honeytoken_findings(text: str, entities: list[dict]) -> tuple[list[dict], li
     with every other rule (the value is still caught by its own type, e.g. AFM -> REDACT)."""
     try:
         ids = honeytokens.find(text, entities)
-    except Exception:
+    except Exception:  # the value is still caught by its own type rule (docstring)
         logger.exception("Honeytoken lookup failed")
         return [], []
     if not ids:
@@ -215,7 +215,7 @@ def stage_incident(d: Decision) -> None:
     if action == "WARN" and d.confirm_warning and d.warn_incident_id:
         try:
             d.incident = confirm_warning_incident(d.warn_incident_id, d.user_id, d.provider) or {}
-        except Exception:
+        except Exception:  # the decision stands; the confirmation is recorded below
             logger.exception("Could not record WARN confirmation")
     if not d.incident:
         d.incident = record_event(d.user_id, d.provider, action, d.policy["risk"], d.scan["findings"],
@@ -223,7 +223,7 @@ def stage_incident(d: Decision) -> None:
         if action == "WARN" and d.confirm_warning:
             try:
                 d.incident = confirm_warning_incident(d.incident["id"], d.user_id, d.provider) or d.incident
-            except Exception:
+            except Exception:  # the incident exists; only its confirmation mark is missing
                 logger.exception("Could not record WARN confirmation")
 
 
@@ -232,7 +232,7 @@ def stage_honeytoken_hits(d: Decision) -> None:
         return
     try:
         honeytokens.record_hits(d.honeytoken_ids, d.incident["id"], d.provider, d.user_id)
-    except Exception:
+    except Exception:  # the hit is still in the security log below
         logger.exception("Could not record honeytoken hit")
     security_log.event("honeytoken_hit", client=d.user_id, provider=d.provider, incident=d.incident["id"],
                        honeytokens=d.honeytoken_ids)

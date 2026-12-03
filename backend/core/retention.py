@@ -81,7 +81,7 @@ async def run_daily() -> None:
     while True:
         try:
             await asyncio.to_thread(purge)
-        except Exception:
+        except Exception:  # the app keeps running; the purge is retried the next day
             logger.exception("Data retention purge failed")
         try:
             # Compliance evidence / records carry their own retention date (per item), independent of DATA_RETENTION_DAYS.
@@ -89,6 +89,6 @@ async def run_daily() -> None:
             removed = await asyncio.to_thread(compliance_store.purge_expired)
             if any(removed.values()):
                 logger.info("Compliance retention: removed %s", removed)
-        except Exception:
+        except Exception:  # the app keeps running; the purge is retried the next day
             logger.exception("Compliance retention purge failed")
         await asyncio.sleep(INTERVAL_SECONDS)

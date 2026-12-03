@@ -157,7 +157,7 @@ def _with_documents(event: str, fields: dict) -> dict:
         try:
             from dlp import honeytokens
             fields["documents"] = [h["label"] for h in honeytokens.hits_for_incident(fields["incident_id"])]
-        except Exception:
+        except Exception:  # the labels only enrich the alert; it is still sent
             logger.exception("Alert: could not read the honeytoken labels")
     return fields
 
@@ -204,7 +204,7 @@ def notify(event: str, key: str = "", **fields) -> bool:
             return False
         enqueue(event, fields)
         return True
-    except Exception:
+    except Exception:  # an alert must never fail the request that raised it
         logger.exception("Alert could not be queued")
         return False
 

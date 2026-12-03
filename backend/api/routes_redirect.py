@@ -30,7 +30,7 @@ def create_handoff(request: HandoffCreateRequest, http_request: Request,
         raise HTTPException(status_code=409, detail="Η ασφαλής μεταφορά είναι απενεργοποιημένη από την πολιτική.")
     try:
         token = handoffs.create(request.prompt, request.provider_key, client.team, client.install_id)
-    except Exception as exc:
+    except Exception as exc:  # fail closed: 503, nothing forwarded; details in the log
         logger.exception("Could not create handoff")
         raise HTTPException(status_code=503, detail="Η ασφαλής μεταφορά δεν είναι διαθέσιμη αυτή τη στιγμή.") from exc
     security_log.event("handoff_created", client=client.audit_id, provider=request.provider_key, chars=len(request.prompt))

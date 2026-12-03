@@ -16,6 +16,15 @@
   `normalise.py`, `detectors.py`, `validators.py`, `encodings.py` (same results on the whole test corpus). No behaviour
   change (same routes, same tests). `tests/security/test_architecture.py` enforces the import directions
   (FastAPI only in `api/` + `main.py`, `dlp/` only on `core/` + `observability/`).
+- **Improvement round (December 2026).** A person's other incidents only under an authorised investigation
+  (ν. 4624/2019); Python dependencies locked with hashes (`requirements.in` -> `requirements.txt`, `lock`
+  workflow, `--require-hashes`); Compliance Center tested in a real browser on the real app and database;
+  dashboards build markup only through auto-escaping `html` templates under Trusted Types, the extension
+  through DOM nodes; the Prompt Guard's decisions in `guard-core.js` with node tests; the extension's 194 texts
+  in `_locales` (browser i18n); realistic tests for files, state, collectors and forms; the most complex
+  functions split (same results checked against the previous code); every broad `except` says why;
+  operations moved from the README to `docs/operations.md`; superseded security reports removed (the audit,
+  SECURITY.md and the per-run test results remain).
 - **Smarter prompt-injection detection** (`dlp/injection.py`). Six fixed phrases became weighted signals with a
   threshold: one strong signal is enough (instruction override, system-prompt extraction, chat-template markers
   such as `<|im_start|>` / `[INST]`, DAN-style jailbreaks, instructions hidden in base64 / hex), weaker ones count

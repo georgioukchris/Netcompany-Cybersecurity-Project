@@ -43,7 +43,7 @@ def shadow_catalog():
     """Minimal domain catalog consumed by the opt-in browser extension."""
     try:
         return {"tools": get_shadow_catalog()}
-    except Exception as exc:
+    except Exception as exc:  # fail closed: 503; details in the log
         logger.exception("Could not load Shadow AI catalog")
         raise HTTPException(status_code=503, detail="Shadow AI catalog unavailable") from exc
 
@@ -57,7 +57,7 @@ def ingest_shadow_event(request: ShadowEventRequest, http_request: Request,
         if result is None:
             return {"recorded": False, "recognized": False, "message": "Domain is not in the AI tool catalog"}
         return {"recognized": True, **result}
-    except Exception as exc:
+    except Exception as exc:  # logged; the answer below says it was not recorded
         logger.exception("Could not record Shadow AI event")
         raise HTTPException(status_code=503, detail="Shadow AI event could not be recorded") from exc
 
@@ -69,7 +69,7 @@ def safe_redirect(provider_key: str) -> tuple[dict | None, bool]:
         return None, False
     try:
         status = handoffs.provider_status(provider_key)
-    except Exception:
+    except Exception:  # no redirect offer; the content policy still applies
         logger.exception("Could not read provider status")
         return None, False
     if status != "UNAPPROVED":
@@ -157,7 +157,7 @@ def file_handoff(text: str, kind: str, provider_key: str, client: access.Client,
                                      "Χρησιμοποίησε απευθείας το εταιρικό Secure AI Chat."}
     try:
         token = handoffs.create(text, provider_key, client.team, client.install_id)
-    except Exception as exc:
+    except Exception as exc:  # fail closed: 503, nothing forwarded; details in the log
         logger.exception("Could not create file handoff")
         raise HTTPException(status_code=503, detail="Η ασφαλής μεταφορά δεν είναι διαθέσιμη αυτή τη στιγμή.") from exc
     security_log.event("handoff_created", client=client.audit_id, provider=provider_key, chars=len(text), kind=kind)

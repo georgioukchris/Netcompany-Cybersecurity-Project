@@ -60,7 +60,7 @@ class BodySizeLimitMiddleware:
         except _BodyTooLarge:
             if not response_started:
                 await _json_error(send, 413, f"Το αίτημα ξεπερνά το όριο των {limit // 1024} KB.")
-        except Exception:
+        except Exception:  # re-raised unless it came from the oversized body
             if too_large and not response_started:
                 await _json_error(send, 413, f"Το αίτημα ξεπερνά το όριο των {limit // 1024} KB.")
             else:
