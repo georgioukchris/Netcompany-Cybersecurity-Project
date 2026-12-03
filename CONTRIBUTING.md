@@ -23,6 +23,8 @@ Layout and extension points (new endpoint, AI provider, detector): see [`docs/ar
   (`host_permissions` + `content_scripts`); the provider-registry test names anything left out.
 - Tests: a list of cases is one table-driven test (`security.helpers.each`), not one test per row; prefer
   realistic inputs (a real-looking prompt or document) over bare values.
+- Dependencies: edit `backend/requirements.in`, run the `lock` workflow and commit the regenerated
+  `backend/requirements.txt` (exact versions + hashes; Docker and CI install it with `--require-hashes`).
 - Every new endpoint is listed in `backend/tests/security/api_surface.json` with its auth dependency.
 - CI (`.github/workflows/security.yml`) must be green before merging: pre-commit hooks (incl. ruff with the
   rules in `ruff.toml`), pyright, ESLint, actionlint, hadolint, gitleaks, pip-audit, bandit, pytest (with

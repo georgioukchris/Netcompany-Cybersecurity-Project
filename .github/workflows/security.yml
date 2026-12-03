@@ -28,6 +28,7 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-ell
+          pip install --require-hashes -r backend/requirements.txt
           pip install -r backend/requirements-dev.txt
       - name: Pre-commit hooks (same as local; keeps their pinned versions working)
         run: |

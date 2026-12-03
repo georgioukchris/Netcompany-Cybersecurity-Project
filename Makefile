@@ -7,6 +7,7 @@ help:            ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 
 setup:           ## Install backend dev dependencies into the current Python environment
+	$(PY) -m pip install --require-hashes -r backend/requirements.txt
 	$(PY) -m pip install -r backend/requirements-dev.txt
 
 env:             ## Optional: write all secrets into .env (never changes an existing value); not needed for `up`

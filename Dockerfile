@@ -16,7 +16,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt   # exact versions + hashes (requirements.in -> lock workflow)
 
 COPY backend/ .
 COPY database/migrations/ ./migrations/

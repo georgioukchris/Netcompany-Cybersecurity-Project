@@ -131,7 +131,7 @@ The API documentation (`/docs`) is served only with `DEBUG=true`. For HTTPS see 
 `docker compose ps`, `docker compose logs bootstrap migrate backend`.
 
 Without Docker: start PostgreSQL, set `DATABASE_URL` (plus the secrets above), then
-`cd backend && pip install -r requirements.txt && uvicorn main:app --port 8000`.
+`cd backend && pip install --require-hashes -r requirements.txt && uvicorn main:app --port 8000`.
 
 After updating the code: `docker compose up -d --build`. Never `docker compose down -v` (it deletes the database
 and the generated keys).
