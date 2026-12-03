@@ -29,3 +29,8 @@ SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON schema_migrations FROM
 
 -- The audit ledger is append-only for the API: it can add entries, never change or remove them.
 SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON audit_ledger, audit_checkpoints FROM %I', :'app_user') \gexec
+
+-- Compliance evidence history is tamper-evident: versions are added, never changed (the retention purge
+-- may still delete whole evidence items whose retention period has passed). Status / record histories too.
+SELECT format('REVOKE UPDATE, TRUNCATE ON compliance_evidence_versions, compliance_status_history, '
+              'compliance_record_events FROM %I', :'app_user') \gexec

@@ -29,7 +29,7 @@ import security_log
 GENESIS = "0" * 64
 LOCK_KEY = 72_616_402                       # pg_advisory_xact_lock: one writer extends the chain at a time
 CHECKPOINT_EVERY = int(os.getenv("LEDGER_CHECKPOINT_EVERY", "100"))
-KINDS = {"account", "policy", "incident", "audit"}
+KINDS = {"account", "policy", "incident", "audit", "compliance"}
 
 
 def ref(identity: str) -> str:

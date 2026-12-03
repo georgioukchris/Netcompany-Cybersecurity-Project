@@ -27,7 +27,7 @@ def rel(path):
 
 
 def test_pages_exist():
-    assert {p.parent.name for p in PAGES} == {"website", "login", "user-dashboard", "technical-dashboard"}
+    assert {p.parent.name for p in PAGES} == {"website", "login", "user-dashboard", "technical-dashboard", "compliance-center"}
 
 
 def test_shared_assets_are_not_duplicated_in_pages():
@@ -77,7 +77,7 @@ def test_each_page_has_one_module_entry_point(path):
     assert len(scripts) == 1 and 'type="module"' in scripts[0], "one <script type=module>; it imports the rest"
 
 
-@pytest.mark.parametrize("page", ["user-dashboard", "technical-dashboard"])
+@pytest.mark.parametrize("page", ["user-dashboard", "technical-dashboard", "compliance-center"])
 def test_dashboards_use_the_shared_client_and_keep_no_credentials(page):
     code = {p: p.read_text(encoding="utf-8") for p in (FRONTEND / page).rglob("*.js")}
     assert any('from "/assets/app.js"' in c for c in code.values())

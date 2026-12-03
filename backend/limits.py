@@ -159,6 +159,7 @@ class ConcurrencyGate:
 scan_rate = TokenBucket(rate=60, per=60, burst=20, name="scan")        # text scans per client
 file_rate = TokenBucket(rate=10, per=60, burst=5, name="file")        # file scans per client
 enroll_rate = TokenBucket(rate=10, per=900, burst=5, name="enroll")      # enrolment attempts per IP
+compliance_rate = TokenBucket(rate=120, per=60, burst=60, name="compliance")  # compliance changes per user
 text_gate = ConcurrencyGate(slots=8)
 file_gate = ConcurrencyGate(slots=2, wait_seconds=5.0)
 

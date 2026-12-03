@@ -1,0 +1,143 @@
+{
+ "framework": "dora",
+ "version": "2026.12.1",
+ "published": "2026-12-03",
+ "review_status": "draft",
+ "prepared_by": "NexGuard compliance catalogue (draft, AI-assisted)",
+ "note": "Πρόχειρη τεχνική αποτύπωση (AI-assisted) για οργάνωση της συμμόρφωσης. Δεν αποτελεί νομική ερμηνεία: κάθε απαίτηση χρειάζεται έγκριση από αρμόδιο νομικό / ΥΠΔ (Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου).",
+ "sources": {
+  "eur-lex": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj"
+ },
+ "requirements": [
+  {
+   "id": "DORA-5",
+   "article": "Άρθρο 5",
+   "title": "Διακυβέρνηση και οργάνωση",
+   "description": "Το διοικητικό όργανο ορίζει, εγκρίνει, εποπτεύει και ευθύνεται για το πλαίσιο διαχείρισης κινδύνων ΤΠΕ.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "DORA-6",
+   "article": "Άρθρο 6",
+   "title": "Πλαίσιο διαχείρισης κινδύνων ΤΠΕ",
+   "description": "Τεκμηριωμένο πλαίσιο, επανεξεταζόμενο τουλάχιστον ετησίως.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "DORA-8",
+   "article": "Άρθρο 8",
+   "title": "Ταυτοποίηση",
+   "description": "Ταυτοποίηση και τεκμηρίωση λειτουργιών, πόρων πληροφοριών και στοιχείων ΤΠΕ και των εξαρτήσεών τους.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "DORA-11",
+   "article": "Άρθρο 11",
+   "title": "Αντιμετώπιση και ανάκαμψη",
+   "description": "Πολιτική επιχειρησιακής συνέχειας ΤΠΕ και σχέδια αντιμετώπισης / ανάκαμψης, με δοκιμές.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "DORA-12",
+   "article": "Άρθρο 12",
+   "title": "Αντίγραφα ασφαλείας και αποκατάσταση",
+   "description": "Πολιτικές αντιγράφων ασφαλείας, διαδικασίες αποκατάστασης και ανάκαμψης.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "DORA-17",
+   "article": "Άρθρα 17–18",
+   "title": "Διαχείριση και ταξινόμηση περιστατικών ΤΠΕ",
+   "description": "Διαδικασία διαχείρισης, καταγραφή όλων των περιστατικών, ταξινόμηση με τα κριτήρια του άρθρου 18.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "DORA-19",
+   "article": "Άρθρο 19",
+   "title": "Αναφορά μειζόνων περιστατικών",
+   "description": "Αρχική κοινοποίηση, ενδιάμεση και τελική έκθεση στην αρμόδια αρχή· προθεσμίες από κανονιστικά τεχνικά πρότυπα (προς επιβεβαίωση).",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "DORA-24",
+   "article": "Άρθρα 24–27",
+   "title": "Δοκιμές ψηφιακής επιχειρησιακής ανθεκτικότητας",
+   "description": "Πρόγραμμα δοκιμών· TLPT για όσους ορίζονται κατά το άρθρο 26.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "DORA-28",
+   "article": "Άρθρο 28",
+   "title": "Κίνδυνος τρίτων παρόχων ΤΠΕ",
+   "description": "Στρατηγική, μητρώο πληροφοριών για όλες τις συμβάσεις, αξιολόγηση πριν τη σύναψη, στρατηγικές εξόδου.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "DORA-30",
+   "article": "Άρθρο 30",
+   "title": "Βασικές συμβατικές διατάξεις",
+   "description": "Ελάχιστο περιεχόμενο των συμβάσεων με τρίτους παρόχους ΤΠΕ (ενισχυμένο για κρίσιμες ή σημαντικές λειτουργίες).",
+   "source": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2025-01-17",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  }
+ ]
+}

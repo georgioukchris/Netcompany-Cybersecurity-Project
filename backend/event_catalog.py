@@ -41,6 +41,9 @@ EVENTS: dict[str, Event] = {
     "admin_token_expired": E("authentication", "denied", "failure", "Ληγμένο ADMIN_API_TOKEN"),
     "admin_token_write_denied": E("authentication", "denied", "failure", "ADMIN_API_TOKEN σε εγγραφή"),
     "rate_limited": E("network", "denied", "failure", "Όριο ρυθμού αιτημάτων"),
+    # compliance center
+    "compliance_denied": E("iam", "denied", "failure", "Άρνηση ενέργειας στο Κέντρο Συμμόρφωσης (ρόλος)"),
+    "compliance_report": E("iam", "access", "success", "Εξαγωγή αναφοράς συμμόρφωσης"),
     # extension installs
     "install_enrolled": E("configuration", "creation", "success", "Εγγραφή extension"),
     "enroll_failed": E("configuration", "creation", "failure", "Αποτυχημένη εγγραφή extension"),

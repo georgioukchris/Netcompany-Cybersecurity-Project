@@ -1,0 +1,66 @@
+{
+ "framework": "cra",
+ "version": "2026.12.1",
+ "published": "2026-12-03",
+ "review_status": "draft",
+ "prepared_by": "NexGuard compliance catalogue (draft, AI-assisted)",
+ "note": "Πρόχειρη τεχνική αποτύπωση (AI-assisted) για οργάνωση της συμμόρφωσης. Δεν αποτελεί νομική ερμηνεία: κάθε απαίτηση χρειάζεται έγκριση από αρμόδιο νομικό / ΥΠΔ (Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου).",
+ "sources": {
+  "eur-lex": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+  "enisa": "https://www.enisa.europa.eu/"
+ },
+ "requirements": [
+  {
+   "id": "CRA-13",
+   "article": "Άρθρο 13",
+   "title": "Υποχρεώσεις κατασκευαστών",
+   "description": "Σχεδιασμός, ανάπτυξη και παραγωγή σύμφωνα με το Παράρτημα I, εκτίμηση κινδύνων, περίοδος υποστήριξης, τεκμηρίωση.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+   "publication_date": "2024-11-20",
+   "effective_date": "2024-12-10",
+   "application_date": "2027-12-11",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "CRA-14",
+   "article": "Άρθρο 14",
+   "title": "Υποχρεώσεις αναφοράς",
+   "description": "Ενεργά εκμεταλλεύσιμες ευπάθειες και σοβαρά περιστατικά: έγκαιρη προειδοποίηση εντός 24 ωρών, κοινοποίηση εντός 72 ωρών, τελική έκθεση στις προθεσμίες του άρθρου.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+   "publication_date": "2024-11-20",
+   "effective_date": "2024-12-10",
+   "application_date": "2026-09-11",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "CRA-ANNEX-I-1",
+   "article": "Παράρτημα I, Μέρος I",
+   "title": "Βασικές απαιτήσεις κυβερνοασφάλειας",
+   "description": "Ασφαλείς προεπιλογές, προστασία εμπιστευτικότητας / ακεραιότητας, ελαχιστοποίηση επιφάνειας επίθεσης, ενημερώσεις ασφαλείας κ.λπ.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+   "publication_date": "2024-11-20",
+   "effective_date": "2024-12-10",
+   "application_date": "2027-12-11",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "CRA-ANNEX-I-2",
+   "article": "Παράρτημα I, Μέρος II",
+   "title": "Χειρισμός ευπαθειών",
+   "description": "Ταυτοποίηση και τεκμηρίωση συστατικών (SBOM), έγκαιρη διόρθωση, έλεγχοι, πολιτική συντονισμένης γνωστοποίησης, διανομή ενημερώσεων.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
+   "publication_date": "2024-11-20",
+   "effective_date": "2024-12-10",
+   "application_date": "2027-12-11",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  }
+ ]
+}

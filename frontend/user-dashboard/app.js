@@ -163,7 +163,7 @@ function initPage() {
     catch { NG.toast(t("common.copy_blocked"), "warn"); }
   }));
   // Highlight the tab of the section in view.
-  const tabs = [...document.querySelectorAll(".tab")];
+  const tabs = [...document.querySelectorAll('.tab[href^="#"]')];
   addEventListener("scroll", () => {
     const ext = $("extension").getBoundingClientRect().top < innerHeight * 0.5;
     tabs.forEach(tab => tab.classList.toggle("active", (tab.getAttribute("href") === "#extension") === ext));

@@ -1,0 +1,280 @@
+"""Compliance API security: authentication, MFA, tenant isolation (IDOR), role permissions, CSRF (Origin),
+mass assignment, the VERIFIED / four-eyes rules, sensitive data and reports. The store is an in-memory fake
+with the same tenant filtering as compliance/store.py (the SQL itself: tests/integration/test_compliance_db.py)."""
+import itertools
+import os
+from datetime import UTC, datetime
+
+import pytest
+
+from security import fastapi_shim
+
+fastapi_shim.install()
+os.environ.setdefault("DATABASE_URL", "postgresql://unused")
+os.environ.setdefault("DATA_ENCRYPTION_KEY", "k" * 48)
+
+from fastapi import HTTPException  # noqa: E402
+
+import auth  # noqa: E402
+from api import routes_compliance as rc  # noqa: E402
+from compliance import evidence as ev  # noqa: E402
+from compliance import store  # noqa: E402
+from security.test_api_endpoints import req  # noqa: E402
+
+ORIGIN = "http://localhost:8000"
+USERS = {  # session token -> user
+    "admin": {"id": 1, "email": "admin@corp.gr", "display_name": "Admin", "role": "admin", "mfa": True},
+    "dpo": {"id": 2, "email": "dpo@corp.gr", "display_name": "DPO", "role": "user", "mfa": True},
+    "sec": {"id": 3, "email": "sec@corp.gr", "display_name": "Sec", "role": "user", "mfa": True},
+    "exec": {"id": 4, "email": "ceo@corp.gr", "display_name": "CEO", "role": "user", "mfa": True},
+    "auditor": {"id": 5, "email": "aud@corp.gr", "display_name": "Aud", "role": "user", "mfa": True},
+    "outsider": {"id": 6, "email": "other@else.gr", "display_name": "Other", "role": "user", "mfa": True},
+    "nomfa": {"id": 7, "email": "nomfa@corp.gr", "display_name": "NoMfa", "role": "user", "mfa": False},
+}
+
+
+class FakeStore:
+    def __init__(self):
+        self.tenants = {"acme": {"id": 1, "slug": "acme", "name": "Acme", "settings": {}},
+                        "other": {"id": 2, "slug": "other", "name": "Other", "settings": {}}}
+        self.members = {(1, 1): {"compliance_admin"}, (1, 2): {"dpo"}, (1, 3): {"security_officer"},
+                        (1, 4): {"executive_readonly"}, (1, 5): {"internal_auditor"}, (1, 7): {"dpo"},
+                        (2, 6): {"compliance_admin"}}
+        self.records, self.evidence, self.statuses = {}, {}, {}
+        self.ids = itertools.count(100)
+
+    def membership(self, slug, user_id):
+        t = self.tenants.get(slug)
+        roles = self.members.get((t["id"], user_id)) if t else None
+        return (t, set(roles)) if roles else None
+
+    # records (tenant-filtered like the SQL)
+    def create_record(self, tid, register, data, state, retention, actor):
+        rid = next(self.ids)
+        self.records[rid] = {"id": rid, "tenant": tid, "register": register, "data": data, "state": state, "version": 1,
+                             "created_by": actor["id"], "created_at": datetime.now(UTC), "updated_by": actor["id"],
+                             "updated_at": datetime.now(UTC), "retention_until": None}
+        return rid
+
+    def get_record(self, tid, rid):
+        r = self.records.get(rid)
+        return r if r and r["tenant"] == tid else None
+
+    def list_records(self, tid, register, limit=500):
+        return [r for r in self.records.values() if r["tenant"] == tid and r["register"] == register]
+
+    def move_record(self, tid, rid, frm, to, actor):
+        r = self.get_record(tid, rid)
+        if not r or r["state"] != frm:
+            return False
+        r["state"] = to
+        return True
+
+    # evidence
+    def create_evidence(self, tid, **kw):
+        eid = next(self.ids)
+        self.evidence[eid] = {"id": eid, "tenant": tid, "author_id": kw["actor"]["id"], "verification": "unverified",
+                              "requirement_id": kw["requirement_id"], "expires_at": None, "body": kw["body"]}
+        return eid
+
+    def get_evidence(self, tid, eid):
+        e = self.evidence.get(eid)
+        if not e or e["tenant"] != tid:
+            return None
+        body = e["body"]
+        at = datetime(2026, 12, 1, tzinfo=UTC)
+        h = ev.content_hash(body)
+        chain = ev.chain_hash(ev.GENESIS, tenant_id=tid, evidence_id=eid, version=1, body_hash=h, author_id=e["author_id"], created_at=at)
+        return {**e, "chain_head": chain, "reviewer_id": None, "versions": [
+            {"version": 1, "body": body, "content_hash": h, "prev_hash": ev.GENESIS, "chain_hash": chain,
+             "created_by": e["author_id"], "created_at": at}]}
+
+    def review_evidence(self, tid, eid, decision, actor):
+        e = self.evidence.get(eid)
+        if not e or e["tenant"] != tid or e["author_id"] == actor["id"]:
+            return False
+        e["verification"] = decision
+        return True
+
+    def verified_evidence(self, tid, requirement_id=None):
+        out = {}
+        for e in self.evidence.values():
+            if e["tenant"] == tid and e["verification"] == "verified" and requirement_id in (None, e["requirement_id"]):
+                out.setdefault(e["requirement_id"], []).append(e)
+        return out
+
+    def set_status(self, tid, rid, version, status, **kw):
+        self.statuses[(tid, rid)] = status
+
+    def is_member(self, tid, uid):
+        return any(t == tid and u == uid for t, u in self.members)
+
+    def member_names(self, tid):
+        return {u["id"]: u["display_name"] for u in USERS.values()}
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeStore()
+    sessions = dict(USERS)
+    monkeypatch.setattr(auth, "session_user", lambda tok: sessions.get(tok))
+    for name in ("membership", "create_record", "get_record", "list_records", "move_record", "create_evidence",
+                 "get_evidence", "review_evidence", "verified_evidence", "set_status", "is_member", "member_names"):
+        monkeypatch.setattr(store, name, getattr(f, name))
+    monkeypatch.setattr(store, "list_evidence", lambda tid, req=None: [])
+    monkeypatch.setattr(store, "statuses", lambda tid: {})
+    monkeypatch.setattr(store, "profile", lambda tid: None)
+    monkeypatch.setattr(store, "applicability", lambda tid: {})
+    monkeypatch.setattr(store, "list_remediations", lambda tid: [])
+    monkeypatch.setattr(store, "record_events", lambda tid, rid: [])
+    import limits
+    monkeypatch.setattr(limits.compliance_rate, "allow", lambda key, cost=1.0, now=None: True)
+    return f
+
+
+def call(fn, *args, who="dpo", method="POST", origin=ORIGIN, path="/api/v1/compliance/x", **kw):
+    return fn(*args, req(method=method, path=path, cookie=who, origin=origin), **kw)
+
+
+def status_of(fn, *args, **kw):
+    with pytest.raises(HTTPException) as exc:
+        call(fn, *args, **kw)
+    return exc.value.status_code
+
+
+PROC = {"title": "Μισθοδοσία", "role": "controller", "purposes": "πληρωμή", "subjects": "εργαζόμενοι",
+        "data_categories": "ταυτότητα, ΙΒΑΝ", "legal_basis": "6.1.c", "legal_basis_reason": "εργατική νομοθεσία",
+        "retention": "10 έτη"}
+
+
+# ------------------------------------------------------------------------------------------ authentication
+def test_no_session_is_401(fake):
+    assert status_of(rc.list_register, "acme", "gdpr_processing", who="nobody", method="GET") == 401
+
+
+def test_mfa_is_required_by_default(fake):
+    assert status_of(rc.list_register, "acme", "gdpr_processing", who="nomfa", method="GET") == 403
+
+
+def test_mfa_can_be_made_optional(fake, monkeypatch):
+    monkeypatch.setenv("COMPLIANCE_MFA", "optional")
+    assert call(rc.list_register, "acme", "gdpr_processing", who="nomfa", method="GET") == {"records": []}
+
+
+# ------------------------------------------------------------------------------------------ tenant isolation
+def test_other_tenant_answers_404_like_missing(fake):
+    assert status_of(rc.list_register, "other", "gdpr_processing", who="dpo", method="GET") == 404
+    assert status_of(rc.list_register, "nope", "gdpr_processing", who="dpo", method="GET") == 404
+
+
+def test_record_of_another_tenant_is_invisible(fake):
+    rid = fake.create_record(2, "gdpr_processing", PROC, "draft", None, USERS["outsider"])
+    assert status_of(rc.get_record, "acme", rid, who="dpo", method="GET") == 404              # IDOR
+    assert status_of(rc.transition, "acme", rid, rc.Move(to="in_review"), who="dpo") == 404
+
+
+def test_evidence_of_another_tenant_cannot_be_verified(fake):
+    eid = fake.create_evidence(2, requirement_id="GDPR-32", body={"summary": "x"}, actor=USERS["outsider"])
+    assert status_of(rc.review_evidence, "acme", eid, rc.EvidenceReview(decision="verified"), who="auditor") == 404
+    assert fake.evidence[eid]["verification"] == "unverified"
+
+
+# ------------------------------------------------------------------------------------------ CSRF / mass assignment
+def test_writes_require_same_origin(fake):
+    body = rc.RecordCreate(data=PROC)
+    assert status_of(rc.create_record, "acme", "gdpr_processing", body, origin=None) == 403
+    assert status_of(rc.create_record, "acme", "gdpr_processing", body, origin="https://evil.example") == 403
+    assert call(rc.create_record, "acme", "gdpr_processing", body)["id"]
+
+
+def test_unknown_fields_are_rejected(fake):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):     # extra="forbid"
+        rc.RecordCreate(data=PROC, tenant_id=2)
+    assert status_of(rc.create_record, "acme", "gdpr_processing", rc.RecordCreate(data={**PROC, "state": "approved"})) == 422
+
+
+# ------------------------------------------------------------------------------------------ permissions
+def test_executive_is_read_only(fake):
+    assert status_of(rc.create_record, "acme", "gdpr_processing", rc.RecordCreate(data=PROC), who="exec") == 403
+    assert status_of(rc.set_status, "acme", "GDPR-32", rc.StatusChange(status="IN_PROGRESS"), who="exec", method="PUT") == 403
+    assert call(rc.list_register, "acme", "gdpr_processing", who="exec", method="GET") == {"records": []}
+
+
+def test_sensitive_register_needs_sensitive_role(fake):
+    assert status_of(rc.list_register, "acme", "gdpr_dsr", who="exec", method="GET") == 403
+    assert status_of(rc.list_register, "acme", "gdpr_dsr", who="auditor", method="GET") == 403
+    assert call(rc.list_register, "acme", "gdpr_dsr", who="dpo", method="GET") == {"records": []}
+
+
+def test_personal_fields_are_encrypted_at_rest_and_masked(fake):
+    data = {"title": "Αίτημα πρόσβασης", "right": "access", "received_at": "2026-12-01T10:00:00Z", "requester_ref": "Γιώργος Κ."}
+    rid = call(rc.create_record, "acme", "gdpr_dsr", rc.RecordCreate(data=data), who="dpo")["id"]
+    assert "Γιώργος" not in str(fake.records[rid]["data"])
+    out = call(rc.get_record, "acme", rid, who="dpo", method="GET")["record"]
+    assert out["data"]["requester_ref"] == "Γιώργος Κ."
+    assert out["deadlines"][0]["key"] == "dsr_response"
+
+
+@pytest.mark.parametrize("purpose", ["employee_performance_evaluation", "behavioral_profiling", "productivity_scoring"])
+def test_employee_profiling_cannot_be_registered(fake, purpose):
+    data = {"title": "x", "category": purpose, "legal_basis": "x", "data_collected": "x", "retention": "x", "access": "x"}
+    assert status_of(rc.create_record, "acme", "gr_monitoring_purposes", rc.RecordCreate(data=data)) == 422
+
+
+# ------------------------------------------------------------------------------------------ four-eyes / VERIFIED
+def test_approval_needs_another_person(fake):
+    rid = call(rc.create_record, "acme", "gdpr_processing", rc.RecordCreate(data=PROC), who="dpo")["id"]
+    call(rc.transition, "acme", rid, rc.Move(to="in_review"), who="dpo")
+    assert status_of(rc.transition, "acme", rid, rc.Move(to="approved"), who="dpo") == 403          # own record
+    assert status_of(rc.transition, "acme", rid, rc.Move(to="approved"), who="sec") == 403          # no legal role
+    call(rc.transition, "acme", rid, rc.Move(to="approved"), who="admin")
+    assert fake.records[rid]["state"] == "approved"
+
+
+def test_verified_requires_verified_evidence_from_someone_else(fake):
+    body = rc.StatusChange(status="VERIFIED")
+    assert status_of(rc.set_status, "acme", "GDPR-32", body, who="auditor", method="PUT") == 409     # no evidence
+    eid = call(rc.create_evidence, "acme", rc.EvidenceCreate(requirement_id="GDPR-32", evidence_type="policy",
+               title="Πολιτική ασφάλειας", body=rc.EvidenceBody(summary="Έγκριση ΔΣ 2026")), who="sec")["id"]
+    assert status_of(rc.review_evidence, "acme", eid, rc.EvidenceReview(decision="verified"), who="sec") == 403   # no verify role
+    call(rc.review_evidence, "acme", eid, rc.EvidenceReview(decision="verified"), who="auditor")
+    assert status_of(rc.set_status, "acme", "GDPR-32", body, who="sec", method="PUT") == 403          # no verify role
+    call(rc.set_status, "acme", "GDPR-32", body, who="auditor", method="PUT")
+    assert fake.statuses[(1, "GDPR-32")] == "VERIFIED"
+
+
+def test_own_evidence_cannot_be_verified(fake):
+    eid = call(rc.create_evidence, "acme", rc.EvidenceCreate(requirement_id="GDPR-32", evidence_type="policy",
+               title="Δικό μου", body=rc.EvidenceBody(summary="x")), who="auditor")["id"]
+    assert status_of(rc.review_evidence, "acme", eid, rc.EvidenceReview(decision="verified"), who="auditor") == 403
+
+
+def test_evidence_must_map_to_a_real_requirement_and_control(fake):
+    bad_req = rc.EvidenceCreate(requirement_id="GDPR-999", evidence_type="policy", title="x y", body=rc.EvidenceBody(summary="x"))
+    assert status_of(rc.create_evidence, "acme", bad_req, who="sec") == 422
+    bad_ctl = rc.EvidenceCreate(requirement_id="GDPR-32", control_id="CTL-DORA-NOPE", evidence_type="policy", title="x y",
+                                body=rc.EvidenceBody(summary="x"))
+    assert status_of(rc.create_evidence, "acme", bad_ctl, who="sec") == 422
+
+
+def test_owner_must_be_a_tenant_member(fake):
+    body = rc.StatusChange(status="IN_PROGRESS", owner_id=6)          # member of the other tenant only
+    assert status_of(rc.set_status, "acme", "GDPR-32", body, who="sec", method="PUT") == 422
+
+
+def test_derived_status_cannot_be_set(fake):
+    assert status_of(rc.set_status, "acme", "GDPR-32", rc.StatusChange(status="EXPIRED"), who="admin", method="PUT") == 409
+
+
+# ------------------------------------------------------------------------------------------ reports
+def test_report_is_an_attachment_with_a_strict_csp(fake, monkeypatch):
+    monkeypatch.setattr(store, "list_evidence", lambda tid, req=None: [])
+    resp = call(rc.report, "acme", "gdpr", "html", who="exec", method="GET")
+    assert resp.headers["content-disposition"].startswith("attachment;")
+    assert "default-src 'none'" in resp.headers["content-security-policy"]
+    assert "ΔΕΝ αποτελεί πιστοποίηση" in resp.body.decode()
+
+
+def test_unknown_report_is_404(fake):
+    assert status_of(rc.report, "acme", "secrets", "csv", who="exec", method="GET") == 404

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+
+<html class="i18n-pending" lang="el">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="#12152e" name="theme-color"/>
+<title data-i18n="compliance.page.title">NexGuard — Κέντρο Συμμόρφωσης</title>
+<link href="/assets/img/favicon.png?v=2.7.0" rel="icon" type="image/png"/>
+<link href="/assets/fonts.css?v=2.7.0" rel="stylesheet"/>
+<link href="/assets/theme.css?v=2.7.0" rel="stylesheet"/>
+<link href="/assets/ui.css?v=2.7.0" rel="stylesheet"/>
+<link href="style.css?v=2.7.0" rel="stylesheet"/>
+</head>
+<body>
+<div aria-hidden="true" class="backdrop"><i class="glow g1"></i><i class="glow g2"></i></div>
+<div class="app cc" id="top">
+<header class="topbar glass">
+<a class="brand" data-i18n-attr="aria-label:compliance.top.home" href="/app/"><img alt="" class="brand-mark" height="40" src="/assets/img/nexguard-mark.webp?v=2.7.0" width="68"/><span class="brand-txt"><span class="wordmark" data-i18n="compliance.top.brand"></span><small data-i18n="compliance.top.sub"></small></span></a>
+<div class="cc-tenant"><label class="sr-only" data-i18n="compliance.top.tenant" for="tenantSelect"></label><select id="tenantSelect"></select><button class="btn btn-sm btn-outline" data-i18n="compliance.top.new_tenant" hidden="" id="newTenantBtn" type="button"></button></div>
+<div class="top-right">
+<span class="user-chip" hidden="" id="userChip"><b id="userName"></b><small id="userRole"></small></span><button class="icon-btn" data-i18n-attr="aria-label:compliance.top.logout;title:compliance.top.logout" hidden="" id="logoutBtn" type="button">⎋</button>
+</div>
+</header>
+<p class="cc-disclaimer glass" data-i18n="compliance.disclaimer" id="disclaimer" role="note"></p>
+<nav aria-label="sections" class="cc-tabs" id="tabs">
+<button class="tab active" data-i18n="compliance.tab.overview" data-tab="overview" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.profile" data-tab="profile" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.requirements" data-tab="requirements" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.registers" data-tab="registers" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.evidence" data-tab="evidence" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.reports" data-tab="reports" type="button"></button>
+<button class="tab" data-i18n="compliance.tab.admin" data-tab="admin" type="button"></button>
+</nav>
+<main aria-live="polite" class="cc-main" id="view"></main>
+<p class="cc-empty glass" data-i18n="compliance.no_tenant" hidden="" id="noTenant"></p>
+</div>
+<script src="app.js?v=2.7.0" type="module"></script>
+</body>
+</html>

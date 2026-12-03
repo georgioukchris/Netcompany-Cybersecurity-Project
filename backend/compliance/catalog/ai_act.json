@@ -1,0 +1,158 @@
+{
+ "framework": "ai_act",
+ "version": "2026.12.1",
+ "published": "2026-12-03",
+ "review_status": "draft",
+ "prepared_by": "NexGuard compliance catalogue (draft, AI-assisted)",
+ "note": "Πρόχειρη τεχνική αποτύπωση (AI-assisted) για οργάνωση της συμμόρφωσης. Δεν αποτελεί νομική ερμηνεία: κάθε απαίτηση χρειάζεται έγκριση από αρμόδιο νομικό / ΥΠΔ (Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου).",
+ "sources": {
+  "eur-lex": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+  "omnibus": "https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2025/0359(COD)"
+ },
+ "requirements": [
+  {
+   "id": "AIA-3.1",
+   "article": "Άρθρο 3(1)",
+   "title": "Ορισμός συστήματος AI",
+   "description": "Εκτίμηση αν ένα σύστημα εμπίπτει στον ορισμό (αυτονομία, συναγωγή εξόδων από εισόδους κ.λπ.) πριν από κάθε περαιτέρω ταξινόμηση.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2025-02-02",
+   "version": 1,
+   "risk": "LOW",
+   "amendments": []
+  },
+  {
+   "id": "AIA-4",
+   "article": "Άρθρο 4",
+   "title": "Γραμματισμός στην AI",
+   "description": "Πάροχοι και φορείς εφαρμογής λαμβάνουν μέτρα ώστε το προσωπικό που χειρίζεται συστήματα AI να έχει επαρκή γραμματισμό.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2025-02-02",
+   "version": 1,
+   "risk": "MEDIUM",
+   "amendments": [],
+   "applies_if": {
+    "any": [
+     {
+      "fact": "uses_ai_systems",
+      "eq": true
+     },
+     {
+      "fact": "places_ai_on_market",
+      "eq": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "AIA-5",
+   "article": "Άρθρο 5",
+   "title": "Απαγορευμένες πρακτικές",
+   "description": "Έλεγχος ότι δεν χρησιμοποιούνται απαγορευμένες πρακτικές (π.χ. αναγνώριση συναισθημάτων στον χώρο εργασίας, εκτός ιατρικών λόγων ή λόγων ασφάλειας).",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2025-02-02",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": [
+    {
+     "by": "Digital Omnibus on AI (διαδικασία 2025/0359(COD))",
+     "note": "Σε ισχύ από 27.07.2026· μετάθεση υποχρεώσεων υψηλού κινδύνου"
+    }
+   ]
+  },
+  {
+   "id": "AIA-6",
+   "article": "Άρθρο 6 και Παράρτημα III",
+   "title": "Ταξινόμηση υψηλού κινδύνου",
+   "description": "Εκτίμηση αν ένα σύστημα είναι υψηλού κινδύνου (ιδίως Παράρτημα III σημ. 4: απασχόληση, διαχείριση εργαζομένων)· τεκμηρίωση της εξαίρεσης του 6(3) όπου επικαλείται.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2027-12-02",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": [
+    {
+     "by": "Digital Omnibus on AI (διαδικασία 2025/0359(COD))",
+     "note": "Σε ισχύ από 27.07.2026· μετάθεση υποχρεώσεων υψηλού κινδύνου"
+    }
+   ]
+  },
+  {
+   "id": "AIA-26",
+   "article": "Άρθρο 26",
+   "title": "Υποχρεώσεις φορέων εφαρμογής συστημάτων υψηλού κινδύνου",
+   "description": "Χρήση σύμφωνα με τις οδηγίες, ανθρώπινη εποπτεία από ικανά πρόσωπα, παρακολούθηση, τήρηση αρχείων καταγραφής, ενημέρωση εργαζομένων πριν από χρήση στον χώρο εργασίας.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2027-12-02",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": [
+    {
+     "by": "Digital Omnibus on AI (διαδικασία 2025/0359(COD))",
+     "note": "Σε ισχύ από 27.07.2026· μετάθεση υποχρεώσεων υψηλού κινδύνου"
+    }
+   ],
+   "applies_if": {
+    "fact": "ai_for_workers",
+    "eq": true
+   }
+  },
+  {
+   "id": "AIA-50",
+   "article": "Άρθρο 50",
+   "title": "Υποχρεώσεις διαφάνειας",
+   "description": "Ενημέρωση ότι ο χρήστης αλληλεπιδρά με σύστημα AI και επισήμανση συνθετικού περιεχομένου, όπου ισχύει.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2026-08-02",
+   "version": 1,
+   "risk": "MEDIUM",
+   "amendments": []
+  },
+  {
+   "id": "AIA-53",
+   "article": "Άρθρο 53",
+   "title": "Υποχρεώσεις παρόχων μοντέλων γενικού σκοπού",
+   "description": "Αφορά τους παρόχους των μοντέλων· ο φορέας εφαρμογής καταγράφει μοντέλο, πάροχο και όρους.",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2025-08-02",
+   "version": 1,
+   "risk": "LOW",
+   "amendments": [],
+   "applies_if": {
+    "fact": "places_ai_on_market",
+    "eq": true
+   }
+  },
+  {
+   "id": "AIA-73",
+   "article": "Άρθρο 73",
+   "title": "Αναφορά σοβαρών περιστατικών",
+   "description": "Οι πάροχοι συστημάτων υψηλού κινδύνου αναφέρουν σοβαρά περιστατικά· οι φορείς εφαρμογής ενημερώνουν τον πάροχο (Άρθρο 26(5)).",
+   "source": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+   "publication_date": "2024-07-12",
+   "effective_date": "2024-08-01",
+   "application_date": "2027-12-02",
+   "version": 1,
+   "risk": "MEDIUM",
+   "amendments": [
+    {
+     "by": "Digital Omnibus on AI (διαδικασία 2025/0359(COD))",
+     "note": "Σε ισχύ από 27.07.2026· μετάθεση υποχρεώσεων υψηλού κινδύνου"
+    }
+   ]
+  }
+ ]
+}

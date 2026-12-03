@@ -26,7 +26,9 @@ GREEK = re.compile(r"[Α-Ωα-ωΆ-ώ]")
 # keys built at run time from server values (status, category …): prefixes, checked with has()
 DYNAMIC_PREFIXES = ("admin.cat.", "admin.window.", "admin.bucket.", "admin.status.", "admin.action.",
                     "admin.users.status.", "admin.users.act.", "admin.users.confirm_", "admin.users.btn_",
-                    "admin.incidents.new_", "admin.incidents.count_", "admin.case.", "admin.users.", "admin.intel.th_")
+                    "admin.incidents.new_", "admin.incidents.count_", "admin.case.", "admin.users.", "admin.intel.th_",
+                    "compliance.status.", "compliance.risk.", "compliance.decision.", "compliance.pending.",
+                    "compliance.verification.")
 
 rel = lambda p: p.relative_to(ROOT).as_posix()  # noqa: E731
 

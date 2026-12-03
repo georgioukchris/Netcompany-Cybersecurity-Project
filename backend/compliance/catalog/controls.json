@@ -1,0 +1,343 @@
+{
+ "version": "2026.12.1",
+ "note": "Έλεγχοι (τεχνικοί και οργανωτικοί). Κάθε έλεγχος δηλώνει ποιες απαιτήσεις εξυπηρετεί· όσοι έχουν `collector` συλλέγουν αυτόματα τεχνικά τεκμήρια από το ίδιο το NexGuard (πάντα ως μη επαληθευμένα).",
+ "controls": [
+  {
+   "id": "CTL-DLP",
+   "type": "technical",
+   "title": "Έλεγχος δεδομένων πριν από κάθε αποστολή σε AI (NO SCAN — NO SEND)",
+   "collector": "dlp_policy",
+   "description": "Σάρωση κάθε prompt / αρχείου, πολιτική ALLOW/REDACT/WARN/BLOCK, αποτυχία κλειστή.",
+   "requirements": [
+    "GDPR-5.1.F",
+    "GDPR-25",
+    "GDPR-32",
+    "NIS2-21",
+    "GDPR-44"
+   ]
+  },
+  {
+   "id": "CTL-PSEUDO",
+   "type": "technical",
+   "title": "Ψευδωνυμοποίηση πριν από τον πάροχο AI",
+   "collector": "pseudonymization",
+   "description": "Αναστρέψιμη αντικατάσταση τιμών ανά αίτημα· ο πάροχος δεν λαμβάνει τις πραγματικές τιμές.",
+   "requirements": [
+    "GDPR-25",
+    "GDPR-32",
+    "GDPR-44",
+    "GDPR-5.1.C"
+   ]
+  },
+  {
+   "id": "CTL-MFA",
+   "type": "technical",
+   "title": "Δύο βημάτων σύνδεση για διαχειριστές",
+   "collector": "admin_mfa",
+   "description": "TOTP + κωδικοί ανάκτησης, υποχρεωτικό για admins.",
+   "requirements": [
+    "GDPR-32",
+    "NIS2-21",
+    "DORA-6"
+   ]
+  },
+  {
+   "id": "CTL-LEDGER",
+   "type": "technical",
+   "title": "Αμετάβλητο ημερολόγιο ελέγχου (hash chain + υπογεγραμμένα checkpoints)",
+   "collector": "ledger",
+   "description": "Κάθε λογοδοτούμενη ενέργεια καταγράφεται χωρίς δυνατότητα αλλαγής.",
+   "requirements": [
+    "GDPR-5.2",
+    "GDPR-24",
+    "NIS2-21",
+    "DORA-6"
+   ]
+  },
+  {
+   "id": "CTL-RETENTION",
+   "type": "technical",
+   "title": "Αυτόματη διαγραφή μετά την περίοδο διατήρησης",
+   "collector": "retention",
+   "description": "Ημερήσια διαγραφή περιστατικών και συμβάντων παλαιότερων της ρυθμισμένης περιόδου.",
+   "requirements": [
+    "GDPR-5.1.E",
+    "GR4624-27"
+   ]
+  },
+  {
+   "id": "CTL-ENCRYPT",
+   "type": "technical",
+   "title": "Κρυπτογράφηση μυστικών και προσωπικών πεδίων σε ηρεμία",
+   "collector": "encryption",
+   "description": "AES-GCM με κλειδί εκτός βάσης· προσωπικά πεδία του Κέντρου Συμμόρφωσης κρυπτογραφημένα.",
+   "requirements": [
+    "GDPR-32",
+    "GDPR-25"
+   ]
+  },
+  {
+   "id": "CTL-SIGNING",
+   "type": "technical",
+   "title": "Υπογεγραμμένες αποφάσεις και πολιτική για το extension",
+   "collector": "signing",
+   "description": "Ed25519· το extension δεν στέλνει τίποτα χωρίς έγκυρη υπογραφή.",
+   "requirements": [
+    "GDPR-32",
+    "CRA-ANNEX-I-1",
+    "NIS2-21"
+   ]
+  },
+  {
+   "id": "CTL-INCIDENTS",
+   "type": "technical",
+   "title": "Ουρά περιστατικών, ειδοποιήσεις και SIEM",
+   "collector": "incidents",
+   "description": "Περιστατικά με τύπους και πλήθη (όχι περιεχόμενο), ειδοποιήσεις, syslog.",
+   "requirements": [
+    "GDPR-33",
+    "NIS2-23",
+    "DORA-17",
+    "AIA-73"
+   ]
+  },
+  {
+   "id": "CTL-SBOM",
+   "type": "technical",
+   "title": "SBOM και έλεγχος εξαρτήσεων",
+   "collector": "sbom",
+   "description": "Απογραφή εγκατεστημένων πακέτων· pip-audit / Trivy στο CI.",
+   "requirements": [
+    "CRA-ANNEX-I-2",
+    "NIS2-21"
+   ]
+  },
+  {
+   "id": "CTL-ROPA",
+   "type": "organisational",
+   "title": "Αρχείο δραστηριοτήτων και εγκεκριμένες νομικές βάσεις",
+   "requirements": [
+    "GDPR-30",
+    "GDPR-6",
+    "GDPR-5.1.B",
+    "GDPR-5.1.A"
+   ]
+  },
+  {
+   "id": "CTL-DSR",
+   "type": "organisational",
+   "title": "Διαδικασία αιτημάτων υποκειμένων με προθεσμίες",
+   "requirements": [
+    "GDPR-12",
+    "GDPR-15",
+    "GDPR-16",
+    "GDPR-17",
+    "GDPR-18",
+    "GDPR-19",
+    "GDPR-20",
+    "GDPR-21",
+    "GDPR-5.1.D"
+   ]
+  },
+  {
+   "id": "CTL-NOTICES",
+   "type": "organisational",
+   "title": "Ενημερώσεις απορρήτου με εκδόσεις",
+   "requirements": [
+    "GDPR-13",
+    "GDPR-12",
+    "EPRIV-5.3",
+    "GR3471-4.5"
+   ]
+  },
+  {
+   "id": "CTL-BREACH",
+   "type": "organisational",
+   "title": "Διαδικασία παραβιάσεων (72 ώρες)",
+   "requirements": [
+    "GDPR-33",
+    "GDPR-34"
+   ]
+  },
+  {
+   "id": "CTL-DPIA",
+   "type": "organisational",
+   "title": "ΕΑΠΔ πριν από επεξεργασία υψηλού κινδύνου",
+   "requirements": [
+    "GDPR-35",
+    "GDPR-36"
+   ]
+  },
+  {
+   "id": "CTL-VENDORS",
+   "type": "organisational",
+   "title": "Εκτελούντες, προμηθευτές και συμβάσεις",
+   "requirements": [
+    "GDPR-28",
+    "GDPR-26",
+    "NIS2-21",
+    "DORA-28",
+    "DORA-30"
+   ]
+  },
+  {
+   "id": "CTL-TRANSFERS",
+   "type": "organisational",
+   "title": "Μητρώο διεθνών διαβιβάσεων",
+   "requirements": [
+    "GDPR-44"
+   ]
+  },
+  {
+   "id": "CTL-DPO",
+   "type": "organisational",
+   "title": "Ορισμός ΥΠΔ",
+   "requirements": [
+    "GDPR-37"
+   ]
+  },
+  {
+   "id": "CTL-CONSENT",
+   "type": "organisational",
+   "title": "Μηχανισμοί συγκατάθεσης και ανάκλησης",
+   "requirements": [
+    "GDPR-7"
+   ]
+  },
+  {
+   "id": "CTL-SPECIAL",
+   "type": "organisational",
+   "title": "Τεκμηρίωση εξαιρέσεων ειδικών κατηγοριών",
+   "requirements": [
+    "GDPR-9",
+    "GR4624-22"
+   ]
+  },
+  {
+   "id": "CTL-NO-PROFILING",
+   "type": "technical",
+   "title": "Καμία αξιολόγηση απόδοσης, προφίλ ή αυτοματοποιημένη απόφαση για εργαζομένους",
+   "description": "Απαγορευμένοι σκοποί στον κώδικα· διερευνήσεις μόνο με εξουσιοδότηση άλλου προσώπου.",
+   "requirements": [
+    "GR4624-27",
+    "GDPR-22",
+    "AIA-5",
+    "AIA-6"
+   ]
+  },
+  {
+   "id": "CTL-EMPLOYEE-TRANSPARENCY",
+   "type": "organisational",
+   "title": "Ενημέρωση εργαζομένων, πολιτική χρήσης AI, αναλογικότητα",
+   "requirements": [
+    "GR4624-27",
+    "GDPR-13",
+    "GDPR-5.1.A",
+    "AIA-26"
+   ]
+  },
+  {
+   "id": "CTL-TERMINAL",
+   "type": "organisational",
+   "title": "Τεκμηρίωση πρόσβασης στον τερματικό εξοπλισμό (extension)",
+   "requirements": [
+    "EPRIV-5.3",
+    "GR3471-4.5",
+    "EPRIV-5.1"
+   ]
+  },
+  {
+   "id": "CTL-RISK",
+   "type": "organisational",
+   "title": "Μητρώο κινδύνων και απογραφή",
+   "requirements": [
+    "NIS2-21",
+    "DORA-6",
+    "DORA-8",
+    "CRA-13"
+   ]
+  },
+  {
+   "id": "CTL-GOVERNANCE",
+   "type": "organisational",
+   "title": "Έγκριση και εποπτεία από τη διοίκηση",
+   "requirements": [
+    "NIS2-20",
+    "DORA-5",
+    "NIS2-3",
+    "GR5160"
+   ]
+  },
+  {
+   "id": "CTL-IR-REPORTING",
+   "type": "organisational",
+   "title": "Στάδια αναφοράς περιστατικών (24 ώρες / 72 ώρες / τελική)",
+   "requirements": [
+    "NIS2-23",
+    "CRA-14",
+    "DORA-19"
+   ]
+  },
+  {
+   "id": "CTL-VULN",
+   "type": "organisational",
+   "title": "Διαχείριση ευπαθειών και συντονισμένη γνωστοποίηση (security.txt)",
+   "requirements": [
+    "NIS2-21",
+    "CRA-ANNEX-I-2",
+    "CRA-14"
+   ]
+  },
+  {
+   "id": "CTL-BCDR",
+   "type": "organisational",
+   "title": "Αντίγραφα, επαναφορά και δοκιμές ανάκαμψης",
+   "requirements": [
+    "NIS2-21",
+    "DORA-11",
+    "DORA-12",
+    "DORA-24"
+   ]
+  },
+  {
+   "id": "CTL-SECURE-DEV",
+   "type": "technical",
+   "title": "Ασφαλής ανάπτυξη (SAST, SCA, secrets, container scan, δοκιμές)",
+   "requirements": [
+    "CRA-ANNEX-I-1",
+    "CRA-13",
+    "NIS2-21"
+   ]
+  },
+  {
+   "id": "CTL-AI-INVENTORY",
+   "type": "organisational",
+   "title": "Μητρώο συστημάτων AI με τεκμηριωμένη ταξινόμηση",
+   "requirements": [
+    "AIA-3.1",
+    "AIA-5",
+    "AIA-6",
+    "AIA-50",
+    "AIA-53"
+   ]
+  },
+  {
+   "id": "CTL-AI-LITERACY",
+   "type": "organisational",
+   "title": "Εκπαίδευση γραμματισμού AI και ασφάλειας",
+   "requirements": [
+    "AIA-4",
+    "NIS2-20"
+   ]
+  },
+  {
+   "id": "CTL-AI-INCIDENTS",
+   "type": "organisational",
+   "title": "Περιστατικά AI και ενημέρωση παρόχου",
+   "requirements": [
+    "AIA-73",
+    "AIA-26"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "framework": "eprivacy",
+ "version": "2026.12.1",
+ "published": "2026-12-03",
+ "review_status": "draft",
+ "prepared_by": "NexGuard compliance catalogue (draft, AI-assisted)",
+ "note": "Πρόχειρη τεχνική αποτύπωση (AI-assisted) για οργάνωση της συμμόρφωσης. Δεν αποτελεί νομική ερμηνεία: κάθε απαίτηση χρειάζεται έγκριση από αρμόδιο νομικό / ΥΠΔ (Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου).",
+ "sources": {
+  "eur-lex": "https://eur-lex.europa.eu/eli/dir/2002/58/oj",
+  "ν. 3471/2006": "https://dpa.gr/sites/default/files/2019-09/%CE%9D3471_06.PDF"
+ },
+ "requirements": [
+  {
+   "id": "EPRIV-5.3",
+   "article": "Οδηγία 2002/58/ΕΚ, άρθρο 5(3)",
+   "title": "Αποθήκευση / πρόσβαση σε πληροφορίες στον τερματικό εξοπλισμό",
+   "description": "Επιτρέπεται μόνο με συγκατάθεση μετά από σαφή ενημέρωση, εκτός αν είναι αυστηρά αναγκαία για υπηρεσία που ζήτησε ρητά ο χρήστης ή για τη μετάδοση επικοινωνίας.",
+   "source": "https://eur-lex.europa.eu/eli/dir/2002/58/oj",
+   "publication_date": "2002-07-31",
+   "effective_date": "2002-07-31",
+   "application_date": "2003-10-31",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": [
+    {
+     "by": "Οδηγία 2009/136/ΕΚ",
+     "note": "Αντικατάσταση του άρθρου 5(3) (απαίτηση συγκατάθεσης)"
+    }
+   ],
+   "applies_if": {
+    "fact": "accesses_terminal_equipment",
+    "eq": true
+   }
+  },
+  {
+   "id": "EPRIV-5.1",
+   "article": "Οδηγία 2002/58/ΕΚ, άρθρο 5(1)",
+   "title": "Απόρρητο των επικοινωνιών",
+   "description": "Προστασία του απορρήτου των επικοινωνιών και των δεδομένων κίνησης σε δημόσια δίκτυα / διαθέσιμες στο κοινό υπηρεσίες.",
+   "source": "https://eur-lex.europa.eu/eli/dir/2002/58/oj",
+   "publication_date": "2002-07-31",
+   "effective_date": "2002-07-31",
+   "application_date": "2003-10-31",
+   "version": 1,
+   "risk": "MEDIUM",
+   "amendments": [],
+   "applies_if": {
+    "fact": "provides_public_ecs",
+    "eq": true
+   }
+  },
+  {
+   "id": "GR3471-4.5",
+   "article": "ν. 3471/2006, άρθρο 4 παρ. 5",
+   "title": "Τερματικός εξοπλισμός — ελληνική ενσωμάτωση",
+   "description": "Αποθήκευση ή πρόσβαση σε πληροφορίες στον τερματικό εξοπλισμό συνδρομητή ή χρήστη επιτρέπεται μόνο με συγκατάθεση μετά από σαφή και εκτενή ενημέρωση, με τις εξαιρέσεις της διάταξης.",
+   "source": "https://dpa.gr/sites/default/files/2019-09/%CE%9D3471_06.PDF",
+   "publication_date": "2006-06-28",
+   "effective_date": "2006-06-28",
+   "application_date": "2006-06-28",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": [
+    {
+     "by": "ν. 4070/2012, άρθρο 170 παρ. 1",
+     "note": "Αντικατάσταση της παρ. 5 του άρθρου 4"
+    }
+   ],
+   "applies_if": {
+    "fact": "accesses_terminal_equipment",
+    "eq": true
+   },
+   "source_ref": "ΦΕΚ Α' 133/28.06.2006"
+  }
+ ]
+}

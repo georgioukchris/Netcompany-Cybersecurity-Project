@@ -27,7 +27,7 @@ async function loadAll() {
 }
 
 function highlightTabs() {
-  const tabs = [...document.querySelectorAll(".tab")];
+  const tabs = [...document.querySelectorAll('.tab[href^="#"]')];
   const spy = new IntersectionObserver(entries => entries.forEach(e => {
     if (e.isIntersecting) tabs.forEach(tab => tab.classList.toggle("active", tab.getAttribute("href") === `#${e.target.id}`));
   }), { rootMargin: "-40% 0px -55% 0px" });

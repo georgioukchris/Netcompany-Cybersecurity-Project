@@ -8,6 +8,11 @@
    ]
   ],
   [
+   "DELETE",
+   "/api/v1/compliance/t/{tenant}/members/{user_id}/{role}",
+   []
+  ],
+  [
    "GET",
    "/.well-known/security.txt",
    []
@@ -190,6 +195,76 @@
   ],
   [
    "GET",
+   "/api/v1/compliance/meta",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/assessments",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/evidence",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/evidence/{evidence_id}",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/members",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/overview",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/profile",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/records/{record_id}",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/registers/{register}",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/remediations",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/reports/{kind}.{fmt}",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/requirements",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/t/{tenant}/requirements/{requirement_id}",
+   []
+  ],
+  [
+   "GET",
+   "/api/v1/compliance/tenants",
+   []
+  ],
+  [
+   "GET",
    "/downloads/ai-shield-{browser}.zip",
    []
   ],
@@ -228,6 +303,11 @@
    [
     "require_admin"
    ]
+  ],
+  [
+   "PATCH",
+   "/api/v1/compliance/t/{tenant}/records/{record_id}",
+   []
   ],
   [
    "POST",
@@ -432,6 +512,91 @@
    "POST",
    "/api/shadow/scan-prompt",
    []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/applicability/decisions/{decision_id}/review",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/applicability/{framework}",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/assessments",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/catalogs/{framework}/review",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/evidence",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/evidence/collect",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/evidence/{evidence_id}/review",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/evidence/{evidence_id}/versions",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/members",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/records/{record_id}/transition",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/registers/{register}",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/remediations",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/t/{tenant}/remediations/{remediation_id}/state",
+   []
+  ],
+  [
+   "POST",
+   "/api/v1/compliance/tenants",
+   []
+  ],
+  [
+   "PUT",
+   "/api/v1/compliance/t/{tenant}/profile",
+   []
+  ],
+  [
+   "PUT",
+   "/api/v1/compliance/t/{tenant}/requirements/{requirement_id}/status",
+   []
+  ],
+  [
+   "PUT",
+   "/api/v1/compliance/t/{tenant}/settings",
+   []
   ]
  ],
  "middlewares": [
@@ -476,6 +641,10 @@
   [
    "/assets",
    "shared"
+  ],
+  [
+   "/compliance",
+   "compliance-center"
   ],
   [
    "/login",

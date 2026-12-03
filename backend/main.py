@@ -27,8 +27,10 @@ import retention
 import security_log
 import signing
 import state
+from compliance import store as compliance_store
 from api import (
     routes_admin,
+    routes_compliance,
     routes_alerts,
     routes_auth,
     routes_downloads,
@@ -59,6 +61,8 @@ def prepare_database(attempts: int = 1) -> bool:
     try:
         init_db(attempts=attempts)
         auth.bootstrap_users()
+        if (n := compliance_store.bootstrap_default_admins()):
+            logger.info("Compliance Center: %s platform admin(s) made Compliance Administrator of the default tenant.", n)
         if (n := mfa.reencrypt_all()):
             logger.info("Encrypted %s stored MFA secret(s) with the current DATA_ENCRYPTION_KEY.", n)
         _schema["ready"] = True
@@ -154,9 +158,10 @@ def _is_page(path: str, prefix: str) -> bool:
 
 @app.middleware("http")
 async def require_login_for_dashboards(request, call_next):
-    """/app (users) and /admin (admins) are served only to a signed-in session; others go to /login."""
+    """/app (users), /admin (admins) and /compliance (members, checked again by every API call) are served
+    only to a signed-in session; others go to /login."""
     path = request.url.path
-    if _is_page(path, "/app") or _is_page(path, "/admin"):
+    if _is_page(path, "/app") or _is_page(path, "/admin") or _is_page(path, "/compliance"):
         user = await run_in_threadpool(session_user_from, request)
         if user is None:
             return RedirectResponse(f"/login/?next={quote(path if path.endswith('/') else path + '/')}", status_code=303)
@@ -219,7 +224,7 @@ app.add_middleware(limits.BodySizeLimitMiddleware)
 # Routers (same paths, dependencies and handlers as before the split).
 for _router_module in (routes_scan, routes_admin, routes_shadow, routes_extension, routes_downloads,
                        routes_auth, routes_users, routes_redirect, routes_honeytokens, routes_alerts, routes_account,
-                       routes_public, routes_policy, routes_metrics):
+                       routes_public, routes_policy, routes_metrics, routes_compliance):
     app.include_router(_router_module.router)
 
 
@@ -236,6 +241,7 @@ FRONTEND_DIR = _find_frontend_dir()
 if FRONTEND_DIR:
     # nexguard.com/ (public website) -> /login -> /app (users) and /admin (admins)
     for mount_path, folder in (("/app", "user-dashboard"), ("/admin", "technical-dashboard"),
+                               ("/compliance", "compliance-center"),
                                ("/login", "login"), ("/assets", "shared"), ("/", "website")):
         if (FRONTEND_DIR / folder).is_dir():
             app.mount(mount_path, StaticFiles(directory=FRONTEND_DIR / folder, html=True), name=folder)

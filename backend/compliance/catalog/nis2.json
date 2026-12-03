@@ -1,0 +1,86 @@
+{
+ "framework": "nis2",
+ "version": "2026.12.1",
+ "published": "2026-12-03",
+ "review_status": "draft",
+ "prepared_by": "NexGuard compliance catalogue (draft, AI-assisted)",
+ "note": "Πρόχειρη τεχνική αποτύπωση (AI-assisted) για οργάνωση της συμμόρφωσης. Δεν αποτελεί νομική ερμηνεία: κάθε απαίτηση χρειάζεται έγκριση από αρμόδιο νομικό / ΥΠΔ (Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου).",
+ "sources": {
+  "eur-lex": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+  "ν. 5160/2024": "ΦΕΚ Α' 195/27.11.2024",
+  "εθνική αρχή": "https://cyber.gov.gr/"
+ },
+ "requirements": [
+  {
+   "id": "NIS2-3",
+   "article": "Άρθρο 3",
+   "title": "Βασικές και σημαντικές οντότητες",
+   "description": "Κατάταξη της οντότητας ως βασικής ή σημαντικής· καθορίζει το καθεστώς εποπτείας.",
+   "source": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2024-10-18",
+   "version": 1,
+   "risk": "MEDIUM",
+   "amendments": []
+  },
+  {
+   "id": "NIS2-20",
+   "article": "Άρθρο 20",
+   "title": "Διακυβέρνηση",
+   "description": "Τα διοικητικά όργανα εγκρίνουν τα μέτρα διαχείρισης κινδύνων, εποπτεύουν την εφαρμογή τους, λογοδοτούν και παρακολουθούν εκπαίδευση.",
+   "source": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2024-10-18",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": []
+  },
+  {
+   "id": "NIS2-21",
+   "article": "Άρθρο 21",
+   "title": "Μέτρα διαχείρισης κινδύνων κυβερνοασφάλειας",
+   "description": "Κατάλληλα και αναλογικά τεχνικά, επιχειρησιακά και οργανωτικά μέτρα, τουλάχιστον όσα απαριθμεί το άρθρο 21(2) (α)–(ι).",
+   "source": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2024-10-18",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "NIS2-23",
+   "article": "Άρθρο 23",
+   "title": "Υποχρεώσεις υποβολής αναφορών",
+   "description": "Για σημαντικά περιστατικά: έγκαιρη προειδοποίηση εντός 24 ωρών, κοινοποίηση εντός 72 ωρών, τελική έκθεση το αργότερο έναν μήνα μετά την κοινοποίηση (και ενδιάμεσες εκθέσεις κατόπιν αιτήματος).",
+   "source": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+   "publication_date": "2022-12-27",
+   "effective_date": "2023-01-16",
+   "application_date": "2024-10-18",
+   "version": 1,
+   "risk": "CRITICAL",
+   "amendments": []
+  },
+  {
+   "id": "GR5160",
+   "article": "ν. 5160/2024",
+   "title": "Εθνική ενσωμάτωση και εθνικό πλαίσιο απαιτήσεων",
+   "description": "Ελληνικός νόμος ενσωμάτωσης της NIS2 και κανονιστικές πράξεις κατ' εξουσιοδότησή του (π.χ. εθνικό πλαίσιο απαιτήσεων κυβερνοασφάλειας). Ειδικότερες απαιτήσεις και προθεσμίες προς επιβεβαίωση από νομικό.",
+   "source": "https://www.et.gr/",
+   "publication_date": "2024-11-27",
+   "effective_date": "2024-11-27",
+   "application_date": "2024-11-27",
+   "version": 1,
+   "risk": "HIGH",
+   "amendments": [
+    {
+     "by": "ν. 5256/2025",
+     "note": "Τροποποιήσεις — προς έλεγχο"
+    }
+   ],
+   "source_ref": "ΦΕΚ Α' 195/27.11.2024"
+  }
+ ]
+}
