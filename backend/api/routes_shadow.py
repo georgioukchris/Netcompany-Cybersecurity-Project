@@ -210,6 +210,34 @@ def _without_text(request: ShadowFileScanRequest, client: access.InstallClient, 
             "forward_allowed": request.confirm_warning, "upload_original": request.confirm_warning}
 
 
+def _too_large() -> HTTPException:
+    return HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+
+
+def _inspect_upload(request: ShadowFileScanRequest, client: access.InstallClient) -> dict:
+    """Decode and inspect the upload: the extracted content, or the BLOCK answer for a file that cannot be
+    inspected. Size checked on the encoded length first (no allocation); decoded only while holding a file
+    slot, so concurrent large uploads cannot multiply memory use; the bytes are dropped right after."""
+    if len(request.content_base64) > (file_scan.MAX_FILE_BYTES * 4) // 3 + 4:
+        raise _too_large()
+    data = b""
+    try:
+        with limits.file_gate.slot():
+            try:
+                data = base64.b64decode(request.content_base64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).") from exc
+            if len(data) > file_scan.MAX_FILE_BYTES:
+                raise _too_large()
+            return file_scan.inspect_file(data, request.filename)
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
+    except file_scan.FileInspectionError as exc:
+        return _uninspectable(exc, len(data), request, client)
+    finally:
+        del data
+
+
 def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: access.InstallClient) -> dict:
     """DLP for ANY file attached on ChatGPT / Gemini / Claude, with the same rules as prompts.
 
@@ -222,31 +250,13 @@ def _scan_file(request: ShadowFileScanRequest, http_request: Request, client: ac
     Anything that cannot be inspected completely is blocked and logged (NO SCAN - NO SEND).
     """
     enforce_rate(limits.file_rate, client, http_request)
-    # Size check on the encoded length first (no allocation), then decode only while holding a
-    # file slot, so concurrent large uploads cannot multiply memory use.
-    if len(request.content_base64) > (file_scan.MAX_FILE_BYTES * 4) // 3 + 4:
-        raise HTTPException(status_code=413, detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
     base = {"provider": request.provider_key, "team_label": client.team, "incident_id": None,
             "findings": [], "entities": [], "text": None, "rules": [], "block_types": [],
             "warn_types": [], "redact_types": [], "redact_token_types": [], "pages": None, "kind": None,
             "redirect": None}
-    data = b""
-    try:
-        with limits.file_gate.slot():
-            try:
-                data = base64.b64decode(request.content_base64, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="Μη έγκυρο περιεχόμενο αρχείου (base64).") from exc
-            if len(data) > file_scan.MAX_FILE_BYTES:
-                raise HTTPException(status_code=413,
-                                    detail=f"Το αρχείο ξεπερνά τα {file_scan.MAX_FILE_BYTES // (1024 * 1024)} MB.")
-            extracted = file_scan.inspect_file(data, request.filename)
-    except limits.Busy as exc:
-        raise HTTPException(status_code=503, detail="Ο έλεγχος αρχείων είναι απασχολημένος. Δοκίμασε ξανά σε λίγο.") from exc
-    except file_scan.FileInspectionError as exc:
-        return {**base, **_uninspectable(exc, len(data), request, client)}
-    finally:
-        del data
+    extracted = _inspect_upload(request, client)
+    if "action" in extracted:                                 # could not be inspected: already BLOCKed
+        return {**base, **extracted}
     kind, text = extracted["kind"], extracted.get("text") or ""
     content_type = incident_content_type(kind)
     if not text.strip():

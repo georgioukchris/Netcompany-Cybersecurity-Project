@@ -89,10 +89,50 @@ def chat_safe_rewrite(messages: list, all_entities: list[dict], rules: dict | No
     return safe_rewrite.build_safe_rewrite(messages[-1].content, per[-1], scan_in_context)
 
 
+def _pseudonymize_context(messages, entities: list[dict], vault: Vault) -> tuple[list[dict], dict | None]:
+    """(outgoing messages, first value that is still visible). One vault for the whole request, so the same
+    person / AFM / account gets the same token in every message of the context."""
+    per_message = split_entities(entities, [len(m.content) for m in messages])
+    outgoing = [{"role": m.role, "content": pseudonymize(m.content, local, vault) if local else m.content}
+                for m, local in zip(messages, per_message, strict=True)]
+    # NO SCAN - NO SEND: no value that had to be hidden may still be in the outgoing text.
+    for message, local, out in zip(messages, per_message, outgoing, strict=True):
+        for e in local:
+            value = message.content[e["start"]:e["end"]].strip()
+            if len(value) >= 4 and value in out["content"]:
+                return outgoing, e
+    return outgoing, None
+
+
+def _ask_provider(provider: str, model: str | None, outgoing: list[dict]) -> str:
+    try:
+        return ai_chat(provider, model, outgoing)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except limits.Busy as exc:
+        raise HTTPException(status_code=503, detail="Το AI είναι απασχολημένο αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.") from exc
+    except Exception as exc:  # any provider SDK error: 502 with a safe message
+        logger.exception("AI provider request failed")
+        message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
+        raise HTTPException(status_code=502, detail=message) from exc
+
+
+def _guard_answer(answer: str, rules: dict, vault: Vault) -> tuple[str, dict]:
+    """Scan the provider's answer (still with tokens) for NEW sensitive data the model produced itself and
+    mask it irreversibly (or withhold a BLOCK-level answer); then restore the user's own values (this is the
+    gateway's own page, not a third-party AI site). Returns (answer for the user, scan of the answer)."""
+    response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
+    if evaluate_policy(response_scan["findings"], rules)["action"] == "BLOCK":
+        answer = "Η απάντηση αποκλείστηκε από το NexGuard επειδή περιείχε ευαίσθητα δεδομένα."
+    else:
+        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"], rules))
+    return restore(answer, vault), response_scan
+
+
 @router.post("/api/chat", dependencies=[Depends(require_user)])
 def chat(request: ChatRequest, http_request: Request):
-    user = session_user_from(http_request)
-    client = access.client_from_session(user)
+    """Secure AI Chat: scan the whole context -> policy -> pseudonymise -> provider -> guard the answer."""
+    client = access.client_from_session(session_user_from(http_request))
     if client is None:
         raise HTTPException(status_code=401, detail="Απαιτείται σύνδεση.")
     enforce_rate(limits.scan_rate, client, http_request)
@@ -116,53 +156,20 @@ def chat(request: ChatRequest, http_request: Request):
             "findings": scan_result["findings"], "reply": None,
             "safe_rewrite": chat_safe_rewrite(request.messages, scan_result["all_entities"], rules) if action == "BLOCK" else None,
         }
-
-    # Reversible pseudonymization: one in-memory vault for the whole request, so the
-    # same person/AFM/account gets the same token in every message of the context.
     vault = Vault()
-    per_message = split_entities(scan_result["entities"], [len(m.content) for m in request.messages])
-    outgoing = []
-    for message, local in zip(request.messages, per_message, strict=True):
-        content = pseudonymize(message.content, local, vault) if local else message.content
-        outgoing.append({"role": message.role, "content": content})
-    # NO SCAN - NO SEND: verify that no value that had to be hidden is still in the outgoing text.
-    for message, local, out in zip(request.messages, per_message, outgoing, strict=True):
-        for e in local:
-            value = message.content[e["start"]:e["end"]].strip()
-            if len(value) >= 4 and value in out["content"]:
-                security_log.event("pseudonymization_failed", client=client.audit_id, type=e["type"])
-                return {"status": "blocked", "incident_id": incident["id"], "action": "BLOCK", "risk": "HIGH",
-                        "reason": "Η ψευδωνυμοποίηση δεν ολοκληρώθηκε με ασφάλεια. Το μήνυμα δεν στάλθηκε.",
-                        "findings": scan_result["findings"], "reply": None}
-
-    try:
-        answer = ai_chat(provider, request.model, outgoing)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except limits.Busy as exc:
-        raise HTTPException(status_code=503, detail="Το AI είναι απασχολημένο αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.") from exc
-    except Exception as exc:  # any provider SDK error: 502 with a safe message
-        logger.exception("AI provider request failed")
-        message = str(exc)[:300] if _DEBUG else "Ο AI provider δεν ήταν διαθέσιμος. Έλεγξε το API key, τα όρια χρήσης και τη σύνδεση."
-        raise HTTPException(status_code=502, detail=message) from exc
-
-    # Scan provider output (still containing tokens) for NEW sensitive data the model
-    # produced itself; mask that irreversibly. Then restore the user's own values
-    # (this is the gateway's own page, not a third-party AI site).
-    response_scan = guarded_scan(answer[:limits.MAX_SCAN_REQUEST_CHARS])
-    response_policy = evaluate_policy(response_scan["findings"], rules)
-    if response_policy["action"] == "BLOCK":
-        answer = "Η απάντηση αποκλείστηκε από το NexGuard επειδή περιείχε ευαίσθητα δεδομένα."
-    else:
-        answer = mask_text(answer[:limits.MAX_SCAN_REQUEST_CHARS], redact_entities(response_scan["entities"], rules))
-    answer = restore(answer, vault)
-
+    outgoing, leaked = _pseudonymize_context(request.messages, scan_result["entities"], vault)
+    if leaked is not None:
+        security_log.event("pseudonymization_failed", client=client.audit_id, type=leaked["type"])
+        return {"status": "blocked", "incident_id": incident["id"], "action": "BLOCK", "risk": "HIGH",
+                "reason": "Η ψευδωνυμοποίηση δεν ολοκληρώθηκε με ασφάλεια. Το μήνυμα δεν στάλθηκε.",
+                "findings": scan_result["findings"], "reply": None}
+    answer, response_scan = _guard_answer(_ask_provider(provider, request.model, outgoing), rules, vault)
     return {
-        "status":"ok", "incident_id":incident["id"],
-        "action":action, "risk":policy["risk"],
-        "reason":policy["reason"], "findings":scan_result["findings"],
-        "rules":policy["rules"],
-        "reply":answer,
-        "pseudonymized_count":len(vault),
-        "response_findings":response_scan["findings"],
+        "status": "ok", "incident_id": incident["id"],
+        "action": action, "risk": policy["risk"],
+        "reason": policy["reason"], "findings": scan_result["findings"],
+        "rules": policy["rules"],
+        "reply": answer,
+        "pseudonymized_count": len(vault),
+        "response_findings": response_scan["findings"],
     }
