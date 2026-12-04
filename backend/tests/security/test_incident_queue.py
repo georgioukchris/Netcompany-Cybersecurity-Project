@@ -108,7 +108,7 @@ def test_one_persons_incidents_only_under_an_authorised_investigation(monkeypatc
     expect_status(lambda: parse_filters(person="x" * 201), 422)
     calls, events = [], []
     monkeypatch.setattr(routes_admin, "search_incidents", lambda f, limit, offset, triage: calls.append(f) or ([], 0))
-    monkeypatch.setattr(routes_admin, "incident_stats", lambda: {})
+    monkeypatch.setattr(routes_admin, "incident_stats", dict)
     monkeypatch.setattr(routes_admin.security_log, "event", lambda name, **kw: events.append((name, kw)))
     monkeypatch.setattr(routes_admin.compliance_store, "investigation_for_person", lambda p: None)
     expect_status(lambda: routes_admin.admin_incidents(req(method="GET"), person="team:Finance"), 403)
