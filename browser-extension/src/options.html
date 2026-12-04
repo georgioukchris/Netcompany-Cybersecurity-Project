@@ -6,7 +6,7 @@
 <!-- Trusted Types on top of the manifest CSP: no script on this page may turn a string into HTML (it builds
      DOM nodes only). In a <meta> so the shared manifest stays valid in every browser. -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'">
-<title data-i18n="page_07"></title>
+<title data-i18n="settings_page_title"></title>
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -15,65 +15,65 @@
 <div class="app">
   <header class="top glass">
     <div class="brand"><span class="orb"></span><div><b>NEX<em>GUARD</em></b><small>BROWSER EXTENSION · <span id="version">v—</span></small></div></div>
-    <div class="overall" id="overall"><i></i><span data-i18n="page_08"></span></div>
+    <div class="overall" id="overall"><i></i><span data-i18n="settings_page_checking_status"></span></div>
   </header>
 
   <!-- live status -->
-  <section class="status-grid" data-i18n-attr="aria-label:page_01">
+  <section class="status-grid" data-i18n-attr="aria-label:settings_page_status">
     <div class="tile glass" id="stBackend"><span class="ico i1">⇄</span><div><small>Backend</small><b>—</b><em></em></div></div>
-    <div class="tile glass" id="stToken"><span class="ico i2">🔑</span><div><small data-i18n="page_09"></small><b>—</b><em></em></div></div>
+    <div class="tile glass" id="stToken"><span class="ico i2">🔑</span><div><small data-i18n="settings_page_enrolment"></small><b>—</b><em></em></div></div>
     <div class="tile glass" id="stGuard"><span class="ico i3">🛡</span><div><small>Prompt Guard</small><b>—</b><em></em></div></div>
-    <div class="tile glass" id="stVault"><span class="ico i4">⛁</span><div><small data-i18n="page_10"></small><b>—</b><em></em></div></div>
+    <div class="tile glass" id="stVault"><span class="ico i4">⛁</span><div><small data-i18n="vault_heading"></small><b>—</b><em></em></div></div>
   </section>
 
   <div class="cols">
     <div class="col">
       <!-- connection -->
       <form class="card glass" id="settingsForm" autocomplete="off">
-        <div class="card-head"><div><div class="eyebrow" data-i18n="page_11"></div><h2 data-i18n="page_12"></h2></div>
-          <button type="button" class="btn ghost" id="testBtn" data-i18n="page_13"></button></div>
+        <div class="card-head"><div><div class="eyebrow" data-i18n="settings_page_section_connection"></div><h2 data-i18n="settings_page_local_backend"></h2></div>
+          <button type="button" class="btn ghost" id="testBtn" data-i18n="settings_page_check_connection"></button></div>
 
         <label for="apiBase">API Base URL</label>
         <input id="apiBase" type="url" placeholder="http://localhost:8000" required>
 
-        <label for="enrollCode"><span data-i18n="page_47"></span> <span class="muted" data-i18n="page_14"></span></label>
+        <label for="enrollCode"><span data-i18n="settings_page_enrol_code"></span> <span class="muted" data-i18n="settings_page_code_hint"></span></label>
         <div class="with-btn">
           <input id="enrollCode" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40">
-          <button type="button" class="btn primary" id="enrollBtn" data-i18n="page_15"></button>
+          <button type="button" class="btn primary" id="enrollBtn" data-i18n="settings_page_enrol_button"></button>
         </div>
-        <p class="note" id="identityNote" data-i18n="page_16"></p>
+        <p class="note" id="identityNote" data-i18n="settings_identity_note"></p>
 
         <div class="test-out" id="testOut" hidden></div>
       </form>
 
       <!-- protection -->
       <section class="card glass">
-        <div class="card-head"><div><div class="eyebrow" data-i18n="page_17"></div><h2>Prompt Guard</h2></div></div>
+        <div class="card-head"><div><div class="eyebrow" data-i18n="settings_page_section_protection"></div><h2>Prompt Guard</h2></div></div>
         <ul class="privacy">
-          <li><b data-i18n="page_18"></b> <span data-i18n="page_48"></span></li>
-          <li data-i18n="page_19"></li>
-          <li data-i18n="page_20"></li>
-          <li data-i18n="page_21"></li>
+          <li><b data-i18n="settings_page_mandatory_label"></b> <span data-i18n="settings_page_mandatory_note"></span></li>
+          <li data-i18n="settings_page_what_is_checked"></li>
+          <li data-i18n="settings_page_no_scan_no_send"></li>
+          <li data-i18n="settings_page_pseudonyms_only"></li>
         </ul>
         <div class="sites">
           <div class="site"><span class="logo s1">C</span><div><b>ChatGPT</b><small>chatgpt.com · chat.openai.com</small></div></div>
           <div class="site"><span class="logo s2">G</span><div><b>Gemini</b><small>gemini.google.com</small></div></div>
           <div class="site"><span class="logo s3">A</span><div><b>Claude</b><small>claude.ai</small></div></div>
-          <div class="site"><span class="logo s1">M</span><div><b>Copilot · Perplexity · DeepSeek · Mistral</b><small data-i18n="page_22"></small></div></div>
+          <div class="site"><span class="logo s1">M</span><div><b>Copilot · Perplexity · DeepSeek · Mistral</b><small data-i18n="settings_page_covered_sites"></small></div></div>
         </div>
       </section>
 
       <!-- vault & privacy -->
       <section class="card glass">
-        <div class="card-head"><div><div class="eyebrow" data-i18n="page_23"></div><h2 data-i18n="page_24"></h2></div>
-          <button type="button" class="btn danger" id="clearVaultBtn" data-i18n="page_25"></button></div>
-        <p class="note" data-i18n="page_26"></p>
-        <div class="token-list" id="vaultTokens"><span class="muted" data-i18n="page_27"></span></div>
+        <div class="card-head"><div><div class="eyebrow" data-i18n="section_privacy"></div><h2 data-i18n="vault_heading"></h2></div>
+          <button type="button" class="btn danger" id="clearVaultBtn" data-i18n="settings_page_vault_clear"></button></div>
+        <p class="note" data-i18n="settings_page_vault_note"></p>
+        <div class="token-list" id="vaultTokens"><span class="muted" data-i18n="list_empty"></span></div>
         <ul class="privacy">
-          <li data-i18n="page_28"></li>
-          <li data-i18n="page_29"></li>
-          <li data-i18n="page_30"></li>
-          <li data-i18n="page_31"></li>
+          <li data-i18n="settings_page_privacy_radar"></li>
+          <li data-i18n="settings_page_privacy_guard"></li>
+          <li data-i18n="settings_page_privacy_files"></li>
+          <li data-i18n="settings_page_privacy_values"></li>
         </ul>
       </section>
     </div>
@@ -81,37 +81,37 @@
     <div class="col">
       <!-- policy preview -->
       <section class="card glass hl">
-        <div class="card-head"><div><div class="eyebrow" data-i18n="page_32"></div><h2 data-i18n="page_33"></h2></div></div>
-        <p class="note" data-i18n="page_34"></p>
+        <div class="card-head"><div><div class="eyebrow" data-i18n="settings_page_section_policy_test"></div><h2 data-i18n="settings_page_policy_test_title"></h2></div></div>
+        <p class="note" data-i18n="settings_page_policy_test_note"></p>
         <div class="chips samples" id="samples">
-          <button type="button" data-i18n-attr="data-s:page_02">🛑 Password</button>
-          <button type="button" data-i18n-attr="data-s:page_03" data-i18n="page_35"></button>
-          <button type="button" data-i18n-attr="data-s:page_04" data-i18n="page_36"></button>
-          <button type="button" data-i18n-attr="data-s:page_05" data-i18n="page_37"></button>
+          <button type="button" data-i18n-attr="data-s:settings_page_sample_secret">🛑 Password</button>
+          <button type="button" data-i18n-attr="data-s:settings_page_sample_health" data-i18n="settings_page_sample_health_label"></button>
+          <button type="button" data-i18n-attr="data-s:settings_page_sample_afm_email" data-i18n="settings_page_sample_afm_label"></button>
+          <button type="button" data-i18n-attr="data-s:settings_page_sample_name" data-i18n="settings_page_sample_name_label"></button>
         </div>
-        <textarea id="previewText" rows="5" maxlength="5000" data-i18n-attr="placeholder:page_06"></textarea>
-        <div class="row-end"><span class="muted" id="previewCount">0 / 5.000</span><button type="button" class="btn primary" id="previewBtn" data-i18n="page_38"></button></div>
+        <textarea id="previewText" rows="5" maxlength="5000" data-i18n-attr="placeholder:settings_page_test_placeholder"></textarea>
+        <div class="row-end"><span class="muted" id="previewCount">0 / 5.000</span><button type="button" class="btn primary" id="previewBtn" data-i18n="settings_page_check_text"></button></div>
         <div class="preview" id="previewOut" hidden>
           <div class="verdict" id="pvVerdict"></div>
           <p class="pv-reason" id="pvReason"></p>
           <div class="pv-rules" id="pvRules"></div>
-          <div class="pv-sent"><small id="pvSentLabel" data-i18n="page_39"></small><pre id="pvSent"></pre></div>
+          <div class="pv-sent"><small id="pvSentLabel" data-i18n="settings_ai_would_receive"></small><pre id="pvSent"></pre></div>
         </div>
       </section>
 
       <!-- policy matrix -->
       <section class="card glass">
-        <div class="card-head"><div><div class="eyebrow" data-i18n="page_40"></div><h2 data-i18n="page_41"></h2></div></div>
-        <p class="note" data-i18n="page_42"></p>
-        <div class="policy" id="policyRows"><p class="muted" data-i18n="page_43"></p></div>
+        <div class="card-head"><div><div class="eyebrow" data-i18n="settings_page_section_policy"></div><h2 data-i18n="settings_page_actions_per_category"></h2></div></div>
+        <p class="note" data-i18n="settings_page_policy_note"></p>
+        <div class="policy" id="policyRows"><p class="muted" data-i18n="settings_page_policy_sign_in"></p></div>
       </section>
     </div>
   </div>
 </div>
 
 <div class="savebar" id="savebar" hidden>
-  <span id="saveMsg" data-i18n="page_44"></span>
-  <div><button type="button" class="btn ghost" id="revertBtn" data-i18n="page_45"></button><button type="submit" form="settingsForm" class="btn pill" id="saveBtn" data-i18n="page_46"></button></div>
+  <span id="saveMsg" data-i18n="settings_page_unsaved"></span>
+  <div><button type="button" class="btn ghost" id="revertBtn" data-i18n="settings_page_undo"></button><button type="submit" form="settingsForm" class="btn pill" id="saveBtn" data-i18n="settings_page_save"></button></div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 

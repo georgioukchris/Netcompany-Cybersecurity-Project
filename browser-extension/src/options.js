@@ -27,7 +27,7 @@ function toast(text, kind = "ok") {
 }
 async function bg(message) {
   const res = await api.runtime.sendMessage(message);
-  if (!res || res.error) throw new Error(res?.error || msg("options_01"));
+  if (!res || res.error) throw new Error(res?.error || msg("settings_extension_no_answer"));
   return res;
 }
 
@@ -53,9 +53,9 @@ $("revertBtn").onclick = () => { $("apiBase").value = saved.apiBase; updateSaveb
 $("settingsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const s = current();
-  if (!/^https?:\/\/[^\s/]+/.test(s.apiBase)) return toast(msg("options_02"), "bad");
+  if (!/^https?:\/\/[^\s/]+/.test(s.apiBase)) return toast(msg("settings_api_base_invalid"), "bad");
   if (!s.apiBase.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(s.apiBase)) {
-    return toast(msg("options_03"), "bad");
+    return toast(msg("settings_https_required"), "bad");
   }
   // A company server (https) needs the browser's permission for that address. It must be asked
   // first, while the click still counts as the user's own action (browsers require that).
@@ -63,26 +63,26 @@ $("settingsForm").addEventListener("submit", async e => {
     const origins = [`${new URL(s.apiBase).origin}/*`];
     let granted = false;
     try { granted = await api.permissions.request({ origins }); } catch { granted = false; }
-    if (!granted) return toast(msg("options_04"), "bad");
+    if (!granted) return toast(msg("settings_permission_needed"), "bad");
   }
   await api.storage.local.set({ settings: { apiBase: s.apiBase } });
   try { await api.runtime.sendMessage({ type: "AI_SHIELD_SETTINGS_UPDATED" }); } catch { /* worker wakes later */ }
   saved = { apiBase: s.apiBase }; updateSavebar();
-  toast(msg("options_05"));
+  toast(msg("settings_saved"));
   await refreshStatus();
 });
 
 // ------------------------------ enrolment ------------------------------
 $("enrollBtn").onclick = async () => {
   const code = $("enrollCode").value.trim();
-  if (!/^[A-Za-z0-9]{4}(-?[A-Za-z0-9]{4}){3}$/.test(code)) return toast(msg("options_06"), "bad");
+  if (!/^[A-Za-z0-9]{4}(-?[A-Za-z0-9]{4}){3}$/.test(code)) return toast(msg("settings_enrol_code_format"), "bad");
   $("enrollBtn").disabled = true;
   try {
     const r = await bg({ type: "AI_SHIELD_ENROLL", code });
     $("enrollCode").value = "";
-    toast(msg("options_07", r.team));
+    toast(msg("settings_enrolled_ok", r.team));
     await refreshStatus();
-  } catch (e) { toast(msg("options_08", e.message), "bad"); }
+  } catch (e) { toast(msg("settings_enrol_failed", e.message), "bad"); }
   finally { $("enrollBtn").disabled = false; }
 };
 
@@ -95,26 +95,26 @@ async function refreshStatus() {
   let st;
   try { st = await bg({ type: "AI_SHIELD_STATUS" }); } catch (e) { st = { backend: false, enrolled: false, error: e.message }; }
   tile("stBackend", st.backend ? "ok" : "bad", st.backend ? "Online" : "Offline", st.backend ? (st.apiBase || "").replace(/^https?:\/\//, "") : (st.error || ""));
-  if (st.enrolled) tile("stToken", "ok", msg("options_09"), msg("options_10", st.team || "—", st.expiresAt ? msg("options_11", new Date(st.expiresAt).toLocaleDateString("el-GR")) : ""));
-  else tile("stToken", "bad", msg("options_12"), st.invalidReason || msg("options_13"));
-  const signed = { signed: msg("options_14"), invalid: msg("options_15"), unsigned: msg("options_16") };
-  tile("stGuard", st.enrolled ? (st.integrity === "invalid" ? "bad" : "ok") : "warn", msg("options_17"),
-       st.enrolled ? msg("options_18", signed[st.integrity] || "") : msg("options_19"));
+  if (st.enrolled) tile("stToken", "ok", msg("settings_enrolled"), msg("settings_team_line", st.team || "—", st.expiresAt ? msg("settings_expiry_note", new Date(st.expiresAt).toLocaleDateString("el-GR")) : ""));
+  else tile("stToken", "bad", msg("settings_not_enrolled"), st.invalidReason || msg("settings_enrol_hint"));
+  const signed = { signed: msg("settings_signed_decisions"), invalid: msg("settings_signature_invalid"), unsigned: msg("settings_server_unsigned") };
+  tile("stGuard", st.enrolled ? (st.integrity === "invalid" ? "bad" : "ok") : "warn", msg("settings_mandatory"),
+       st.enrolled ? msg("settings_checked_every_send", signed[st.integrity] || "") : msg("settings_nothing_without_enrol"));
   $("identityNote").textContent = st.enrolled
-    ? msg("options_20", st.installUid || "", st.team || "—")
-    : msg("options_21");
+    ? msg("settings_install_line", st.installUid || "", st.team || "—")
+    : msg("settings_identity_note");
   const o = $("overall"); o.className = "overall";
   let summary;
-  if (!st.backend) { o.classList.add("bad"); summary = msg("options_22"); }
-  else if (!st.enrolled) { o.classList.add("bad"); summary = msg("options_23"); }
-  else { o.classList.add("ok"); summary = msg("options_24", st.team || "—"); }
+  if (!st.backend) { o.classList.add("bad"); summary = msg("settings_status_backend_down"); }
+  else if (!st.enrolled) { o.classList.add("bad"); summary = msg("settings_status_needs_enrol"); }
+  else { o.classList.add("ok"); summary = msg("settings_status_protected", st.team || "—"); }
   o.querySelector("span").textContent = summary;
   if (st.backend && st.enrolled) {
     try { renderPolicy((await bg({ type: "AI_SHIELD_POLICY_ROWS" })).rows || []); } catch { /* shown as empty */ }
   }
 }
 $("testBtn").onclick = async () => {
-  const out = $("testOut"); out.hidden = false; out.textContent = msg("options_25");
+  const out = $("testOut"); out.hidden = false; out.textContent = msg("settings_checking");
   await refreshStatus();
   out.textContent = $("overall").querySelector("span").textContent;
 };
@@ -128,7 +128,7 @@ function renderPolicy(rows) {
     types.append(...(r.type_labels || r.types).map(t => el("span", "", t)));
     row.append(head, types, el("p", "", r.why));
     return row;
-  }) : [el("p", "muted", msg("options_26"))]));
+  }) : [el("p", "muted", msg("settings_no_policy"))]));
 }
 
 // ------------------------------ preview ------------------------------
@@ -141,7 +141,7 @@ $("samples").addEventListener("click", e => {
 });
 $("previewBtn").onclick = async () => {
   const text = $("previewText").value.trim();
-  if (!text) return toast(msg("options_27"), "bad");
+  if (!text) return toast(msg("settings_test_needs_text"), "bad");
   $("previewBtn").disabled = true;
   try {
     const d = await bg({ type: "AI_SHIELD_POLICY_PREVIEW", prompt: text });
@@ -152,18 +152,18 @@ $("previewBtn").onclick = async () => {
       `${x.label} · ${x.action === "WARN_REDACT" ? "WARN + REDACT" : x.action}`, { title: x.type })));
     const pre = $("pvSent"); pre.classList.toggle("blocked", d.action === "BLOCK");
     if (d.action === "BLOCK") {
-      $("pvSentLabel").textContent = msg("options_28");
+      $("pvSentLabel").textContent = msg("settings_ai_would_receive");
       const rw = d.safe_rewrite;
-      pre.textContent = msg("options_29")
-        + (rw && rw.text ? msg("options_30", (rw.removed || []).map(r => r.label).join(", "), rw.text) : "");
+      pre.textContent = msg("settings_test_blocked")
+        + (rw && rw.text ? msg("settings_test_safe_version", (rw.removed || []).map(r => r.label).join(", "), rw.text) : "");
     } else {
       // Same engine as the real send, on a throwaway vault (nothing is stored).
       const p = globalThis.AIShieldPseudo.pseudonymize(globalThis.AIShieldPseudo.newVault(), text, d.entities || []);
-      $("pvSentLabel").textContent = d.action === "WARN" ? msg("options_31") : msg("options_32");
+      $("pvSentLabel").textContent = d.action === "WARN" ? msg("settings_ai_would_receive_after_confirm") : msg("settings_ai_would_receive");
       // Pseudonyms highlighted: text pieces and <mark> elements, never markup from the text.
       pre.replaceChildren(...p.text.split(/(\[[A-Z_]+_\d{3}\])/).map((piece, i) => i % 2 ? el("mark", "", piece) : document.createTextNode(piece)));
     }
-  } catch (err) { toast(msg("options_33", err.message), "bad"); }
+  } catch (err) { toast(msg("settings_test_failed", err.message), "bad"); }
   finally { $("previewBtn").disabled = false; }
 };
 
@@ -171,17 +171,17 @@ $("previewBtn").onclick = async () => {
 async function refreshVault() {
   try {
     const tokens = (await bg({ type: "AI_SHIELD_VAULT_SNAPSHOT" })).tokens || [];
-    tile("stVault", tokens.length ? "ok" : "", String(tokens.length), tokens.length ? msg("options_34") : msg("options_35"));
+    tile("stVault", tokens.length ? "ok" : "", String(tokens.length), tokens.length ? msg("settings_vault_count") : msg("settings_vault_empty_lower"));
     // Only the pseudonyms are listed here, never the real values.
     $("vaultTokens").replaceChildren(...(tokens.length
       ? [...tokens.slice(0, 40).map(t => el("code", "", t)), ...(tokens.length > 40 ? [el("span", "muted", `+${tokens.length - 40}`)] : [])]
-      : [el("span", "muted", msg("options_36"))]));
-  } catch { tile("stVault", "warn", "—", msg("options_37")); }
+      : [el("span", "muted", msg("list_empty"))]));
+  } catch { tile("stVault", "warn", "—", msg("settings_unavailable")); }
 }
 $("clearVaultBtn").onclick = async () => {
-  if (!confirm(msg("options_38"))) return;
-  try { await bg({ type: "AI_SHIELD_VAULT_CLEAR" }); toast(msg("options_39")); }
-  catch (e) { toast(msg("options_40", e.message), "bad"); }
+  if (!confirm(msg("settings_vault_clear_confirm"))) return;
+  try { await bg({ type: "AI_SHIELD_VAULT_CLEAR" }); toast(msg("settings_vault_cleared")); }
+  catch (e) { toast(msg("failed_with_reason", e.message), "bad"); }
   refreshVault();
 };
 

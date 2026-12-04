@@ -1,834 +1,971 @@
 {
- "guard_01": {
-  "message": "\n(Όσα προσωπικά στοιχεία μένουν θα σταλούν ως ψευδώνυμα.)"
- },
- "guard_02": {
-  "message": "\n(Θα χρειαστεί και επιβεβαίωση για το υπόλοιπο περιεχόμενο.)"
- },
- "guard_03": {
-  "message": "Η πολιτική DLP μπλόκαρε την αποστολή."
- },
- "guard_04": {
-  "message": "\n\n💡 Ασφαλής εκδοχή — αφαιρέθηκαν: $P1$$P2$\n\n$P3$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   },
-   "p3": {
-    "content": "$3"
-   }
+  "guard_redact_note_rest_pseudonymised": {
+    "message": "\n(Όσα προσωπικά στοιχεία μένουν θα σταλούν ως ψευδώνυμα.)",
+    "description": "Prompt Guard, BLOCK with a safe version: the remaining personal data will be sent as pseudonyms"
+  },
+  "guard_redact_note_needs_confirmation": {
+    "message": "\n(Θα χρειαστεί και επιβεβαίωση για το υπόλοιπο περιεχόμενο.)",
+    "description": "Prompt Guard, BLOCK with a safe version: the rest of the content will also need confirmation"
+  },
+  "guard_blocked_by_policy": {
+    "message": "Η πολιτική DLP μπλόκαρε την αποστολή.",
+    "description": "Generic reason when the DLP policy blocked a send"
+  },
+  "guard_safe_version_offer": {
+    "message": "\n\n💡 Ασφαλής εκδοχή — αφαιρέθηκαν: $P1$$P2$\n\n$P3$",
+    "description": "BLOCK dialog: the safe version (removed items, notes, preview)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      }
+    }
+  },
+  "guard_safe_version_removed_default": {
+    "message": "τα απαγορευμένα στοιχεία",
+    "description": "BLOCK dialog: fallback wording for what was removed"
+  },
+  "guard_safe_version_question": {
+    "message": "\n\nΝα μπει αυτή στο μήνυμα; Θα την ελέγξεις και θα πατήσεις ξανά Αποστολή.",
+    "description": "BLOCK dialog: ask whether to put the safe version in the message"
+  },
+  "guard_block_not_sent": {
+    "message": "🛑 BLOCK · Το μήνυμα ΔΕΝ στάλθηκε. Αφαίρεσε τα απαγορευμένα στοιχεία ή χρησιμοποίησε την ασφαλή εκδοχή.",
+    "description": "Status: BLOCK, message not sent"
+  },
+  "guard_replace_failed": {
+    "message": "Δεν ήταν δυνατή η αντικατάσταση του κειμένου. Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: the page editor did not accept the replacement text"
+  },
+  "guard_safe_version_inserted": {
+    "message": "💡 Μπήκε η ασφαλής εκδοχή (αφαιρέθηκαν: $P1$). Έλεγξέ τη και πάτα Αποστολή — θα ελεγχθεί ξανά.",
+    "description": "Status: the safe version was inserted, review and send again",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_redirect_title": {
+    "message": "🧭 NexGuard · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.",
+    "description": "Safe Redirect dialog (prompt): title and explanation"
+  },
+  "guard_redirect_ok": {
+    "message": "\n\nOK: συνέχεια στο εταιρικό Secure AI Chat. Η ερώτησή σου μεταφέρεται με ασφάλεια και τα ευαίσθητα",
+    "description": "Safe Redirect dialog (prompt): what OK does"
+  },
+  "guard_redirect_cancel": {
+    "message": " στοιχεία στέλνονται εκεί ως ψευδώνυμα.\nΆκυρο: $P1$",
+    "description": "Safe Redirect dialog (prompt): what Cancel does ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_redirect_cancel_required": {
+    "message": "το μήνυμα δεν στέλνεται.",
+    "description": "Safe Redirect, required mode: Cancel means the message is not sent"
+  },
+  "guard_redirect_cancel_optional": {
+    "message": "μένεις σε αυτή τη σελίδα.",
+    "description": "Safe Redirect, offer mode: Cancel means staying on this page"
+  },
+  "guard_tool_not_approved": {
+    "message": "🛑 Το εργαλείο δεν είναι εγκεκριμένο. Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: the AI tool is not approved, message not sent"
+  },
+  "guard_redirect_failed": {
+    "message": "Η ασφαλής μεταφορά απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
+    "description": "Status: the safe hand-off failed ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_redirect_opened": {
+    "message": "🧭 Άνοιξε το εταιρικό Secure AI Chat με την ερώτησή σου. Εδώ δεν στάλθηκε τίποτα.",
+    "description": "Status: the corporate Secure AI Chat was opened instead"
+  },
+  "guard_vault_no_answer": {
+    "message": "Το vault ψευδωνύμων δεν απάντησε",
+    "description": "Error: the pseudonym vault did not answer"
+  },
+  "guard_settings_unreadable": {
+    "message": "Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: settings could not be read, message not sent"
+  },
+  "guard_checking_prompt": {
+    "message": "Έλεγχος prompt τοπικά πριν από την αποστολή…",
+    "description": "Status: the prompt is being checked before sending"
+  },
+  "guard_check_failed": {
+    "message": "Δεν ήταν δυνατός ο έλεγχος. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
+    "description": "Status: the check could not run ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_block_reason": {
+    "message": "🛑 BLOCK · $P1$ Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: BLOCK with the policy reason ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_warn_title": {
+    "message": "⚠️ NexGuard · Προειδοποίηση DLP\n\n$P1$",
+    "description": "WARN dialog (prompt): title and reason ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_warn_default_reason": {
+    "message": "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο.",
+    "description": "WARN dialog (prompt): fallback reason"
+  },
+  "guard_confirm_send_question": {
+    "message": "\n\nΘέλεις να το στείλεις στο AI;",
+    "description": "WARN dialogs: ask whether to send to the AI"
+  },
+  "guard_cancelled_by_user": {
+    "message": "Η αποστολή ακυρώθηκε από τον χρήστη.",
+    "description": "Status: the user cancelled the send"
+  },
+  "guard_no_positions": {
+    "message": "Δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων. Η αποστολή σταμάτησε.",
+    "description": "Status: the backend returned no positions to pseudonymise"
+  },
+  "guard_unknown_decision": {
+    "message": "Άγνωστη απόφαση πολιτικής. Η αποστολή σταμάτησε.",
+    "description": "Status: unknown policy decision"
+  },
+  "guard_backend_refused": {
+    "message": "Η πολιτική του backend δεν επέτρεψε την αποστολή.",
+    "description": "Status: the backend policy refused the send"
+  },
+  "guard_pseudonymise_failed": {
+    "message": "Η ψευδωνυμοποίηση απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
+    "description": "Status: pseudonymisation failed ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "guard_pseudonymise_unchanged": {
+    "message": "Η ψευδωνυμοποίηση δεν άλλαξε το κείμενο. Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: pseudonymisation did not change the text"
+  },
+  "guard_editor_refused_pseudonyms": {
+    "message": "Ο editor της σελίδας δεν δέχτηκε το ψευδωνυμοποιημένο κείμενο. Το μήνυμα ΔΕΝ στάλθηκε.",
+    "description": "Status: the page editor did not accept the pseudonymised text"
+  },
+  "guard_redact_head_after_warn": {
+    "message": "⚠️ WARN (επιβεβαιώθηκε) + ✂️ REDACT",
+    "description": "Status head: WARN confirmed and REDACT"
+  },
+  "guard_redact_sent": {
+    "message": "$P1$ · $P2$ $P3$: $P4$$P5$. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο NexGuard → «Επαναφορά».",
+    "description": "Status: sent with pseudonyms ($1 head, $2 count, $3 noun, $4 list, $5 more)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      },
+      "p4": {
+        "content": "$4"
+      },
+      "p5": {
+        "content": "$5"
+      }
+    }
+  },
+  "guard_redact_noun_one": {
+    "message": "στοιχείο στάλθηκε ως ψευδώνυμο",
+    "description": "Status: singular noun, one item sent as a pseudonym"
+  },
+  "guard_redact_noun_many": {
+    "message": "στοιχεία στάλθηκαν ως ψευδώνυμα",
+    "description": "Status: plural noun, items sent as pseudonyms"
+  },
+  "guard_text_changed": {
+    "message": "Το κείμενο άλλαξε μετά τον έλεγχο. Το μήνυμα ΔΕΝ στάλθηκε. Πάτησε ξανά Send για νέο έλεγχο.",
+    "description": "Status: the text changed after the check, not sent"
+  },
+  "guard_warn_sent": {
+    "message": "⚠️ WARN · Στάλθηκε μετά από επιβεβαίωσή σου.",
+    "description": "Status: WARN, sent after the user confirmed"
+  },
+  "guard_allow": {
+    "message": "Δεν εντοπίστηκαν ευαίσθητα δεδομένα.",
+    "description": "Status: nothing sensitive found"
+  },
+  "guard_no_send_button": {
+    "message": "Ο έλεγχος ολοκληρώθηκε, αλλά δεν βρέθηκε κουμπί αποστολής. Πάτησε ξανά Send.",
+    "description": "Status: checked, but the page's send button was not found"
+  },
+  "guard_check_error": {
+    "message": "Σφάλμα ελέγχου. Η αποστολή σταμάτησε. $P1$",
+    "description": "Status: check error ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_not_read": {
+    "message": "Το αρχείο δεν διαβάστηκε.",
+    "description": "Attachment: the file could not be read"
+  },
+  "file_redirect_title": {
+    "message": "🧭 NexGuard · Ασφαλής εναλλακτική\n\n📎 $P1$\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.",
+    "description": "Safe Redirect dialog (attachment): title ($1 = file name)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_redirect_ok": {
+    "message": "\n\nOK: συνέχεια στο εταιρικό Secure AI Chat με το κείμενο του αρχείου· εκεί ελέγχεται ξανά πριν σταλεί.",
+    "description": "Safe Redirect dialog (attachment): what OK does"
+  },
+  "file_redirect_cancel": {
+    "message": "\nΆκυρο: $P1$",
+    "description": "Safe Redirect dialog (attachment): what Cancel does ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_redirect_cancel_required": {
+    "message": "το αρχείο δεν επισυνάπτεται.",
+    "description": "Safe Redirect (attachment), required mode: the file is not attached"
+  },
+  "file_redirect_cancel_optional": {
+    "message": "συνεχίζεις σε αυτή τη σελίδα με τον κανονικό έλεγχο.",
+    "description": "Safe Redirect (attachment), offer mode: continue here with the normal check"
+  },
+  "file_refused": {
+    "message": "🛑 $P1$: $P2$ Δεν επισυνάφθηκε.",
+    "description": "Status: file not attached ($1 file name, $2 reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "file_reason_tool_not_approved": {
+    "message": "το εργαλείο δεν είναι εγκεκριμένο.",
+    "description": "Attachment refusal reason: the AI tool is not approved"
+  },
+  "file_reason_redirect_failed": {
+    "message": "η ασφαλής μεταφορά απέτυχε ($P1$).",
+    "description": "Attachment refusal reason: the safe hand-off failed ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_reason_no_answer": {
+    "message": "καμία απάντηση",
+    "description": "Attachment: fallback when the hand-off gave no answer"
+  },
+  "file_reason_redirect_impossible": {
+    "message": "η ασφαλής μεταφορά δεν ήταν δυνατή.",
+    "description": "Attachment refusal reason: the safe hand-off was not possible"
+  },
+  "file_redirect_opened": {
+    "message": "🧭 $P1$: άνοιξε το εταιρικό Secure AI Chat με το κείμενο του αρχείου. Εδώ δεν επισυνάφθηκε τίποτα.",
+    "description": "Status: Secure AI Chat opened with the file's text ($1 = file name)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_default_name": {
+    "message": "αρχείο",
+    "description": "Attachment: fallback name when the file has none"
+  },
+  "file_reason_too_large": {
+    "message": "ξεπερνά τα 10 MB και δεν μπορεί να ελεγχθεί.",
+    "description": "Attachment refusal reason: over 10 MB"
+  },
+  "file_reason_empty": {
+    "message": "είναι κενό.",
+    "description": "Attachment refusal reason: empty file"
+  },
+  "file_scanner_no_answer": {
+    "message": "Καμία απάντηση από τον scanner.",
+    "description": "Attachment error: no answer from the scanner"
+  },
+  "file_reason_check_failed": {
+    "message": "δεν ήταν δυνατός ο έλεγχος ($P1$).",
+    "description": "Attachment refusal reason: the check could not run ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_blocked_by_policy": {
+    "message": "Η πολιτική DLP δεν επιτρέπει αυτό το αρχείο.",
+    "description": "Attachment: the DLP policy does not allow this file"
+  },
+  "file_warn_title": {
+    "message": "⚠️ NexGuard · Προειδοποίηση DLP για συνημμένο\n\n📎 $P1$\n$P2$",
+    "description": "WARN dialog (attachment): title ($1 file name, $2 reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "file_warn_default_reason": {
+    "message": "Το αρχείο περιέχει ευαίσθητο περιεχόμενο.",
+    "description": "WARN dialog (attachment): fallback reason"
+  },
+  "file_cancelled_by_user": {
+    "message": "$P1$: η επισύναψη ακυρώθηκε από εσένα.",
+    "description": "Status: the user cancelled the attachment ($1 = file name)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_no_answer": {
+    "message": "Καμία απάντηση.",
+    "description": "Attachment error: no answer"
+  },
+  "file_reason_confirm_failed": {
+    "message": "η επιβεβαίωση απέτυχε ($P1$).",
+    "description": "Attachment refusal reason: the confirmation failed ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_reason_unknown_decision": {
+    "message": "άγνωστη απόφαση πολιτικής.",
+    "description": "Attachment refusal reason: unknown policy decision"
+  },
+  "file_reason_policy_refused": {
+    "message": "η πολιτική δεν επέτρεψε την αποστολή.",
+    "description": "Attachment refusal reason: the policy refused it"
+  },
+  "file_warn_attached": {
+    "message": "⚠️ $P1$: επισυνάπτεται μετά από επιβεβαίωσή σου.",
+    "description": "Status: attached after the user confirmed ($1 = file name)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_allow": {
+    "message": "✅ $P1$: δεν βρέθηκαν ευαίσθητα δεδομένα, επισυνάπτεται.",
+    "description": "Status: nothing sensitive in the file, attached ($1 = file name)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_reason_no_positions": {
+    "message": "δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων.",
+    "description": "Attachment refusal reason: no positions to pseudonymise"
+  },
+  "file_reason_pseudonymise_failed": {
+    "message": "η ψευδωνυμοποίηση απέτυχε ($P1$).",
+    "description": "Attachment refusal reason: pseudonymisation failed ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_reason_pseudonymise_unchanged": {
+    "message": "η ψευδωνυμοποίηση δεν άλλαξε το κείμενο.",
+    "description": "Attachment refusal reason: pseudonymisation did not change the text"
+  },
+  "file_redacted_text_header": {
+    "message": "📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το NexGuard):\n\n$P1$",
+    "description": "Header put before a file's pseudonymised text in the message ($1 = text)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_redact_status": {
+    "message": "✂️ $P1$REDACT · $P2$: το αρχείο δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα ($P3$$P4$). Έλεγξέ το και πάτησε Αποστολή.",
+    "description": "Status: file text put in the message as pseudonyms ($1 WARN prefix, $2 name, $3 list, $4 more)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      },
+      "p3": {
+        "content": "$3"
+      },
+      "p4": {
+        "content": "$4"
+      }
+    }
+  },
+  "file_settings_unreadable": {
+    "message": "Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το αρχείο ΔΕΝ επισυνάφθηκε.",
+    "description": "Status: settings could not be read, file not attached"
+  },
+  "file_checking": {
+    "message": "Έλεγχος $P1$ πριν επισυναφθούν…",
+    "description": "Status: files are being checked before attaching ($1 = what)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_checking_one": {
+    "message": "του αρχείου",
+    "description": "Status fragment: the file (one)"
+  },
+  "file_checking_many": {
+    "message": "$P1$ αρχείων",
+    "description": "Status fragment: N files ($1 = count)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_attach_incomplete": {
+    "message": "Η επισύναψη δεν ολοκληρώθηκε ($P1$). Επισύναψέ το ξανά.",
+    "description": "Status: attaching did not finish ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_no_message_field": {
+    "message": "Δεν βρέθηκε πεδίο μηνύματος για το κείμενο του αρχείου.",
+    "description": "Status: no message field to put the file's text in"
+  },
+  "file_check_error": {
+    "message": "Σφάλμα ελέγχου αρχείου. Δεν επισυνάφθηκε. $P1$",
+    "description": "Status: file check error ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "file_previous_check_running": {
+    "message": "Ολοκληρώνεται ο έλεγχος προηγούμενου αρχείου. Δοκίμασε ξανά σε λίγο.",
+    "description": "Status: an earlier file check is still running"
+  },
+  "file_cannot_keep_allowed": {
+    "message": "Ο browser δεν επέτρεψε να κρατηθούν μόνο τα επιτρεπτά αρχεία: επισύναψέ τα ξανά.",
+    "description": "Status: the browser would not keep only the allowed files"
+  },
+  "file_cannot_repaste": {
+    "message": "Ο browser δεν επιτρέπει επανεπικόλληση: επισύναψε τα υπόλοιπα αρχεία με το κουμπί.",
+    "description": "Status: the browser does not allow re-pasting the remaining files"
+  },
+  "settings_extension_no_answer": {
+    "message": "Το extension δεν απάντησε.",
+    "description": "Settings: the extension did not answer"
+  },
+  "settings_api_base_invalid": {
+    "message": "Το API Base URL δεν είναι έγκυρο (π.χ. http://localhost:8000).",
+    "description": "Settings: invalid API Base URL"
+  },
+  "settings_https_required": {
+    "message": "Για απομακρυσμένο server απαιτείται HTTPS.",
+    "description": "Settings: a remote server needs HTTPS"
+  },
+  "settings_permission_needed": {
+    "message": "Χωρίς άδεια πρόσβασης στον server το extension δεν μπορεί να ελέγχει. Πάτησε ξανά Αποθήκευση και επίτρεψέ την.",
+    "description": "Settings: host permission is needed to check anything"
+  },
+  "settings_saved": {
+    "message": "Αποθηκεύτηκε. Αν άλλαξε server, χρειάζεται νέα εγγραφή.",
+    "description": "Settings: saved; a new server needs a new enrolment"
+  },
+  "settings_enrol_code_format": {
+    "message": "Ο κωδικός εγγραφής έχει μορφή XXXX-XXXX-XXXX-XXXX.",
+    "description": "Settings: the enrolment code format"
+  },
+  "settings_enrolled_ok": {
+    "message": "Εγγραφή ολοκληρώθηκε · ομάδα $P1$. Ανανέωσε (F5) τις ανοιχτές σελίδες AI.",
+    "description": "Settings: enrolment done ($1 = team)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_enrol_failed": {
+    "message": "Η εγγραφή απέτυχε: $P1$",
+    "description": "Settings: enrolment failed ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_enrolled": {
+    "message": "Εγγεγραμμένο",
+    "description": "Settings tile: enrolled"
+  },
+  "settings_team_line": {
+    "message": "ομάδα $P1$$P2$",
+    "description": "Settings tile: team ($1 team, $2 expiry note)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "settings_expiry_note": {
+    "message": " · λήγει $P1$ (αυτόματη ανανέωση)",
+    "description": "Settings tile: expiry date with automatic renewal ($1)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_not_enrolled": {
+    "message": "Χωρίς εγγραφή",
+    "description": "Settings tile: not enrolled"
+  },
+  "settings_enrol_hint": {
+    "message": "Βάλε τον κωδικό εγγραφής από τον διαχειριστή",
+    "description": "Settings tile: ask the administrator for an enrolment code"
+  },
+  "settings_signed_decisions": {
+    "message": "υπογεγραμμένες αποφάσεις",
+    "description": "Settings tile: decisions are signed"
+  },
+  "settings_signature_invalid": {
+    "message": "ΠΡΟΣΟΧΗ: μη έγκυρη υπογραφή πολιτικής",
+    "description": "Settings tile: invalid policy signature"
+  },
+  "settings_server_unsigned": {
+    "message": "ο server δεν υπογράφει",
+    "description": "Settings tile: the server does not sign"
+  },
+  "settings_mandatory": {
+    "message": "Υποχρεωτικό",
+    "description": "Settings tile: protection is mandatory"
+  },
+  "settings_checked_every_send": {
+    "message": "Έλεγχος σε κάθε αποστολή · $P1$",
+    "description": "Settings tile: checked on every send ($1 = signature state)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_nothing_without_enrol": {
+    "message": "Χωρίς εγγραφή δεν στέλνεται τίποτα",
+    "description": "Settings tile: nothing is sent without enrolment"
+  },
+  "settings_install_line": {
+    "message": "Install $P1$ · ομάδα $P2$ (ορίζεται από τον διαχειριστή).",
+    "description": "Settings: install id and team ($1 id, $2 team)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "settings_identity_note": {
+    "message": "Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή.",
+    "description": "Settings: each extension has its own revocable identity"
+  },
+  "settings_status_backend_down": {
+    "message": "Το backend δεν είναι διαθέσιμο · τίποτα δεν στέλνεται",
+    "description": "Status pill: backend unavailable, nothing is sent"
+  },
+  "settings_status_needs_enrol": {
+    "message": "Χρειάζεται εγγραφή · τίποτα δεν στέλνεται",
+    "description": "Status pill: enrolment needed, nothing is sent"
+  },
+  "settings_status_protected": {
+    "message": "Προστατεύεται · ομάδα $P1$",
+    "description": "Status pill: protected ($1 = team)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_checking": {
+    "message": "Έλεγχος…",
+    "description": "Settings: checking…"
+  },
+  "settings_no_policy": {
+    "message": "Καμία πολιτική.",
+    "description": "Settings: no policy loaded"
+  },
+  "settings_test_needs_text": {
+    "message": "Γράψε πρώτα ένα κείμενο.",
+    "description": "Policy test: write a text first"
+  },
+  "settings_ai_would_receive": {
+    "message": "Το AI θα λάμβανε",
+    "description": "Policy test: label for what the AI would receive"
+  },
+  "settings_test_blocked": {
+    "message": "Τίποτα — η αποστολή μπλοκάρεται.",
+    "description": "Policy test: nothing, the send is blocked"
+  },
+  "settings_test_safe_version": {
+    "message": "\n\n💡 Ασφαλής εκδοχή που θα προταθεί (αφαιρέθηκαν: $P1$):\n$P2$",
+    "description": "Policy test: the safe version that would be offered ($1 removed, $2 text)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
+  },
+  "settings_ai_would_receive_after_confirm": {
+    "message": "Το AI θα λάμβανε μετά την επιβεβαίωσή σου",
+    "description": "Policy test: what the AI would receive after confirmation"
+  },
+  "settings_test_failed": {
+    "message": "Η δοκιμή απέτυχε: $P1$",
+    "description": "Policy test failed ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "settings_vault_count": {
+    "message": "ψευδώνυμα σε αυτή τη συνεδρία",
+    "description": "Vault: pseudonyms in this session (after the number)"
+  },
+  "settings_vault_empty_lower": {
+    "message": "κενό",
+    "description": "Vault: empty (inline)"
+  },
+  "list_empty": {
+    "message": "Κενό",
+    "description": "Empty list"
+  },
+  "settings_unavailable": {
+    "message": "μη διαθέσιμο",
+    "description": "Vault: unavailable"
+  },
+  "settings_vault_clear_confirm": {
+    "message": "Να διαγραφεί το vault; Δεν θα γίνεται πια επαναφορά παλιών απαντήσεων.",
+    "description": "Vault: confirm clearing"
+  },
+  "settings_vault_cleared": {
+    "message": "Το vault διαγράφηκε.",
+    "description": "Vault: cleared"
+  },
+  "failed_with_reason": {
+    "message": "Αποτυχία: $P1$",
+    "description": "Generic failure ($1 = reason)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_reply_signature_invalid": {
+    "message": "Η απάντηση του server δεν είχε έγκυρη υπογραφή: για ασφάλεια δεν αποστέλλεται τίποτα (fail closed).",
+    "description": "Background: the server's answer had no valid signature, nothing is sent"
+  },
+  "bg_policy_signature_invalid": {
+    "message": "Η πολιτική του server δεν είχε έγκυρη υπογραφή ή ήταν παλαιότερη: κρατήθηκε η προηγούμενη.",
+    "description": "Background: invalid or older signed policy, the previous one is kept"
+  },
+  "bg_handoff_invalid": {
+    "message": "Μη έγκυρη απάντηση ασφαλούς μεταφοράς.",
+    "description": "Background: invalid Safe Redirect answer"
+  },
+  "bg_no_permission": {
+    "message": "Δεν έχει δοθεί άδεια πρόσβασης στον server του NexGuard. Άνοιξε τις ρυθμίσεις του extension και πάτησε Αποθήκευση.",
+    "description": "Background: no permission for the NexGuard server"
+  },
+  "bg_not_enrolled": {
+    "message": "Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του NexGuard και βάλε τον κωδικό εγγραφής από τον διαχειριστή.",
+    "description": "Background: the extension is not enrolled"
+  },
+  "bg_timeout": {
+    "message": "Λήξη χρόνου ελέγχου.",
+    "description": "Background: the check timed out"
+  },
+  "restore_vault_no_answer": {
+    "message": "Το vault δεν απάντησε.",
+    "description": "Restore: the vault did not answer"
+  },
+  "restore_count": {
+    "message": "$P1$ τιμές επανήλθαν",
+    "description": "Restore: values restored ($1 = count)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "restore_none_found": {
+    "message": "Δεν βρέθηκαν γνωστά ψευδώνυμα",
+    "description": "Restore: no known pseudonyms found"
+  },
+  "restore_copied": {
+    "message": "Αντιγράφηκε",
+    "description": "Restore: copied"
+  },
+  "settings_page_status": {
+    "message": "Κατάσταση",
+    "description": "Settings page: status heading"
+  },
+  "settings_page_sample_secret": {
+    "message": "Το password: Summer2026!x δεν δουλεύει",
+    "description": "Settings page: sample text with a password (policy test button)"
+  },
+  "settings_page_sample_health": {
+    "message": "Διάγνωση: διαβήτης τύπου 2 IBAN GR1601101250000000012300695",
+    "description": "Settings page: sample text with health data and an IBAN"
+  },
+  "settings_page_sample_afm_email": {
+    "message": "Email για τον John Smith, ΑΦΜ 094014201, email j.smith@example.com",
+    "description": "Settings page: sample text with an ΑΦΜ and an email"
+  },
+  "settings_page_sample_name": {
+    "message": "Πρόσκληση για τη Μαρία Στασινοπούλου στη Λεωφόρο Κηφισίας 12, Αθήνα",
+    "description": "Settings page: sample text with a name and an address"
+  },
+  "settings_page_test_placeholder": {
+    "message": "Γράψε ή επικόλλησε ένα κείμενο…",
+    "description": "Settings page: policy test placeholder"
+  },
+  "settings_page_title": {
+    "message": "NexGuard — Ρυθμίσεις",
+    "description": "Settings page: window title"
+  },
+  "settings_page_checking_status": {
+    "message": "Έλεγχος κατάστασης…",
+    "description": "Settings page: initial status"
+  },
+  "settings_page_enrolment": {
+    "message": "Εγγραφή extension",
+    "description": "Settings page: enrolment heading"
+  },
+  "vault_heading": {
+    "message": "Vault ψευδωνύμων",
+    "description": "Vault heading"
+  },
+  "settings_page_section_connection": {
+    "message": "ΣΥΝΔΕΣΗ",
+    "description": "Settings page: CONNECTION section"
+  },
+  "settings_page_local_backend": {
+    "message": "Τοπικό NexGuard backend",
+    "description": "Settings page: local backend"
+  },
+  "settings_page_check_connection": {
+    "message": "⟳ Έλεγχος σύνδεσης",
+    "description": "Settings page: check connection button"
+  },
+  "settings_page_code_hint": {
+    "message": "(μίας χρήσης, από Admin Console → Extensions)",
+    "description": "Settings page: where the one-time code comes from"
+  },
+  "settings_page_enrol_button": {
+    "message": "Εγγραφή",
+    "description": "Settings page: enrol button"
+  },
+  "settings_page_section_protection": {
+    "message": "ΠΡΟΣΤΑΣΙΑ",
+    "description": "Settings page: PROTECTION section"
+  },
+  "settings_page_mandatory_label": {
+    "message": "Υποχρεωτικό:",
+    "description": "Settings page: mandatory label"
+  },
+  "settings_page_what_is_checked": {
+    "message": "Ελέγχεται κάθε μήνυμα (Send, Enter, Ctrl/⌘+Enter) και κάθε συνημμένο αρχείο (PDF, Office, CSV/TXT/JSON/XML, εικόνες με OCR).",
+    "description": "Settings page: every message and attachment is checked"
+  },
+  "settings_page_no_scan_no_send": {
+    "message": "NO SCAN — NO SEND: αν ο έλεγχος δεν μπορεί να γίνει, δεν στέλνεται τίποτα.",
+    "description": "Settings page: NO SCAN — NO SEND"
+  },
+  "settings_page_pseudonyms_only": {
+    "message": "Η σελίδα του AI δείχνει μόνο ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις από το εικονίδιο NexGuard → «Επαναφορά».",
+    "description": "Settings page: the AI page shows only pseudonyms"
+  },
+  "settings_page_covered_sites": {
+    "message": "copilot.microsoft.com · perplexity.ai · chat.deepseek.com · chat.mistral.ai · γενικός έλεγχος (best effort)",
+    "description": "Settings page: the covered AI sites"
+  },
+  "section_privacy": {
+    "message": "ΙΔΙΩΤΙΚΟΤΗΤΑ",
+    "description": "PRIVACY section heading"
+  },
+  "settings_page_vault_clear": {
+    "message": "Διαγραφή vault",
+    "description": "Settings page: clear vault button"
+  },
+  "settings_page_vault_note": {
+    "message": "Η αντιστοίχιση ψευδώνυμο ↔ τιμή υπάρχει μόνο στη μνήμη του extension, σβήνει όταν κλείσεις τον browser και δεν στέλνεται ποτέ στο backend, στο AI ή στη σελίδα του AI. Μετά τη διαγραφή δεν γίνεται πια επαναφορά παλιών απαντήσεων.",
+    "description": "Settings page: the mapping lives only in the extension's memory"
+  },
+  "settings_page_privacy_radar": {
+    "message": "Shadow Radar: καταγράφεται μόνο το domain του AI και η ομάδα.",
+    "description": "Settings page: what Shadow Radar records"
+  },
+  "settings_page_privacy_guard": {
+    "message": "Prompt Guard: το κείμενο ελέγχεται στη μνήμη· στη βάση μένουν μόνο τύποι και πλήθη ευρημάτων, ποτέ το prompt.",
+    "description": "Settings page: what the Prompt Guard stores"
+  },
+  "settings_page_privacy_files": {
+    "message": "Συνημμένα αρχεία: διαβάζονται στη μνήμη από το NexGuard backend· δεν αποθηκεύονται ούτε το αρχείο ούτε το όνομά του.",
+    "description": "Settings page: attachments are read in memory"
+  },
+  "settings_page_privacy_values": {
+    "message": "Οι πραγματικές τιμές δεν γράφονται ποτέ μέσα στη σελίδα του AI.",
+    "description": "Settings page: real values are never written into the AI page"
+  },
+  "settings_page_section_policy_test": {
+    "message": "ΔΟΚΙΜΗ ΠΟΛΙΤΙΚΗΣ",
+    "description": "Settings page: POLICY TEST section"
+  },
+  "settings_page_policy_test_title": {
+    "message": "Τι θα γινόταν αν το έστελνα;",
+    "description": "Settings page: what would happen if I sent it"
+  },
+  "settings_page_policy_test_note": {
+    "message": "Δοκιμή χωρίς αποστολή: δεν φεύγει τίποτα προς AI και δεν καταγράφεται περιστατικό. Χρησιμοποίησε μόνο ψεύτικα δεδομένα.",
+    "description": "Settings page: a test sends nothing and records no incident"
+  },
+  "settings_page_sample_health_label": {
+    "message": "⚠️ Υγεία + IBAN",
+    "description": "Settings page: sample button, health + IBAN"
+  },
+  "settings_page_sample_afm_label": {
+    "message": "✂️ ΑΦΜ + email",
+    "description": "Settings page: sample button, ΑΦΜ + email"
+  },
+  "settings_page_sample_name_label": {
+    "message": "✅ Όνομα",
+    "description": "Settings page: sample button, name"
+  },
+  "settings_page_check_text": {
+    "message": "Έλεγχος κειμένου",
+    "description": "Settings page: check text button"
+  },
+  "settings_page_section_policy": {
+    "message": "ΠΟΛΙΤΙΚΗ DLP",
+    "description": "Settings page: DLP POLICY section"
+  },
+  "settings_page_actions_per_category": {
+    "message": "Ενέργειες ανά κατηγορία",
+    "description": "Settings page: actions per category"
+  },
+  "settings_page_policy_note": {
+    "message": "Ορίζεται στο backend. Η αυστηρότερη ενέργεια κερδίζει: BLOCK › WARN › REDACT › ALLOW.",
+    "description": "Settings page: the strictest action wins"
+  },
+  "settings_page_policy_sign_in": {
+    "message": "Συνδέσου για να φορτώσει η πολιτική.",
+    "description": "Settings page: connect to load the policy"
+  },
+  "settings_page_unsaved": {
+    "message": "Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί",
+    "description": "Settings page: unsaved changes"
+  },
+  "settings_page_undo": {
+    "message": "Αναίρεση",
+    "description": "Settings page: undo button"
+  },
+  "settings_page_save": {
+    "message": "ΑΠΟΘΗΚΕΥΣΗ",
+    "description": "Settings page: SAVE button"
+  },
+  "settings_page_enrol_code": {
+    "message": "Κωδικός εγγραφής",
+    "description": "Settings page: enrolment code label"
+  },
+  "settings_page_mandatory_note": {
+    "message": "ορίζεται κεντρικά από τον server και δεν απενεργοποιείται από εδώ.",
+    "description": "Settings page: set centrally, cannot be turned off here"
+  },
+  "restore_page_placeholder": {
+    "message": "Επικόλλησε την απάντηση του AI…",
+    "description": "Restore page: paste the AI answer here"
+  },
+  "restore_page_title": {
+    "message": "NexGuard — Επαναφορά τιμών",
+    "description": "Restore page: window title"
+  },
+  "restore_page_heading": {
+    "message": "Επαναφορά πραγματικών τιμών",
+    "description": "Restore page: heading"
+  },
+  "restore_page_note": {
+    "message": "Η σελίδα του AI δείχνει μόνο ψευδώνυμα (π.χ. [AFM_001]). Επικόλλησε εδώ την απάντηση για να δεις τις πραγματικές τιμές. Η αντιστοίχιση γίνεται μόνο μέσα στο extension (τοπικά, στη μνήμη) και δεν εμφανίζεται ποτέ στη σελίδα του AI.",
+    "description": "Restore page: what the page does"
+  },
+  "restore_page_restore": {
+    "message": "Επαναφορά",
+    "description": "Restore page: restore button"
+  },
+  "restore_page_copy": {
+    "message": "Αντιγραφή",
+    "description": "Restore page: copy button"
+  },
+  "restore_page_clear": {
+    "message": "Καθαρισμός",
+    "description": "Restore page: clear button"
   }
- },
- "guard_05": {
-  "message": "τα απαγορευμένα στοιχεία"
- },
- "guard_06": {
-  "message": "\n\nΝα μπει αυτή στο μήνυμα; Θα την ελέγξεις και θα πατήσεις ξανά Αποστολή."
- },
- "guard_07": {
-  "message": "🛑 BLOCK · Το μήνυμα ΔΕΝ στάλθηκε. Αφαίρεσε τα απαγορευμένα στοιχεία ή χρησιμοποίησε την ασφαλή εκδοχή."
- },
- "guard_08": {
-  "message": "Δεν ήταν δυνατή η αντικατάσταση του κειμένου. Το μήνυμα ΔΕΝ στάλθηκε."
- },
- "guard_09": {
-  "message": "💡 Μπήκε η ασφαλής εκδοχή (αφαιρέθηκαν: $P1$). Έλεγξέ τη και πάτα Αποστολή — θα ελεγχθεί ξανά.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_10": {
-  "message": "🧭 NexGuard · Ασφαλής εναλλακτική\n\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία."
- },
- "guard_11": {
-  "message": "\n\nOK: συνέχεια στο εταιρικό Secure AI Chat. Η ερώτησή σου μεταφέρεται με ασφάλεια και τα ευαίσθητα"
- },
- "guard_12": {
-  "message": " στοιχεία στέλνονται εκεί ως ψευδώνυμα.\nΆκυρο: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_13": {
-  "message": "το μήνυμα δεν στέλνεται."
- },
- "guard_14": {
-  "message": "μένεις σε αυτή τη σελίδα."
- },
- "guard_15": {
-  "message": "🛑 Το εργαλείο δεν είναι εγκεκριμένο. Το μήνυμα ΔΕΝ στάλθηκε."
- },
- "guard_16": {
-  "message": "Η ασφαλής μεταφορά απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_17": {
-  "message": "🧭 Άνοιξε το εταιρικό Secure AI Chat με την ερώτησή σου. Εδώ δεν στάλθηκε τίποτα."
- },
- "guard_18": {
-  "message": "Το vault ψευδωνύμων δεν απάντησε"
- },
- "guard_19": {
-  "message": "Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το μήνυμα ΔΕΝ στάλθηκε."
- },
- "guard_20": {
-  "message": "Έλεγχος prompt τοπικά πριν από την αποστολή…"
- },
- "guard_21": {
-  "message": "Δεν ήταν δυνατός ο έλεγχος. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_22": {
-  "message": "🛑 BLOCK · $P1$ Το μήνυμα ΔΕΝ στάλθηκε.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_23": {
-  "message": "Η πολιτική DLP μπλόκαρε την αποστολή."
- },
- "guard_24": {
-  "message": "⚠️ NexGuard · Προειδοποίηση DLP\n\n$P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_25": {
-  "message": "Το μήνυμα περιέχει ευαίσθητο περιεχόμενο."
- },
- "guard_26": {
-  "message": "\n\nΘέλεις να το στείλεις στο AI;"
- },
- "guard_27": {
-  "message": "Η αποστολή ακυρώθηκε από τον χρήστη."
- },
- "guard_28": {
-  "message": "Δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων. Η αποστολή σταμάτησε."
- },
- "guard_29": {
-  "message": "Άγνωστη απόφαση πολιτικής. Η αποστολή σταμάτησε."
- },
- "guard_30": {
-  "message": "Η πολιτική του backend δεν επέτρεψε την αποστολή."
- },
- "guard_31": {
-  "message": "Η ψευδωνυμοποίηση απέτυχε. Το μήνυμα ΔΕΝ στάλθηκε. $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_32": {
-  "message": "Η ψευδωνυμοποίηση δεν άλλαξε το κείμενο. Το μήνυμα ΔΕΝ στάλθηκε."
- },
- "guard_33": {
-  "message": "Ο editor της σελίδας δεν δέχτηκε το ψευδωνυμοποιημένο κείμενο. Το μήνυμα ΔΕΝ στάλθηκε."
- },
- "guard_34": {
-  "message": "⚠️ WARN (επιβεβαιώθηκε) + ✂️ REDACT"
- },
- "guard_35": {
-  "message": "$P1$ · $P2$ $P3$: $P4$$P5$. Η απάντηση θα δείχνει τα ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις μόνο από το εικονίδιο NexGuard → «Επαναφορά».",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   },
-   "p3": {
-    "content": "$3"
-   },
-   "p4": {
-    "content": "$4"
-   },
-   "p5": {
-    "content": "$5"
-   }
-  }
- },
- "guard_36": {
-  "message": "στοιχείο στάλθηκε ως ψευδώνυμο"
- },
- "guard_37": {
-  "message": "στοιχεία στάλθηκαν ως ψευδώνυμα"
- },
- "guard_38": {
-  "message": "Το κείμενο άλλαξε μετά τον έλεγχο. Το μήνυμα ΔΕΝ στάλθηκε. Πάτησε ξανά Send για νέο έλεγχο."
- },
- "guard_39": {
-  "message": "⚠️ WARN · Στάλθηκε μετά από επιβεβαίωσή σου."
- },
- "guard_40": {
-  "message": "Δεν εντοπίστηκαν ευαίσθητα δεδομένα."
- },
- "guard_41": {
-  "message": "Ο έλεγχος ολοκληρώθηκε, αλλά δεν βρέθηκε κουμπί αποστολής. Πάτησε ξανά Send."
- },
- "guard_42": {
-  "message": "Σφάλμα ελέγχου. Η αποστολή σταμάτησε. $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_43": {
-  "message": "Το αρχείο δεν διαβάστηκε."
- },
- "guard_44": {
-  "message": "Το αρχείο δεν διαβάστηκε."
- },
- "guard_45": {
-  "message": "🧭 NexGuard · Ασφαλής εναλλακτική\n\n📎 $P1$\nΤο εργαλείο AI αυτής της σελίδας δεν είναι εγκεκριμένο από την εταιρεία.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_46": {
-  "message": "\n\nOK: συνέχεια στο εταιρικό Secure AI Chat με το κείμενο του αρχείου· εκεί ελέγχεται ξανά πριν σταλεί."
- },
- "guard_47": {
-  "message": "\nΆκυρο: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_48": {
-  "message": "το αρχείο δεν επισυνάπτεται."
- },
- "guard_49": {
-  "message": "συνεχίζεις σε αυτή τη σελίδα με τον κανονικό έλεγχο."
- },
- "guard_50": {
-  "message": "🛑 $P1$: $P2$ Δεν επισυνάφθηκε.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "guard_51": {
-  "message": "το εργαλείο δεν είναι εγκεκριμένο."
- },
- "guard_52": {
-  "message": "η ασφαλής μεταφορά απέτυχε ($P1$).",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_53": {
-  "message": "καμία απάντηση"
- },
- "guard_54": {
-  "message": "η ασφαλής μεταφορά δεν ήταν δυνατή."
- },
- "guard_55": {
-  "message": "🧭 $P1$: άνοιξε το εταιρικό Secure AI Chat με το κείμενο του αρχείου. Εδώ δεν επισυνάφθηκε τίποτα.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_56": {
-  "message": "αρχείο"
- },
- "guard_57": {
-  "message": "🛑 $P1$: $P2$ Δεν επισυνάφθηκε.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "guard_58": {
-  "message": "ξεπερνά τα 10 MB και δεν μπορεί να ελεγχθεί."
- },
- "guard_59": {
-  "message": "είναι κενό."
- },
- "guard_60": {
-  "message": "Καμία απάντηση από τον scanner."
- },
- "guard_61": {
-  "message": "δεν ήταν δυνατός ο έλεγχος ($P1$).",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_62": {
-  "message": "Η πολιτική DLP δεν επιτρέπει αυτό το αρχείο."
- },
- "guard_63": {
-  "message": "⚠️ NexGuard · Προειδοποίηση DLP για συνημμένο\n\n📎 $P1$\n$P2$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "guard_64": {
-  "message": "Το αρχείο περιέχει ευαίσθητο περιεχόμενο."
- },
- "guard_65": {
-  "message": "\n\nΘέλεις να το στείλεις στο AI;"
- },
- "guard_66": {
-  "message": "$P1$: η επισύναψη ακυρώθηκε από εσένα.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_67": {
-  "message": "Καμία απάντηση."
- },
- "guard_68": {
-  "message": "η επιβεβαίωση απέτυχε ($P1$).",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_69": {
-  "message": "άγνωστη απόφαση πολιτικής."
- },
- "guard_70": {
-  "message": "η πολιτική δεν επέτρεψε την αποστολή."
- },
- "guard_71": {
-  "message": "⚠️ $P1$: επισυνάπτεται μετά από επιβεβαίωσή σου.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_72": {
-  "message": "✅ $P1$: δεν βρέθηκαν ευαίσθητα δεδομένα, επισυνάπτεται.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_73": {
-  "message": "δεν επιστράφηκαν θέσεις ευαίσθητων στοιχείων."
- },
- "guard_74": {
-  "message": "η ψευδωνυμοποίηση απέτυχε ($P1$).",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_75": {
-  "message": "η ψευδωνυμοποίηση δεν άλλαξε το κείμενο."
- },
- "guard_76": {
-  "message": "📎 Συνημμένο αρχείο (κείμενο· τα ευαίσθητα στοιχεία αντικαταστάθηκαν από το NexGuard):\n\n$P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_77": {
-  "message": "✂️ $P1$REDACT · $P2$: το αρχείο δεν επισυνάφθηκε. Το κείμενό του μπήκε στο μήνυμα με ψευδώνυμα ($P3$$P4$). Έλεγξέ το και πάτησε Αποστολή.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   },
-   "p3": {
-    "content": "$3"
-   },
-   "p4": {
-    "content": "$4"
-   }
-  }
- },
- "guard_78": {
-  "message": "Δεν ήταν δυνατή η ανάγνωση ρυθμίσεων. Το αρχείο ΔΕΝ επισυνάφθηκε."
- },
- "guard_79": {
-  "message": "Έλεγχος $P1$ πριν επισυναφθούν…",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_80": {
-  "message": "του αρχείου"
- },
- "guard_81": {
-  "message": "$P1$ αρχείων",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_82": {
-  "message": "Η επισύναψη δεν ολοκληρώθηκε ($P1$). Επισύναψέ το ξανά.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_83": {
-  "message": "Δεν βρέθηκε πεδίο μηνύματος για το κείμενο του αρχείου."
- },
- "guard_84": {
-  "message": "Σφάλμα ελέγχου αρχείου. Δεν επισυνάφθηκε. $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "guard_85": {
-  "message": "Ολοκληρώνεται ο έλεγχος προηγούμενου αρχείου. Δοκίμασε ξανά σε λίγο."
- },
- "guard_86": {
-  "message": "Ο browser δεν επέτρεψε να κρατηθούν μόνο τα επιτρεπτά αρχεία: επισύναψέ τα ξανά."
- },
- "guard_87": {
-  "message": "Ο browser δεν επιτρέπει επανεπικόλληση: επισύναψε τα υπόλοιπα αρχεία με το κουμπί."
- },
- "options_01": {
-  "message": "Το extension δεν απάντησε."
- },
- "options_02": {
-  "message": "Το API Base URL δεν είναι έγκυρο (π.χ. http://localhost:8000)."
- },
- "options_03": {
-  "message": "Για απομακρυσμένο server απαιτείται HTTPS."
- },
- "options_04": {
-  "message": "Χωρίς άδεια πρόσβασης στον server το extension δεν μπορεί να ελέγχει. Πάτησε ξανά Αποθήκευση και επίτρεψέ την."
- },
- "options_05": {
-  "message": "Αποθηκεύτηκε. Αν άλλαξε server, χρειάζεται νέα εγγραφή."
- },
- "options_06": {
-  "message": "Ο κωδικός εγγραφής έχει μορφή XXXX-XXXX-XXXX-XXXX."
- },
- "options_07": {
-  "message": "Εγγραφή ολοκληρώθηκε · ομάδα $P1$. Ανανέωσε (F5) τις ανοιχτές σελίδες AI.",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_08": {
-  "message": "Η εγγραφή απέτυχε: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_09": {
-  "message": "Εγγεγραμμένο"
- },
- "options_10": {
-  "message": "ομάδα $P1$$P2$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "options_11": {
-  "message": " · λήγει $P1$ (αυτόματη ανανέωση)",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_12": {
-  "message": "Χωρίς εγγραφή"
- },
- "options_13": {
-  "message": "Βάλε τον κωδικό εγγραφής από τον διαχειριστή"
- },
- "options_14": {
-  "message": "υπογεγραμμένες αποφάσεις"
- },
- "options_15": {
-  "message": "ΠΡΟΣΟΧΗ: μη έγκυρη υπογραφή πολιτικής"
- },
- "options_16": {
-  "message": "ο server δεν υπογράφει"
- },
- "options_17": {
-  "message": "Υποχρεωτικό"
- },
- "options_18": {
-  "message": "Έλεγχος σε κάθε αποστολή · $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_19": {
-  "message": "Χωρίς εγγραφή δεν στέλνεται τίποτα"
- },
- "options_20": {
-  "message": "Install $P1$ · ομάδα $P2$ (ορίζεται από τον διαχειριστή).",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "options_21": {
-  "message": "Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή."
- },
- "options_22": {
-  "message": "Το backend δεν είναι διαθέσιμο · τίποτα δεν στέλνεται"
- },
- "options_23": {
-  "message": "Χρειάζεται εγγραφή · τίποτα δεν στέλνεται"
- },
- "options_24": {
-  "message": "Προστατεύεται · ομάδα $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_25": {
-  "message": "Έλεγχος…"
- },
- "options_26": {
-  "message": "Καμία πολιτική."
- },
- "options_27": {
-  "message": "Γράψε πρώτα ένα κείμενο."
- },
- "options_28": {
-  "message": "Το AI θα λάμβανε"
- },
- "options_29": {
-  "message": "Τίποτα — η αποστολή μπλοκάρεται."
- },
- "options_30": {
-  "message": "\n\n💡 Ασφαλής εκδοχή που θα προταθεί (αφαιρέθηκαν: $P1$):\n$P2$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   },
-   "p2": {
-    "content": "$2"
-   }
-  }
- },
- "options_31": {
-  "message": "Το AI θα λάμβανε μετά την επιβεβαίωσή σου"
- },
- "options_32": {
-  "message": "Το AI θα λάμβανε"
- },
- "options_33": {
-  "message": "Η δοκιμή απέτυχε: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "options_34": {
-  "message": "ψευδώνυμα σε αυτή τη συνεδρία"
- },
- "options_35": {
-  "message": "κενό"
- },
- "options_36": {
-  "message": "Κενό"
- },
- "options_37": {
-  "message": "μη διαθέσιμο"
- },
- "options_38": {
-  "message": "Να διαγραφεί το vault; Δεν θα γίνεται πια επαναφορά παλιών απαντήσεων."
- },
- "options_39": {
-  "message": "Το vault διαγράφηκε."
- },
- "options_40": {
-  "message": "Αποτυχία: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "bg_01": {
-  "message": "Η απάντηση του server δεν είχε έγκυρη υπογραφή: για ασφάλεια δεν αποστέλλεται τίποτα (fail closed)."
- },
- "bg_02": {
-  "message": "Η πολιτική του server δεν είχε έγκυρη υπογραφή ή ήταν παλαιότερη: κρατήθηκε η προηγούμενη."
- },
- "bg_03": {
-  "message": "Μη έγκυρη απάντηση ασφαλούς μεταφοράς."
- },
- "bg_04": {
-  "message": "Δεν έχει δοθεί άδεια πρόσβασης στον server του NexGuard. Άνοιξε τις ρυθμίσεις του extension και πάτησε Αποθήκευση."
- },
- "bg_05": {
-  "message": "Το extension δεν είναι εγγεγραμμένο. Άνοιξε τις ρυθμίσεις του NexGuard και βάλε τον κωδικό εγγραφής από τον διαχειριστή."
- },
- "bg_06": {
-  "message": "Λήξη χρόνου ελέγχου."
- },
- "restore_01": {
-  "message": "Το vault δεν απάντησε."
- },
- "restore_02": {
-  "message": "$P1$ τιμές επανήλθαν",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "restore_03": {
-  "message": "Δεν βρέθηκαν γνωστά ψευδώνυμα"
- },
- "restore_04": {
-  "message": "Αποτυχία: $P1$",
-  "placeholders": {
-   "p1": {
-    "content": "$1"
-   }
-  }
- },
- "restore_05": {
-  "message": "Αντιγράφηκε"
- },
- "page_01": {
-  "message": "Κατάσταση"
- },
- "page_02": {
-  "message": "Το password: Summer2026!x δεν δουλεύει"
- },
- "page_03": {
-  "message": "Διάγνωση: διαβήτης τύπου 2 IBAN GR1601101250000000012300695"
- },
- "page_04": {
-  "message": "Email για τον John Smith, ΑΦΜ 094014201, email j.smith@example.com"
- },
- "page_05": {
-  "message": "Πρόσκληση για τη Μαρία Στασινοπούλου στη Λεωφόρο Κηφισίας 12, Αθήνα"
- },
- "page_06": {
-  "message": "Γράψε ή επικόλλησε ένα κείμενο…"
- },
- "page_07": {
-  "message": "NexGuard — Ρυθμίσεις"
- },
- "page_08": {
-  "message": "Έλεγχος κατάστασης…"
- },
- "page_09": {
-  "message": "Εγγραφή extension"
- },
- "page_10": {
-  "message": "Vault ψευδωνύμων"
- },
- "page_11": {
-  "message": "ΣΥΝΔΕΣΗ"
- },
- "page_12": {
-  "message": "Τοπικό NexGuard backend"
- },
- "page_13": {
-  "message": "⟳ Έλεγχος σύνδεσης"
- },
- "page_14": {
-  "message": "(μίας χρήσης, από Admin Console → Extensions)"
- },
- "page_15": {
-  "message": "Εγγραφή"
- },
- "page_16": {
-  "message": "Κάθε extension έχει δική του, ανακλήσιμη ταυτότητα. Η ομάδα ορίζεται από τον διαχειριστή."
- },
- "page_17": {
-  "message": "ΠΡΟΣΤΑΣΙΑ"
- },
- "page_18": {
-  "message": "Υποχρεωτικό:"
- },
- "page_19": {
-  "message": "Ελέγχεται κάθε μήνυμα (Send, Enter, Ctrl/⌘+Enter) και κάθε συνημμένο αρχείο (PDF, Office, CSV/TXT/JSON/XML, εικόνες με OCR)."
- },
- "page_20": {
-  "message": "NO SCAN — NO SEND: αν ο έλεγχος δεν μπορεί να γίνει, δεν στέλνεται τίποτα."
- },
- "page_21": {
-  "message": "Η σελίδα του AI δείχνει μόνο ψευδώνυμα· τις πραγματικές τιμές τις βλέπεις από το εικονίδιο NexGuard → «Επαναφορά»."
- },
- "page_22": {
-  "message": "copilot.microsoft.com · perplexity.ai · chat.deepseek.com · chat.mistral.ai · γενικός έλεγχος (best effort)"
- },
- "page_23": {
-  "message": "ΙΔΙΩΤΙΚΟΤΗΤΑ"
- },
- "page_24": {
-  "message": "Vault ψευδωνύμων"
- },
- "page_25": {
-  "message": "Διαγραφή vault"
- },
- "page_26": {
-  "message": "Η αντιστοίχιση ψευδώνυμο ↔ τιμή υπάρχει μόνο στη μνήμη του extension, σβήνει όταν κλείσεις τον browser και δεν στέλνεται ποτέ στο backend, στο AI ή στη σελίδα του AI. Μετά τη διαγραφή δεν γίνεται πια επαναφορά παλιών απαντήσεων."
- },
- "page_27": {
-  "message": "Κενό"
- },
- "page_28": {
-  "message": "Shadow Radar: καταγράφεται μόνο το domain του AI και η ομάδα."
- },
- "page_29": {
-  "message": "Prompt Guard: το κείμενο ελέγχεται στη μνήμη· στη βάση μένουν μόνο τύποι και πλήθη ευρημάτων, ποτέ το prompt."
- },
- "page_30": {
-  "message": "Συνημμένα αρχεία: διαβάζονται στη μνήμη από το NexGuard backend· δεν αποθηκεύονται ούτε το αρχείο ούτε το όνομά του."
- },
- "page_31": {
-  "message": "Οι πραγματικές τιμές δεν γράφονται ποτέ μέσα στη σελίδα του AI."
- },
- "page_32": {
-  "message": "ΔΟΚΙΜΗ ΠΟΛΙΤΙΚΗΣ"
- },
- "page_33": {
-  "message": "Τι θα γινόταν αν το έστελνα;"
- },
- "page_34": {
-  "message": "Δοκιμή χωρίς αποστολή: δεν φεύγει τίποτα προς AI και δεν καταγράφεται περιστατικό. Χρησιμοποίησε μόνο ψεύτικα δεδομένα."
- },
- "page_35": {
-  "message": "⚠️ Υγεία + IBAN"
- },
- "page_36": {
-  "message": "✂️ ΑΦΜ + email"
- },
- "page_37": {
-  "message": "✅ Όνομα"
- },
- "page_38": {
-  "message": "Έλεγχος κειμένου"
- },
- "page_39": {
-  "message": "Το AI θα λάμβανε"
- },
- "page_40": {
-  "message": "ΠΟΛΙΤΙΚΗ DLP"
- },
- "page_41": {
-  "message": "Ενέργειες ανά κατηγορία"
- },
- "page_42": {
-  "message": "Ορίζεται στο backend. Η αυστηρότερη ενέργεια κερδίζει: BLOCK › WARN › REDACT › ALLOW."
- },
- "page_43": {
-  "message": "Συνδέσου για να φορτώσει η πολιτική."
- },
- "page_44": {
-  "message": "Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί"
- },
- "page_45": {
-  "message": "Αναίρεση"
- },
- "page_46": {
-  "message": "ΑΠΟΘΗΚΕΥΣΗ"
- },
- "page_47": {
-  "message": "Κωδικός εγγραφής"
- },
- "page_48": {
-  "message": "ορίζεται κεντρικά από τον server και δεν απενεργοποιείται από εδώ."
- },
- "restorepage_01": {
-  "message": "Επικόλλησε την απάντηση του AI…"
- },
- "restorepage_02": {
-  "message": "NexGuard — Επαναφορά τιμών"
- },
- "restorepage_03": {
-  "message": "ΙΔΙΩΤΙΚΟΤΗΤΑ"
- },
- "restorepage_04": {
-  "message": "Επαναφορά πραγματικών τιμών"
- },
- "restorepage_05": {
-  "message": "Η σελίδα του AI δείχνει μόνο ψευδώνυμα (π.χ. [AFM_001]). Επικόλλησε εδώ την απάντηση για να δεις τις πραγματικές τιμές. Η αντιστοίχιση γίνεται μόνο μέσα στο extension (τοπικά, στη μνήμη) και δεν εμφανίζεται ποτέ στη σελίδα του AI."
- },
- "restorepage_06": {
-  "message": "Επαναφορά"
- },
- "restorepage_07": {
-  "message": "Αντιγραφή"
- },
- "restorepage_08": {
-  "message": "Καθαρισμός"
- }
 }

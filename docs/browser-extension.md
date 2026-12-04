@@ -17,7 +17,10 @@ copies `src/` and writes a manifest without the other browser's keys (`FOREIGN_K
 warnings. To extend the extension: put new code in `src/`, list it in `manifest.json`; a browser-only key goes
 into `FOREIGN_KEYS` for the browser that must not see it. Texts live in `src/_locales/el/messages.json`
 (`msg("key")` in scripts, `data-i18n` / `data-i18n-attr` in pages, via `ext-i18n.js`); a new language is one more
-`_locales/<lang>/messages.json` with the same keys. The Prompt Guard's decisions are in `guard-core.js`
+`_locales/<lang>/messages.json` with the same keys. A key names the text and where it appears
+(`guard_…` prompt, `file_…` attachments, `settings_…` / `settings_page_…`, `restore_…` / `restore_page_…`, `bg_…`)
+and carries a `description` for translators; identical texts share one key. The settings and restore pages run under
+Trusted Types (`require-trusted-types-for 'script'` in a CSP `<meta>`): they build DOM nodes, never HTML strings. The Prompt Guard's decisions are in `guard-core.js`
 (node tests: `browser-extension/tests/guard-core.test.js`).
 
 ## Guarded AI services

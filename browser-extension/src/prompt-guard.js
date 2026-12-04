@@ -147,23 +147,23 @@
       .map(r => `${r.label || r.type}${r.count > 1 ? ` ×${r.count}` : ""}`).join(", ");
     const preview = rw.text.length > 700 ? `${rw.text.slice(0, 700)}…` : rw.text;
     const after = String(rw.action_after || "").toUpperCase() === "REDACT"
-      ? msg("guard_01")
-      : String(rw.action_after || "").toUpperCase() === "WARN" ? msg("guard_02") : "";
+      ? msg("guard_redact_note_rest_pseudonymised")
+      : String(rw.action_after || "").toUpperCase() === "WARN" ? msg("guard_redact_note_needs_confirmation") : "";
     const use = window.confirm(
-      `🛑 NexGuard · BLOCK\n\n${result.reason || msg("guard_03")}` +
-      msg("guard_04", removed || msg("guard_05"), after, preview) +
-      msg("guard_06"));
+      `🛑 NexGuard · BLOCK\n\n${result.reason || msg("guard_blocked_by_policy")}` +
+      msg("guard_safe_version_offer", removed || msg("guard_safe_version_removed_default"), after, preview) +
+      msg("guard_safe_version_question"));
     if (!use) {
-      toast(msg("guard_07"), "danger");
+      toast(msg("guard_block_not_sent"), "danger");
       return true;
     }
     setComposerText(composer, rw.text);
     await settleEditor();
     if (normalize(readText(composer)) !== normalize(rw.text)) {
-      toast(msg("guard_08"), "danger");
+      toast(msg("guard_replace_failed"), "danger");
       return true;
     }
-    toast(msg("guard_09", removed), "success");
+    toast(msg("guard_safe_version_inserted", removed), "success");
     return true;
   }
 
@@ -174,21 +174,21 @@
     if (!r || r.provider_status !== "UNAPPROVED") return false;
     const required = r.mode === "require";
     const go = window.confirm(
-      msg("guard_10") +
-      msg("guard_11") +
-      msg("guard_12", required ? msg("guard_13") : msg("guard_14")));
+      msg("guard_redirect_title") +
+      msg("guard_redirect_ok") +
+      msg("guard_redirect_cancel", required ? msg("guard_redirect_cancel_required") : msg("guard_redirect_cancel_optional")));
     if (!go) {
-      if (required) toast(msg("guard_15"), "danger");
+      if (required) toast(msg("guard_tool_not_approved"), "danger");
       return required;
     }
     let res;
     try { res = await ext.runtime.sendMessage({ type: "AI_SHIELD_HANDOFF", prompt, providerKey: provider }); }
     catch (error) { res = { error: error.message }; }
     if (!res || res.error) {
-      toast(msg("guard_16", res?.error || ""), "danger");
+      toast(msg("guard_redirect_failed", res?.error || ""), "danger");
       return true;
     }
-    toast(msg("guard_17"), "success");
+    toast(msg("guard_redirect_opened"), "success");
     return true;
   }
 
@@ -263,7 +263,7 @@
   }
   async function pseudonymizeLocally(prompt, entities, allowedPrefixes) {
     const res = await ext.runtime.sendMessage({ type: "AI_SHIELD_PSEUDONYMIZE", prompt, entities: entities || [], allowedPrefixes });
-    if (!res || res.error || typeof res.text !== "string") throw new Error(res?.error || msg("guard_18"));
+    if (!res || res.error || typeof res.text !== "string") throw new Error(res?.error || msg("guard_vault_no_answer"));
     return res;
   }
   function pauseEvent(event) {
@@ -289,21 +289,21 @@
       }
       if (settingsLoadFailed) {
         // Fail closed: an unchecked prompt is never sent.
-        toast(msg("guard_19"), "danger");
+        toast(msg("guard_settings_unreadable"), "danger");
         return;
       }
       // Prompt Guard is mandatory (server policy): there is no "disabled" path here.
 
       const prompt = readText(composer).trim();
       if (!prompt) return;
-      toast(msg("guard_20"));
+      toast(msg("guard_checking_prompt"));
       let result;
       try {
         result = await scan(prompt, false);
         if (!result || result.error) throw new Error(result?.error || "No response from local scanner");
       } catch (error) {
         // Fail closed: if the local scanner is unreachable, the prompt is NOT sent.
-        toast(msg("guard_21", error.message), "danger");
+        toast(msg("guard_check_failed", error.message), "danger");
         return;
       }
 
@@ -318,16 +318,16 @@
         // Smart BLOCK: offer the same prompt without the forbidden values. It is never sent
         // automatically; the user reviews it and presses Send, which runs the full guard again.
         if (await offerSafeRewrite(result, composer)) return;
-        toast(msg("guard_22", result.reason || msg("guard_23")), "danger");
+        toast(msg("guard_block_reason", result.reason || msg("guard_blocked_by_policy")), "danger");
         return;
       }
       if (verdict.next === "confirm") {
         const approved = window.confirm(
-          msg("guard_24", result.reason || msg("guard_25")) +
-          msg("guard_26")
+          msg("guard_warn_title", result.reason || msg("guard_warn_default_reason")) +
+          msg("guard_confirm_send_question")
         );
         if (!approved) {
-          toast(msg("guard_27"), "danger");
+          toast(msg("guard_cancelled_by_user"), "danger");
           return;
         }
         // Confirm with the backend as well: the same incident is marked "confirmed by the user".
@@ -335,9 +335,9 @@
         verdict = core.confirmedGate(result);
       }
       if (verdict.next !== "send") {
-        toast({ no_entities: msg("guard_28"),
-                unknown_action: msg("guard_29") }[verdict.reason]
-              || msg("guard_30"), "danger");
+        toast({ no_entities: msg("guard_no_positions"),
+                unknown_action: msg("guard_unknown_decision") }[verdict.reason]
+              || msg("guard_backend_refused"), "danger");
         return;
       }
 
@@ -348,11 +348,11 @@
         pseudo = await pseudonymizeLocally(prompt, result.entities || [],
           Array.isArray(result.redact_token_types) ? result.redact_token_types : undefined);
       } catch (error) {
-        toast(msg("guard_31", error.message), "danger");
+        toast(msg("guard_pseudonymise_failed", error.message), "danger");
         return;
       }
       if ((result.entities || []).length && !pseudo.changed) {
-        toast(msg("guard_32"), "danger");
+        toast(msg("guard_pseudonymise_unchanged"), "danger");
         return;
       }
       if (pseudo.changed) {
@@ -360,31 +360,31 @@
         await settleEditor();
         const sent = readText(composer).replace(/\s+/g, " ").trim();
         if (sent !== pseudo.text.replace(/\s+/g, " ").trim()) {
-          toast(msg("guard_33"), "danger");
+          toast(msg("guard_editor_refused_pseudonyms"), "danger");
           return;
         }
         const list = pseudo.replaced.map(r => r.token).slice(0, 6).join(", ");
         const more = pseudo.replaced.length > 6 ? ` +${pseudo.replaced.length - 6}` : "";
         const n = pseudo.replaced.length;
-        const head = action === "WARN" ? msg("guard_34") : "✂️ REDACT";
-        toast(msg("guard_35", head, n, n === 1 ? msg("guard_36") : msg("guard_37"), list, more), "success");
+        const head = action === "WARN" ? msg("guard_redact_head_after_warn") : "✂️ REDACT";
+        toast(msg("guard_redact_sent", head, n, n === 1 ? msg("guard_redact_noun_one") : msg("guard_redact_noun_many"), list, more), "success");
       } else {
         // Text unchanged (ALLOW, or WARN confirmed without pseudonyms): still let the page's
         // own state catch up, and make sure exactly the text that was scanned is what goes out.
         await settleEditor();
         if (normalize(readText(composer)) !== normalize(prompt)) {
-          toast(msg("guard_38"), "danger");
+          toast(msg("guard_text_changed"), "danger");
           return;
         }
-        if (action === "WARN") toast(msg("guard_39"), "success");
-        else toast(`✅ ALLOW · ${result.reason || msg("guard_40")}`, "success");
+        if (action === "WARN") toast(msg("guard_warn_sent"), "success");
+        else toast(`✅ ALLOW · ${result.reason || msg("guard_allow")}`, "success");
       }
 
       if (!(await sendAgain(button, composer))) {
-        toast(msg("guard_41"), "danger");
+        toast(msg("guard_no_send_button"), "danger");
       }
     } catch (error) {
-      toast(msg("guard_42", error.message), "danger");
+      toast(msg("guard_check_error", error.message), "danger");
     } finally {
       busy = false;
     }
@@ -467,10 +467,10 @@
       reader.onload = () => {
         const url = String(reader.result || "");
         const comma = url.indexOf(",");
-        if (comma < 0) reject(new Error(msg("guard_43")));
+        if (comma < 0) reject(new Error(msg("file_not_read")));
         else resolve(url.slice(comma + 1));
       };
-      reader.onerror = () => reject(new Error(msg("guard_44")));
+      reader.onerror = () => reject(new Error(msg("file_not_read")));
       reader.readAsDataURL(file);
     });
   }
@@ -485,74 +485,74 @@
     if (!r || r.provider_status !== "UNAPPROVED") return null;
     const required = r.mode === "require";
     const go = window.confirm(
-      msg("guard_45", name) +
-      msg("guard_46") +
-      msg("guard_47", required ? msg("guard_48") : msg("guard_49")));
-    const stop = reason => ({ keep: false, danger: true, msg: msg("guard_50", name, reason) });
-    if (!go) return required ? stop(msg("guard_51")) : null;
+      msg("file_redirect_title", name) +
+      msg("file_redirect_ok") +
+      msg("file_redirect_cancel", required ? msg("file_redirect_cancel_required") : msg("file_redirect_cancel_optional")));
+    const stop = reason => ({ keep: false, danger: true, msg: msg("file_refused", name, reason) });
+    if (!go) return required ? stop(msg("file_reason_tool_not_approved")) : null;
     let res;
     try { res = await scanFile(b64, filename, false, null, true); }
     catch (error) { res = { error: error.message }; }
-    if (!res || res.error) return stop(msg("guard_52", res?.error || msg("guard_53")));
-    if (res.handoff_opened !== true) return stop(res.reason || msg("guard_54"));
-    return { keep: false, msg: msg("guard_55", name) };
+    if (!res || res.error) return stop(msg("file_reason_redirect_failed", res?.error || msg("file_reason_no_answer")));
+    if (res.handoff_opened !== true) return stop(res.reason || msg("file_reason_redirect_impossible"));
+    return { keep: false, msg: msg("file_redirect_opened", name) };
   }
   async function inspectFile(file) {
-    const name = file.name || msg("guard_56");
-    const stop = reason => ({ keep: false, danger: true, msg: msg("guard_57", name, reason) });
-    if (file.size > MAX_FILE_BYTES) return stop(msg("guard_58"));
-    if (!file.size) return stop(msg("guard_59"));
+    const name = file.name || msg("file_default_name");
+    const stop = reason => ({ keep: false, danger: true, msg: msg("file_refused", name, reason) });
+    if (file.size > MAX_FILE_BYTES) return stop(msg("file_reason_too_large"));
+    if (!file.size) return stop(msg("file_reason_empty"));
     let b64, result;
     try {
       b64 = await fileToBase64(file);
       result = await scanFile(b64, file.name || null);
-      if (!result || result.error) throw new Error(result?.error || msg("guard_60"));
+      if (!result || result.error) throw new Error(result?.error || msg("file_scanner_no_answer"));
     } catch (error) {
-      return stop(msg("guard_61", error.message));
+      return stop(msg("file_reason_check_failed", error.message));
     }
     const redirected = await offerFileRedirect(result, b64, file.name || null, name);
     if (redirected) return redirected;
     const action = String(result.action || "BLOCK").toUpperCase();
-    if (action === "BLOCK") return stop(`BLOCK · ${result.reason || msg("guard_62")}`);
+    if (action === "BLOCK") return stop(`BLOCK · ${result.reason || msg("file_blocked_by_policy")}`);
     if (action === "WARN") {
       const approved = window.confirm(
-        msg("guard_63", name, result.reason || msg("guard_64")) +
-        msg("guard_65"));
-      if (!approved) return { keep: false, danger: true, msg: msg("guard_66", name) };
+        msg("file_warn_title", name, result.reason || msg("file_warn_default_reason")) +
+        msg("guard_confirm_send_question"));
+      if (!approved) return { keep: false, danger: true, msg: msg("file_cancelled_by_user", name) };
       try {
         result = await scanFile(b64, file.name || null, true, Number.isInteger(result.incident_id) ? result.incident_id : null);
-        if (!result || result.error) throw new Error(result?.error || msg("guard_67"));
+        if (!result || result.error) throw new Error(result?.error || msg("file_no_answer"));
       } catch (error) {
-        return stop(msg("guard_68", error.message));
+        return stop(msg("file_reason_confirm_failed", error.message));
       }
       if (String(result.action || "").toUpperCase() === "BLOCK") return stop(`BLOCK · ${result.reason || ""}`);
     } else if (action !== "REDACT" && action !== "ALLOW") {
-      return stop(msg("guard_69"));
+      return stop(msg("file_reason_unknown_decision"));
     }
-    if (result.forward_allowed !== true) return stop(msg("guard_70"));
+    if (result.forward_allowed !== true) return stop(msg("file_reason_policy_refused"));
     if (result.upload_original === true) {
-      return { keep: true, msg: action === "WARN" ? msg("guard_71", name)
-        : msg("guard_72", name) };
+      return { keep: true, msg: action === "WARN" ? msg("file_warn_attached", name)
+        : msg("file_allow", name) };
     }
     // Sensitive values inside: the original file never leaves; its text goes in pseudonymized.
     if (typeof result.text !== "string" || !Array.isArray(result.entities) || !result.entities.length) {
-      return stop(msg("guard_73"));
+      return stop(msg("file_reason_no_positions"));
     }
     let pseudo;
     try {
       pseudo = await pseudonymizeLocally(result.text, result.entities,
         Array.isArray(result.redact_token_types) ? result.redact_token_types : undefined);
     } catch (error) {
-      return stop(msg("guard_74", error.message));
+      return stop(msg("file_reason_pseudonymise_failed", error.message));
     }
-    if (!pseudo.changed) return stop(msg("guard_75"));
+    if (!pseudo.changed) return stop(msg("file_reason_pseudonymise_unchanged"));
     const list = pseudo.replaced.map(r => r.token).slice(0, 5).join(", ");
     const more = pseudo.replaced.length > 5 ? ` +${pseudo.replaced.length - 5}` : "";
     return {
       keep: false,
       // The file name is NOT included: it may itself contain personal data.
-      text: msg("guard_76", pseudo.text),
-      msg: msg("guard_77", action === "WARN" ? "WARN + " : "", name, list, more)
+      text: msg("file_redacted_text_header", pseudo.text),
+      msg: msg("file_redact_status", action === "WARN" ? "WARN + " : "", name, list, more)
     };
   }
   function toFileList(files) {
@@ -572,8 +572,8 @@
     fileBusy = true;
     try {
       await loadSettingsNow();
-      if (settingsLoadFailed) { reject(); toast(msg("guard_78"), "danger"); return; }
-      toast(msg("guard_79", files.length === 1 ? msg("guard_80") : msg("guard_81", files.length)));
+      if (settingsLoadFailed) { reject(); toast(msg("file_settings_unreadable"), "danger"); return; }
+      toast(msg("file_checking", files.length === 1 ? msg("file_checking_one") : msg("file_checking_many", files.length)));
       const keep = [], texts = [], msgs = [];
       let danger = false;
       for (const file of files) {
@@ -585,16 +585,16 @@
       }
       if (keep.length) {
         try { replay(keep); }
-        catch (error) { reject(); msgs.push(msg("guard_82", error.message)); danger = true; }
+        catch (error) { reject(); msgs.push(msg("file_attach_incomplete", error.message)); danger = true; }
       } else reject();
       if (texts.length) {
         await settleEditor();
-        if (!insertIntoComposer(texts)) { msgs.push(msg("guard_83")); danger = true; }
+        if (!insertIntoComposer(texts)) { msgs.push(msg("file_no_message_field")); danger = true; }
       }
       toast(msgs.join("  •  "), danger ? "danger" : "success");
     } catch (error) {
       reject();
-      toast(msg("guard_84", error.message), "danger");
+      toast(msg("file_check_error", error.message), "danger");
     } finally {
       fileBusy = false;
     }
@@ -602,7 +602,7 @@
   function holdIfFiles(event, files) {
     if (ourEvents.has(event) || !files.length) return false;
     pauseEvent(event);
-    if (fileBusy) { toast(msg("guard_85"), "danger"); return false; }
+    if (fileBusy) { toast(msg("file_previous_check_running"), "danger"); return false; }
     return true;
   }
 
@@ -619,7 +619,7 @@
     handleAttach(files, keep => {
       if (keep.length !== files.length) {
         try { input.files = toFileList(keep).files; }
-        catch { input.value = ""; toast(msg("guard_86"), "danger"); return; }
+        catch { input.value = ""; toast(msg("file_cannot_keep_allowed"), "danger"); return; }
       }
       for (const type of ["input", "change"]) {
         const ev = new Event(type, { bubbles: true });
@@ -657,7 +657,7 @@
     handleAttach(files, keep => {
       let ev;
       try { ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: toFileList(keep) }); }
-      catch { toast(msg("guard_87"), "danger"); return; }
+      catch { toast(msg("file_cannot_repaste"), "danger"); return; }
       ourEvents.add(ev);
       (target && target.isConnected ? target : document.activeElement || document.body).dispatchEvent(ev);
     }, () => {});

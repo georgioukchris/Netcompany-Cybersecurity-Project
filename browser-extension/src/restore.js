@@ -9,15 +9,15 @@ $("restoreBtn").onclick = async () => {
   if (!text.trim()) return;
   try {
     const res = await api.runtime.sendMessage({ type: "AI_SHIELD_RESTORE", text });
-    if (!res || res.error) throw new Error(res?.error || msg("restore_01"));
+    if (!res || res.error) throw new Error(res?.error || msg("restore_vault_no_answer"));
     $("restored").textContent = res.text;
-    $("count").textContent = res.restored ? msg("restore_02", res.restored) : msg("restore_03");
+    $("count").textContent = res.restored ? msg("restore_count", res.restored) : msg("restore_none_found");
   } catch (e) {
     $("restored").textContent = "";
-    $("count").textContent = msg("restore_04", e.message);
+    $("count").textContent = msg("failed_with_reason", e.message);
   }
 };
 $("copyBtn").onclick = async () => {
-  try { await navigator.clipboard.writeText($("restored").textContent); $("count").textContent = msg("restore_05"); } catch { /* blocked */ }
+  try { await navigator.clipboard.writeText($("restored").textContent); $("count").textContent = msg("restore_copied"); } catch { /* blocked */ }
 };
 $("clearBtn").onclick = () => { $("input").value = ""; $("restored").textContent = ""; $("count").textContent = ""; };

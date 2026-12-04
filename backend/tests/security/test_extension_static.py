@@ -178,10 +178,13 @@ def test_extension_texts_come_from_the_locale_catalogue():
         code = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S) if path.suffix == ".js" else re.sub(r"<!--.*?-->", "", text, flags=re.S)
         leftovers = [line.strip() for line in code.splitlines() if greek.search(line) and "Αποστολή" not in line and "αποστολ/" not in line]
         assert leftovers == [], f"{path.name}: {leftovers[:3]}"
-        used |= set(re.findall(r'msg\("([a-z]+_\d+)"', text)) | set(re.findall(r'data-i18n="([a-z]+_\d+)"', text))
-        used |= {k for pair in re.findall(r'data-i18n-attr="([^"]+)"', text) for k in re.findall(r":([a-z]+_\d+)", pair)}
+        markup = code if path.suffix == ".html" else ""          # (ext-i18n.js documents the attribute syntax)
+        used |= set(re.findall(r'msg\("([a-z0-9_]+)"', text)) | set(re.findall(r'data-i18n="([a-z0-9_]+)"', markup))
+        used |= {k for pair in re.findall(r'data-i18n-attr="([^"]+)"', markup) for k in re.findall(r":([a-z0-9_]+)", pair)}
     assert sorted(used - set(catalog)) == [] and sorted(set(catalog) - used) == []
     for key, entry in catalog.items():
+        assert re.fullmatch(r"[a-z]+(_[a-z0-9]+)+", key) and not re.search(r"_\d+$", key), f"{key}: name the text, not a number"
+        assert entry.get("description"), f"{key}: say where the text is shown (for translators)"
         named = {m.lower() for m in re.findall(r"\$([A-Za-z0-9_]+)\$", entry["message"])}
         assert named == set(entry.get("placeholders", {})), key
 

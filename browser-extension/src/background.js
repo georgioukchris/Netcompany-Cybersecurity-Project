@@ -74,7 +74,7 @@ function newNonce() {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
 }
-const VERDICT_REFUSED = msg("bg_01");
+const VERDICT_REFUSED = msg("bg_reply_signature_invalid");
 /** The response only if its signed verdict matches; otherwise a BLOCK (fail closed). */
 async function checkVerdict(data, scanned, nonce) {
   const key = await signingKey();
@@ -106,7 +106,7 @@ async function acceptPolicy(policy) {
 async function storePolicy(policy) {
   if (!await acceptPolicy(policy)) {
     await api.storage.local.set({ policyIntegrity: "invalid" });
-    throw new Error(msg("bg_02"));
+    throw new Error(msg("bg_policy_signature_invalid"));
   }
   await api.storage.local.set({ serverPolicy: policy, policySeq: Number(policy.policy_seq) || 0, policyIntegrity: "ok" });
   return policy;
@@ -132,7 +132,7 @@ function normalizedBase(value) {
  *  /app/#handoff=<token> on the configured backend: no open redirect. */
 async function openHandoff(url) {
   if (typeof url !== "string" || !/^\/app\/#handoff=[A-Za-z0-9_-]{20,64}$/.test(url)) {
-    throw new Error(msg("bg_03"));
+    throw new Error(msg("bg_handoff_invalid"));
   }
   const settings = await getSettings();
   await api.tabs.create({ url: `${normalizedBase(settings.apiBase)}${url}` });
@@ -147,7 +147,7 @@ async function ensureServerPermission(base) {
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) return;
   let ok = false;
   try { ok = await api.permissions.contains({ origins: [`${new URL(base).origin}/*`] }); } catch { ok = false; }
-  if (!ok) throw new Error(msg("bg_04"));
+  if (!ok) throw new Error(msg("bg_no_permission"));
 }
 
 async function apiFetch(path, { method = "GET", body, auth = true, timeout = 30000 } = {}) {
@@ -157,7 +157,7 @@ async function apiFetch(path, { method = "GET", body, auth = true, timeout = 300
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth) {
     const id = await getIdentity();
-    if (!id || !id.credential) throw new Error(msg("bg_05"));
+    if (!id || !id.credential) throw new Error(msg("bg_not_enrolled"));
     headers.Authorization = `Bearer ${id.credential}`;
   }
   const ctrl = new AbortController();
@@ -177,7 +177,7 @@ async function apiFetch(path, { method = "GET", body, auth = true, timeout = 300
     if (auth && data && data.credential_rotate === true) rotateCredential().catch(() => {});
     return data;
   } catch (error) {
-    if (error.name === "AbortError") throw new Error(msg("bg_06"));
+    if (error.name === "AbortError") throw new Error(msg("bg_timeout"));
     throw error;
   } finally {
     clearTimeout(timer);
