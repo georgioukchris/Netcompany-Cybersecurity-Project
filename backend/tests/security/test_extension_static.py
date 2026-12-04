@@ -184,3 +184,16 @@ def test_extension_texts_come_from_the_locale_catalogue():
     for key, entry in catalog.items():
         named = {m.lower() for m in re.findall(r"\$([A-Za-z0-9_]+)\$", entry["message"])}
         assert named == set(entry.get("placeholders", {})), key
+
+
+def test_the_text_function_is_never_shadowed():
+    """msg() (ext-i18n.js) is the only way scripts get texts; a local `msg` variable or parameter would
+    hide it and throw at runtime (this happened twice when the texts moved to _locales).
+    Expected: `msg` declared only by the import line of each script, never as a parameter or local"""
+    from pathlib import Path
+    declare = re.compile(r"\b(?:let|var|const)\s+msg\b|\(\s*msg\s*[,)]|[,(]\s*msg\s*\)|\bmsg\s*=>|function\s*\w*\s*\([^)]*\bmsg\b")
+    allowed = ("const msg = globalThis.NexGuardI18n", "const { msg", "const msg = (key")
+    offenders = [f"{p.name}:{n}: {line.strip()}" for p in (Path(ROOT) / "src").glob("*.js")
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if declare.search(line) and not any(a in line for a in allowed)]
+    assert offenders == []

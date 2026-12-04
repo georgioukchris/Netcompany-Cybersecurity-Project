@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Trusted Types on top of the manifest CSP: no script on this page may turn a string into HTML (it builds
+     DOM nodes only). In a <meta> so the shared manifest stays valid in every browser. -->
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'">
 <title data-i18n="restorepage_02"></title>
 <link rel="stylesheet" href="options.css">
 <style>

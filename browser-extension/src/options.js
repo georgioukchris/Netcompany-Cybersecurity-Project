@@ -104,11 +104,11 @@ async function refreshStatus() {
     ? msg("options_20", st.installUid || "", st.team || "—")
     : msg("options_21");
   const o = $("overall"); o.className = "overall";
-  let msg;
-  if (!st.backend) { o.classList.add("bad"); msg = msg("options_22"); }
-  else if (!st.enrolled) { o.classList.add("bad"); msg = msg("options_23"); }
-  else { o.classList.add("ok"); msg = msg("options_24", st.team || "—"); }
-  o.querySelector("span").textContent = msg;
+  let summary;
+  if (!st.backend) { o.classList.add("bad"); summary = msg("options_22"); }
+  else if (!st.enrolled) { o.classList.add("bad"); summary = msg("options_23"); }
+  else { o.classList.add("ok"); summary = msg("options_24", st.team || "—"); }
+  o.querySelector("span").textContent = summary;
   if (st.backend && st.enrolled) {
     try { renderPolicy((await bg({ type: "AI_SHIELD_POLICY_ROWS" })).rows || []); } catch { /* shown as empty */ }
   }

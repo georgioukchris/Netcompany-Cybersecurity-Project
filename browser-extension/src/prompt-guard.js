@@ -488,7 +488,7 @@
       msg("guard_45", name) +
       msg("guard_46") +
       msg("guard_47", required ? msg("guard_48") : msg("guard_49")));
-    const stop = msg => ({ keep: false, danger: true, msg: msg("guard_50", name, msg) });
+    const stop = reason => ({ keep: false, danger: true, msg: msg("guard_50", name, reason) });
     if (!go) return required ? stop(msg("guard_51")) : null;
     let res;
     try { res = await scanFile(b64, filename, false, null, true); }
@@ -499,7 +499,7 @@
   }
   async function inspectFile(file) {
     const name = file.name || msg("guard_56");
-    const stop = msg => ({ keep: false, danger: true, msg: msg("guard_57", name, msg) });
+    const stop = reason => ({ keep: false, danger: true, msg: msg("guard_57", name, reason) });
     if (file.size > MAX_FILE_BYTES) return stop(msg("guard_58"));
     if (!file.size) return stop(msg("guard_59"));
     let b64, result;
