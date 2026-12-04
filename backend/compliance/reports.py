@@ -23,6 +23,7 @@ REPORT_KINDS = {
     "cra": ("Αναφορά ασφάλειας προϊόντος CRA", ("cra",)),
     "dora": ("Αναφορά κινδύνων ΤΠΕ DORA", ("dora",)),
     "evidence": ("Πακέτο τεκμηρίων", None),
+    "legal_review": ("Πακέτο νομικού ελέγχου καταλόγων", None),
 }
 
 
@@ -84,6 +85,67 @@ def to_html(title: str, tenant: str, generated_at: str, sections: dict[str, Any]
             f"<title>{_e(title)}</title><style>{CSS}</style></head><body>"
             f"<h1>{_e(title)}</h1><p class=\"meta\">{_e(tenant)} · {_e(generated_at)}</p>"
             f"<p class=\"disclaimer\">{_e(DISCLAIMER)}</p>{body}</body></html>")
+
+
+# ------------------------------------------------------------------------------------------ legal review pack
+# For the lawyer / DPO who reviews the requirement catalogues (compliance/catalog/*.json) outside the app.
+# It lists exactly what the catalogue says, with its sources, and leaves the verdict columns EMPTY: the pack
+# never states that a requirement is correct, and the binding decision is still recorded in the app
+# (Έλεγχος καταλόγου), against the catalogue checksum printed here.
+LEGAL_REVIEW_NOTE = ("Πακέτο για νομικό έλεγχο. Οι κατάλογοι απαιτήσεων είναι ΠΡΟΧΕΙΡΗ τεχνική αποτύπωση (AI-assisted) "
+                     "και όχι νομική ερμηνεία. Ελέγξτε κάθε γραμμή με την επίσημη πηγή· οι στήλες «Ορθό;» και «Διόρθωση» "
+                     "συμπληρώνονται από τον ελεγκτή. Η έγκριση καταγράφεται στο Κέντρο Συμμόρφωσης → Έλεγχος καταλόγου "
+                     "και ισχύει μόνο για την έκδοση και το checksum που αναγράφονται.")
+LEGAL_REVIEW_COLUMNS = ["framework", "catalog_version", "catalog_checksum", "id", "article", "title", "description",
+                        "source", "publication_date", "effective_date", "application_date", "version", "amendments",
+                        "reviewer_verdict", "reviewer_correction"]
+
+
+def legal_review_frameworks(reg, reviews: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """One entry per framework: the catalogue's own metadata, the last in-app review and its requirements."""
+    out = []
+    for fw_id, cat in reg.catalogs.items():
+        review = reviews.get(fw_id)
+        if review is None:
+            state = "Δεν έχει ελεγχθεί"
+        elif review["checksum"] != cat.checksum:
+            state = f"Ελέγχθηκε παλαιότερη έκδοση ({review['catalog_version']}): χρειάζεται νέος έλεγχος"
+        else:
+            state = ("Εγκρίθηκε " if review["decision"] == "approved" else "Απορρίφθηκε ") + str(review["reviewed_at"])[:10]
+        out.append({"framework": fw_id, "name": reg.frameworks[fw_id].name, "instrument": reg.frameworks[fw_id].instrument,
+                    "version": cat.version, "checksum": cat.checksum, "published": cat.published,
+                    "review_status": cat.review_status, "prepared_by": cat.prepared_by, "sources": cat.sources,
+                    "in_app_review": state,
+                    "requirements": [{**r, "amendments": "; ".join(str(a) for a in r.get("amendments") or [])}
+                                     for r in cat.requirements]})
+    return out
+
+
+def legal_review_csv(frameworks: list[dict[str, Any]]) -> str:
+    rows = [{**r, "framework": f["framework"], "catalog_version": f["version"], "catalog_checksum": f["checksum"]}
+            for f in frameworks for r in f["requirements"]]
+    return to_csv(LEGAL_REVIEW_COLUMNS, rows)
+
+
+def legal_review_html(title: str, tenant: str, generated_at: str, frameworks: list[dict[str, Any]]) -> str:
+    cols = [("id", "Id"), ("article", "Διάταξη"), ("title", "Τίτλος"), ("description", "Περιγραφή στον κατάλογο"),
+            ("source", "Πηγή"), ("application_date", "Εφαρμογή από"), ("amendments", "Τροποποιήσεις"),
+            ("_verdict", "Ορθό; (Ν/Ο)"), ("_correction", "Διόρθωση / σχόλιο")]
+    body = []
+    for f in frameworks:
+        meta = [("Νομοθέτημα", f["instrument"]), ("Έκδοση καταλόγου", f["version"]), ("Checksum", f["checksum"]),
+                ("Δημοσίευση καταλόγου", f["published"]), ("Κατάσταση καταλόγου", f["review_status"]),
+                ("Συντάχθηκε από", f["prepared_by"]), ("Έλεγχος στην εφαρμογή", f["in_app_review"]),
+                ("Πηγές", " · ".join(f"{k}: {v}" for k, v in f["sources"].items()))]
+        body.append(f"<h2>{_e(f['name'])}</h2>" + _table([("k", ""), ("v", "")], [{"k": k, "v": v} for k, v in meta])
+                    + _table(cols, f["requirements"])
+                    + '<table class="sign"><tr><th>Ελέγχθηκε από</th><th>Ιδιότητα</th><th>Ημερομηνία</th>'
+                      "<th>Υπογραφή</th></tr><tr><td></td><td></td><td></td><td></td></tr></table>")
+    return ("<!DOCTYPE html><html lang=\"el\"><head><meta charset=\"utf-8\">"
+            f"<title>{_e(title)}</title><style>{CSS}.sign td{{height:2.2rem}}</style></head><body>"
+            f"<h1>{_e(title)}</h1><p class=\"meta\">{_e(tenant)} · {_e(generated_at)}</p>"
+            f"<p class=\"disclaimer\">{_e(LEGAL_REVIEW_NOTE)}</p><p class=\"disclaimer\">{_e(DISCLAIMER)}</p>"
+            + "".join(body) + "</body></html>")
 
 
 # The HTML report is downloaded (attachment), never rendered by the app; still, it runs no script at all.

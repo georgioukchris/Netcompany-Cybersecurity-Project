@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — re-audit follow-ups
+
+- Incident queue: one person's incidents only through the `person` filter, and only under an authorised,
+  current investigation (403 otherwise; `investigation_context_viewed` logged). Free-text search no longer
+  matches the person.
+- `chat()` and the file scan split into named steps (`_pseudonymize_context`, `_ask_provider`, `_guard_answer`,
+  `_inspect_upload`), same behaviour.
+- Extension settings / restore pages under Trusted Types (CSP `<meta>`), with a real-browser test that found and
+  fixed two broken texts; extension text keys renamed to descriptive names with translator descriptions.
+- Tests for the Gemini adapter, record edits, honeytoken revoke, OCR and the file worker's answers.
+- Reports: **legal review pack** for the requirement catalogues (empty verdict columns, sign-off block, checksum).
+- Releases 2.0.0 – 2.6.0 moved to `docs/changelog-archive.md`.
+
 ## Unreleased — EU & Greek regulatory Compliance Center
 
 - **Compliance Center** (`/compliance/`, `/api/v1/compliance/...`, migration `0006_compliance.sql`): one engine with
@@ -180,202 +193,6 @@ Tests and docs:
   tests catch the original vulnerabilities moved to `TEST_EVIDENCE_V2.md`; `SECURITY_REPORT.md` points to the
   current state.
 
+## Older releases
 
-## 2.6.0 — 2026-11-30 — third audit: least privilege, accounts, encryption at rest, operations
-
-**Upgrade:** run `make env` (adds `APP_DB_PASSWORD` and `DATA_ENCRYPTION_KEY`), then `docker compose up -d --build`.
-Admins sign in again.
-
-Security:
-- **Least privilege towards PostgreSQL.** New one-shot `migrate` service (owner) applies `init.sql` and creates the
-  API's rows-only role (`database/app_role.sql`); the API connects with it, never sees the owner password and
-  never runs DDL (`DB_MIGRATE=false`). Verified on PostgreSQL 16: DDL, `TRUNCATE`, `COPY … PROGRAM`, server file
-  reads and role creation are refused; CI tests both sides.
-- **Admin sessions bound to MFA**: sessions record whether the sign-in passed the second step; admin sessions
-  without it (all sessions from before this version) end. Admins: 30-minute idle limit (`ADMIN_IDLE_MINUTES`) and
-  no 14-day "remember me". Enabling MFA signs out the other sessions.
-- **Lockout per account + IP** (5), with looser per-account (50) and per-IP (30) limits: knowing an admin's
-  e-mail no longer lets anyone lock that admin out.
-- **Forgot password** (e-mail link, 30 minutes, same answer for unknown e-mails, 3 per hour) and **password change**
-  in the account card (current password + MFA code; other sessions end).
-- **Encryption at rest** of MFA secrets (AES-256-GCM, key from `DATA_ENCRYPTION_KEY`, bound to the user, rotation
-  with `DATA_ENCRYPTION_KEY_OLD`; existing secrets are encrypted at start-up).
-- **Encrypted backups** (`openssl` AES-256 + PBKDF2, checksum); restore re-applies the migrations.
-- Start-up refuses: weak password in `DATABASE_URL`, the owner password visible to the API, missing / weak
-  `DATA_ENCRYPTION_KEY`, more than one worker process, invalid `SECURITY_LOG_SYSLOG`.
-
-Operations:
-- Optional **HTTPS** front: `docker compose --profile https` with Caddy (automatic certificates, fixed proxy address
-  for `FORWARDED_ALLOW_IPS`).
-- **SIEM**: `SECURITY_LOG_SYSLOG` copies every security event (same sanitised JSON) over syslog.
-- Alerts are **retried** (2 s, 10 s, 30 s); a final failure becomes an `alert_failed` security event.
-- `make env` creates / completes `.env` with random secrets and never changes existing values.
-- Incident search indexes: GIN on findings (type filter as a jsonpath) and trigram on the source.
-
-Supply chain and tests:
-- GitHub Actions pinned to commit SHAs; `python`, `postgres` and `caddy` images pinned by digest (Dockerfile, compose
-  and the CI database); trivy pinned; **Dependabot** for actions, Dockerfile, compose and pip.
-- CI coverage report (74%) with a floor of 72%; contract test that keeps the browser tests' fake API equal to the real responses; tests for
-  every item above (unit, PostgreSQL, browser).
-
-
-## 2.5.0 — 2026-11-30 — no gaps left from the second audit
-
-Security:
-- **Two-step sign-in (MFA).** TOTP from any authenticator app, required for administrators by default
-  (`ADMIN_MFA=required|optional`): an admin without it sets it up at sign-in and gets 8 single-use recovery codes
-  (stored hashed). Any user can enable it from the account card; another admin can reset it (lost phone). Codes
-  work once; wrong codes count on the login throttle. RFC 6238 test vectors in the tests.
-- **HSTS** on HTTPS deployments.
-
-Detection and response:
-- **Real-time alerts** for honeytoken leaks and CRITICAL incidents: webhook (Teams / Slack / JSON) and/or e-mail,
-  metadata only, deduplicated, capped per hour, never on the request path. Channel status + test alert in the
-  Admin Console. New channels / events plug into `alerts.py`.
-- **Incident queue on the server.** Filters, triage order and paging in one fixed, parameterised query, so every
-  incident is reachable (it used to be the latest 500); KPIs and header counts cover all incidents. **CSV export**
-  of the filtered queue (metadata only, ≤ 10,000 rows, safe against spreadsheet formulas).
-
-Reliability:
-- AI calls: per-call timeout (`AI_TIMEOUT_S`, 30 s) and a concurrency cap (`AI_MAX_CONCURRENT`, 4 → 503 "busy");
-  the gateway is a provider registry; the chat's models come from `GEMINI_MODELS` / `GEMINI_MODEL`.
-- `/health/ready` checks PostgreSQL; the container healthcheck uses it.
-- Containers: backend memory / CPU / PID limits, log rotation for both services.
-- Retention also removes extension installs revoked or expired longer than the retention period.
-
-Extension:
-- 12 real-browser tests of `prompt-guard.js` on a simulated chat page (Enter, click, submit, files, ALLOW / BLOCK /
-  REDACT / WARN / Safe Redirect, every failure path sends nothing).
-- `make package` builds the zips for signing / store upload; docs for permanent installation (signed Firefox
-  add-on, private Chrome Web Store item, force-install policies).
-
-Front-end: the login page's "back" links now work (they had no handler).
-
-
-## 2.4.0 — 2026-11-30 — audit fixes: gaps, cleanup, docs
-
-Gaps closed:
-- **Data retention.** `DATA_RETENTION_DAYS` (default 365, `0` = keep, < 30 refused at start-up): incidents (with
-  their activity log), Shadow AI events, honeytoken hits, Safe Redirect records, account activity and the policy
-  audit are purged at start-up and daily (`backend/retention.py`, fixed parameterised statements).
-- **Backups.** `make backup` / `make restore FILE=… CONFIRM=yes` (`pg_dump -Fc` / `pg_restore --single-transaction`);
-  `backups/` is git-ignored, files are mode 600.
-- **Safe Redirect for attached files.** On an UNAPPROVED service a file gets the same offer as a prompt; accepting
-  moves its extracted text (never the file, at most 12,000 characters) to the Secure AI Chat through the one-time
-  link (`scan-file` with `handoff: true`). The link is opened by the background worker and never reaches the page.
-- **Server-driven screens.** New `GET /api/policy` (signed-in users): the User Dashboard's DLP panel now shows the
-  matrix in force; the chat's provider and model selectors come from `GET /api/providers`. One `policy_rows()`
-  builder serves the Admin Console, the User Dashboard and the extension.
-- **Trusted proxies.** The forwarded-IP allow-list moved from the Dockerfile command to `FORWARDED_ALLOW_IPS`
-  (compose, default 127.0.0.1), so a reverse proxy can be trusted without rebuilding; documented with the login
-  throttle (5 failures per account, 30 per IP, per 15 minutes).
-
-Consistency:
-- User-facing name unified to **NexGuard** (extension name, titles and messages, API title, health service name,
-  texts); internal identifiers (logger, database, gecko id, message types) unchanged.
-- Every list of AI services now names all seven (website, login, User Dashboard, extension settings); a test checks
-  that the extension settings page lists every domain of `config/providers.json`. "Attached PDF" texts now say
-  "attached file" (all types are checked).
-- `docs/browser-extension.md` and `README.md` rewritten for the current behaviour (no version-by-version history).
-
-Cleanup:
-- The five legacy test scripts (run as subprocesses) became normal pytest suites in `backend/tests/regression/`:
-  same cases, each one reported separately (155 tests).
-- Removed: the unused `oauth_states` table definition, `credentials.code_is_usable` (unused), unused CSS (old
-  settings dialog, intelligence summary, Google sign-in button, divider, hints), stale `.dockerignore` entries.
-
-
-## 2.3.0 — 2026-11-30 — innovations: Honeytokens and Safe Redirect
-
-- **Honeytokens (leak tracing).** Admins create decoy values (ΑΦΜ, IBAN, card, email, API key) for confidential
-  documents: realistic, validated by the scanner, shown once, stored only as a keyed digest. Text carrying one is
-  blocked (`PROTECTED_DOCUMENT`, no safe version) and the hit names the document; found through spacing, dashes
-  and invisible characters. Admin Console section + leak callout in the incident view.
-- **Safe Redirect.** On AI services marked UNAPPROVED the extension offers to continue in the company Secure AI
-  Chat: the prompt moves through a one-time, two-minute link (memory only, never in the database or logs) and
-  lands in the chat input, pseudonymised on send. `UNAPPROVED_AI_MODE=offer|require|off`; `require` is
-  server-enforced. Admin Console section with visits → redirects → completed, per tool and team. The sign-in
-  page keeps the link.
-- Scanner: lower / mixed-case IBANs (`gr16 0110 …`) were missed; now detected when the mod-97 checksum is valid.
-- Front-end: fixed the chat's `history` variable shadowing `window.history`; the extension-installs section is
-  highlighted in the tabs again (section id).
-- Tests: 45 unit/API tests for both features, PostgreSQL integration tests, browser tests (create honeytoken →
-  value once → leak opens its incident; handoff link fills the chat once and leaves the address bar; login keeps
-  the link), extension tests (handoff opens only `/app/#handoff=…`; anything else refused).
-
-
-## 2.3.0 (earlier work in the same release) — robustness and front-end cleanup
-
-Front-end structure (no visual change, verified by pixel comparison of every page):
-- ES modules: one `<script type="module">` per page, explicit imports, no globals. Admin Console sections
-  are modules `{ id, init, load }` listed in `js/main.js`; shared data in `state`.
-- i18n: every visible text (≈640 entries) in `shared/i18n/el.json`; HTML marked with `data-i18n`, JS uses
-  `t()` / `tn()`. A second language is one more JSON file (tested with a made-up catalog).
-- `shared/theme.css`: design tokens, top bar, buttons, tags and panel headings shared by both dashboards.
-- Fixed: the AI Shadow Radar "Ανανέωση" button had no handler.
-
-Front-end cleanup:
-- One copy of every asset in `frontend/shared` (/assets/): removed the duplicated fonts and images of the
-  dashboards (~0.5 MB). Logo as WebP: 9 KB mark and 66 KB emblem instead of a 180 KB PNG.
-- `?v=` cache keys all equal `VERSION` and are updated by `make version`.
-- No more `alert()` / `confirm()`: in-page toasts and a confirm dialog (Cancel focused for destructive actions).
-- Removed the legacy "standalone" settings (API URL, admin token, typed analyst name): the session is the
-  identity, as the server already enforced.
-- Shared client `/assets/app.js` (API, session, logout, toasts, confirm, polling); Admin Console split into
-  `js/` files per section.
-- Fixed: extension installs were not loaded on start-up (only after a manual refresh).
-- New incidents appear automatically (polled every 30 s while the tab is visible) with a toast.
-- Accessibility: chat status announced (`aria-live`), chart totals in the SVG label, real links instead of `href="#"`.
-- Strict CSP: `style-src 'self'` (no `'unsafe-inline'`); chart colours are CSS classes.
-- Tests: static front-end rules + real-browser tests (headless Chromium, production CSP) in CI.
-- The chat no longer sends the ignored `user_id`.
-
-Backend:
-
-- Database: connection pool (`psycopg-pool`) instead of a new PostgreSQL connection per query;
-  size / timeout via `DB_POOL_*`. Pool timeouts are handled like "database unavailable" (503).
-- Sessions and extension installs write "last seen" at most once per `LAST_SEEN_RESOLUTION_S`
-  (default 60 s) instead of on every request.
-- File inspection worker: if its memory/CPU limits cannot be applied, files are blocked
-  (`no_isolation`) and the reason is logged, instead of being parsed without limits.
-  `FILE_SCAN_ALLOW_UNLIMITED=true` exists for development only.
-- CI: PostgreSQL service + integration tests (`backend/tests/integration`).
-- Scanner: a bare 16-digit card number wrapped in base64 (24 chars) was missed; base64 blobs are
-  now decoded from 20 characters (found while preparing live-test prompts).
-- Cleanup: unused `X-Admin-Token` parameters on admin endpoints (auth unchanged, still in
-  `require_admin`), narrower exception handling in `auth.py`, unused OAuth constant.
-
-## 2.2.0 — 2026-11-30 — consistency fixes
-
-- One release version: `VERSION` file; `make version VERSION=x.y.z` updates the backend and both
-  extension manifests (test fails if they disagree). `/health` reports it.
-- Provider validation in one place (`ProviderKey` type): the error lists every supported provider,
-  in Greek, for prompt and file scans alike. Team labels use one `TeamLabel` type.
-- Removed request fields that were already ignored: `team_label` (prompt / file scan) and
-  `install_id`, `team_label` (Shadow AI events). Old extensions that still send them keep working.
-- Removed leftovers of Google sign-in: the users list no longer reports a Google method, an account
-  without a password shows as *invited*, `manage_users.py` has no `--google-only`.
-  The `google_sub` column stays (unused) so existing databases upgrade without data loss.
-
-Repository structure (no functional change):
-
-- Project moved from `NexGuard/AI-Shield-Firefox-Local-Security-Update-v1.2/AI-Shield/` to the repository root.
-- `backend/main.py` split into `backend/api/` (schemas, dependencies, scan service, one router per area);
-  `main.py` now only wires the app. Endpoint code moved unchanged.
-- New guard-rail tests: API surface snapshot (routes + auth dependencies, middleware order, mounts),
-  HTTP smoke tests through real FastAPI (CI), AI-provider registry consistency (`config/providers.json`).
-- Security reports moved to `docs/security/`; extension guide to `docs/browser-extension.md`;
-  new `docs/architecture.md`, `CONTRIBUTING.md`, `Makefile`, `.editorconfig`, `.pre-commit-config.yaml`, PR template.
-
-## 2.1.1
-
-- Fixes from the post-merge review; CI green (gitleaks, pip-audit, bandit, pytest, node, docker + trivy).
-- Dependencies: pillow >= 13.0.0; Docker image applies Debian security updates.
-
-## 2.1.0
-
-- Smart BLOCK: a blocked prompt comes back with a re-scanned safe rewrite (`[REMOVED_<TYPE>]`), never sent automatically.
-
-## 2.0.0 — security hardening
-
-- See `docs/security/SECURITY_REPORT.md` and `docs/security/REMEDIATION_PLAN.md`.
+2.6.0 and earlier (2.0.0 – 2.6.0, November 2026): [docs/changelog-archive.md](docs/changelog-archive.md).

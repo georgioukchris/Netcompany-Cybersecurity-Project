@@ -27,6 +27,12 @@ def report(tenant: str, kind: str, fmt: str, request: Request):
     evidence_rows = [e for e in store.list_evidence(c.tid) if scope is None or e["framework"] in scope]
     filename = f"nexguard-{c.tenant['slug']}-{kind}-{datetime.now(UTC):%Y%m%d}"
     security_log.event("compliance_report", kind=kind, fmt=fmt, user=c.user["email"], tenant=c.tenant["slug"])
+    if kind == "legal_review":
+        frameworks = reports.legal_review_frameworks(reg, store.catalog_reviews(c.tid))
+        if fmt == "csv":
+            return _download(reports.legal_review_csv(frameworks), filename + ".csv", "text/csv; charset=utf-8")
+        return _download(reports.legal_review_html(title, c.tenant["name"], stamp, frameworks), filename + ".html",
+                         "text/html; charset=utf-8")
     if kind == "dpia":
         rows_dpia = store.list_records(c.tid, "gdpr_dpia") if records.can_read(reg.registers["gdpr_dpia"], c.perms) else []
         if fmt == "csv":

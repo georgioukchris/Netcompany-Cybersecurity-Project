@@ -1,6 +1,7 @@
 """Compliance API security: authentication, MFA, tenant isolation (IDOR), role permissions, CSRF (Origin),
 mass assignment, the VERIFIED / four-eyes rules, sensitive data and reports. The store is an in-memory fake
 with the same tenant filtering as compliance/store.py (the SQL itself: tests/integration/test_compliance_db.py)."""
+import io
 import itertools
 import os
 from datetime import UTC, datetime
@@ -289,6 +290,28 @@ def test_report_is_an_attachment_with_a_strict_csp(fake, monkeypatch):
     assert resp.headers["content-disposition"].startswith("attachment;")
     assert "default-src 'none'" in resp.headers["content-security-policy"]
     assert "ΔΕΝ αποτελεί πιστοποίηση" in resp.body.decode()
+
+
+def test_legal_review_pack_lists_the_catalogues_and_leaves_the_verdict_to_the_reviewer(fake, monkeypatch):
+    """The pack for the lawyer / DPO: every requirement of every catalogue with its source and dates, the
+    catalogue version + checksum the in-app approval is tied to, and EMPTY verdict columns (the pack never
+    says a requirement is right). A review of an older catalogue is shown as needing a new review.
+    Expected: all requirements in the CSV, verdict cells empty, draft / not-certification notices in the HTML"""
+    reg = registry.load()
+    cat = reg.catalogs["gdpr"]
+    monkeypatch.setattr(store, "catalog_reviews", lambda tid: {"gdpr": {
+        "checksum": "0" * 64, "catalog_version": "2026.01.1", "decision": "approved", "reviewed_at": "2026-01-10"}})
+    csv_text = call(reports_api.report, "acme", "legal_review", "csv", who="exec", method="GET").body.decode()
+    import csv as _csv
+    rows = list(_csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff"))))
+    assert len(rows) == sum(len(c.requirements) for c in reg.catalogs.values())
+    assert {r["reviewer_verdict"] for r in rows} == {""} and {r["reviewer_correction"] for r in rows} == {""}
+    gdpr = [r for r in rows if r["framework"] == "gdpr"]
+    assert gdpr[0]["catalog_checksum"] == cat.checksum and gdpr[0]["source"].startswith("https://")
+    page = call(reports_api.report, "acme", "legal_review", "html", who="exec", method="GET").body.decode()
+    assert "ΠΡΟΧΕΙΡΗ" in page and "ΔΕΝ αποτελεί πιστοποίηση" in page and cat.checksum in page
+    assert "χρειάζεται νέος έλεγχος" in page and "Δεν έχει ελεγχθεί" in page
+    assert "<script" not in page.lower()
 
 
 def test_unknown_report_is_404(fake):
