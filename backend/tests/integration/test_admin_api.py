@@ -24,7 +24,7 @@ def test_incident_queue_case_view_and_lifecycle(api):
     admin = api.admin()
     me = admin.get("/api/auth/me").json()["user"]["email"]
     incident = new_incident()
-    queue = admin.get("/api/admin/incidents", params={"q": "team:Integration", "limit": 200}).json()
+    queue = admin.get("/api/admin/incidents", params={"q": f"#{incident['id']}", "limit": 200}).json()
     assert any(i["id"] == incident["id"] for i in queue["incidents"]) and queue["stats"]["latest_id"] >= incident["id"]
     case = admin.get(f"/api/admin/incidents/{incident['id']}").json()
     assert case["incident"]["id"] == incident["id"] and "analysis" in case and case["install"] is None
@@ -47,7 +47,7 @@ def test_csv_export_is_spreadsheet_safe(api):
     """Expected: CSV with the header row, the incident, and a formula-looking value neutralised"""
     admin = api.admin()
     incident = new_incident(source="=HYPERLINK(\"http://evil\")")
-    r = admin.get("/api/admin/incidents.csv", params={"q": "HYPERLINK"})
+    r = admin.get("/api/admin/incidents.csv", params={"q": str(incident["id"])})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     rows = list(csv.reader(io.StringIO(r.text.lstrip("﻿"))))
     assert rows[0][0] == "id"

@@ -41,7 +41,7 @@ def test_the_api_works_as_the_app_role():
     token, _ = auth.create_session(user["id"], False)
     assert auth.session_user(token)["id"] == user["id"]
     incident = database.save_incident("team:IT", "chatgpt", "BLOCK", "HIGH", [{"type": "API_SECRET", "count": 1}])
-    rows, total = database.search_incidents({"q": "%team:IT%"}, 5, 0, False)
+    rows, total = database.search_incidents({"person": "team:IT"}, 5, 0, False)
     assert total >= 1 and any(r["id"] == incident["id"] for r in rows)
     retention.purge(3650)
     auth.delete_user(user["id"])

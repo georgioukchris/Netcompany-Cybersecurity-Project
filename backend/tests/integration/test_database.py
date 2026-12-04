@@ -237,7 +237,7 @@ def test_incident_search_against_a_real_database():
             conn.execute("INSERT INTO incidents (user_id, tool_name, action, risk, findings, status, created_at) "
                          "VALUES (%s, 'chatgpt', 'WARN', %s, %s, %s, NOW() - make_interval(mins => %s))",
                          (marker, risk, json.dumps([{"type": ftype, "count": 1}]), status, age))
-    q = {"q": f"%{marker}%"}
+    q = {"person": marker}                     # one person's incidents (the API asks for an investigation first)
     rows, total = database.search_incidents(q, 50, 0, False)
     assert total == 3 and [r["risk"] for r in rows] == ["CRITICAL", "MEDIUM", "HIGH"]      # newest first, no AUTO_CLOSED
     rows, total = database.search_incidents({**q, "statuses": ["OPEN", "ACKNOWLEDGED", "INVESTIGATING"]}, 50, 0, True)

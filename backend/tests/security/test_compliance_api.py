@@ -68,6 +68,16 @@ class FakeStore:
     def list_records(self, tid, register, limit=500):
         return [r for r in self.records.values() if r["tenant"] == tid and r["register"] == register]
 
+    def update_record(self, tid, rid, version, data, actor):
+        r = self.records.get(rid)
+        if not r or r["tenant"] != tid:
+            return "missing"
+        if r["version"] != version:
+            return "conflict"
+        r["data"] = {**r["data"], **data}
+        r["version"] += 1
+        return "ok"
+
     def move_record(self, tid, rid, frm, to, actor):
         r = self.get_record(tid, rid)
         if not r or r["state"] != frm:
@@ -123,7 +133,7 @@ def fake(monkeypatch):
     f = FakeStore()
     sessions = dict(USERS)
     monkeypatch.setattr(auth, "session_user", lambda tok: sessions.get(tok))
-    for name in ("membership", "create_record", "get_record", "list_records", "move_record", "create_evidence",
+    for name in ("membership", "create_record", "get_record", "list_records", "update_record", "move_record", "create_evidence",
                  "get_evidence", "review_evidence", "verified_evidence", "set_status", "is_member", "member_names"):
         monkeypatch.setattr(store, name, getattr(f, name))
     monkeypatch.setattr(store, "list_evidence", lambda tid, req=None: [])
@@ -325,3 +335,41 @@ def test_tenant_settings_accept_only_known_deadlines_registers_and_frameworks(fa
                          method="PUT") == 422, bad
     assert status_of(members_api.update_settings, "acme", good, who="dpo", method="PUT") == 403
 
+
+
+# ------------------------------------------------------------------------------------------ editing records
+def test_record_edits_use_versions_and_respect_the_workflow(fake):
+    """A record is edited only with the version the editor saw (two people saving at once: the second
+    is told to reload); an approved record must go back to draft first; a retired one never changes;
+    an unknown register or record is 404.
+    Expected: 200 / 409 / 409 / 409 / 404 as commented"""
+    rid = call(registers_api.create_record, "acme", "gdpr_processing", registers_api.RecordCreate(data=PROC), who="dpo")["id"]
+    edit = registers_api.RecordUpdate(version=1, data={"retention": "7 έτη"})
+    assert call(registers_api.update_record, "acme", rid, edit, who="dpo", method="PATCH") == {"ok": True}
+    assert fake.records[rid]["version"] == 2
+    assert status_of(registers_api.update_record, "acme", rid, edit, who="sec", method="PATCH") == 409       # stale version
+    assert status_of(registers_api.update_record, "acme", rid, registers_api.RecordUpdate(version=2, data={"legal_basis": "6.9.z"}),
+                     who="dpo", method="PATCH") == 422                                                            # not a legal basis
+    assert status_of(registers_api.update_record, "acme", rid, edit, who="exec", method="PATCH") == 403
+    fake.records[rid]["state"] = "approved"
+    assert status_of(registers_api.update_record, "acme", rid, registers_api.RecordUpdate(version=2, data={"retention": "5 έτη"}),
+                     who="dpo", method="PATCH") == 409                                                            # back to draft first
+    fake.records[rid]["state"] = "retired"
+    assert status_of(registers_api.update_record, "acme", rid, registers_api.RecordUpdate(version=2, data={"retention": "5 έτη"}),
+                     who="dpo", method="PATCH") == 409                                                            # closed
+    assert status_of(registers_api.update_record, "acme", 999, edit, who="dpo", method="PATCH") == 404
+    assert status_of(registers_api.list_register, "acme", "no_such_register", method="GET") == 404
+
+
+def test_transitions_hide_sensitive_records_and_lose_races(fake, monkeypatch):
+    """Someone without the sensitive role cannot even learn that a DSR exists (404, as for a missing
+    record); a transition that loses a race with another person's change is 409.
+    Expected: 404 for the executive; 409 when the state moved in between; 404 for unknown"""
+    data = {"title": "Αίτημα διαγραφής", "right": "erasure", "received_at": "2026-12-01T10:00:00Z", "requester_ref": "Ε. Π."}
+    rid = call(registers_api.create_record, "acme", "gdpr_dsr", registers_api.RecordCreate(data=data), who="dpo")["id"]
+    first = next(t.to for t in registers_api.catalogue().registers["gdpr_dsr"].workflow.transitions[fake.records[rid]["state"]])
+    assert status_of(registers_api.transition, "acme", rid, registers_api.Move(to=first), who="exec") == 404
+    assert status_of(registers_api.get_record, "acme", rid, who="exec", method="GET") == 404
+    monkeypatch.setattr(store, "move_record", lambda *a: False)
+    assert status_of(registers_api.transition, "acme", rid, registers_api.Move(to=first), who="dpo") == 409
+    assert status_of(registers_api.transition, "acme", 999, registers_api.Move(to=first), who="dpo") == 404

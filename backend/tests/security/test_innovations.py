@@ -357,3 +357,19 @@ def test_file_handoff_refused_when_not_offered_or_too_long(db, unapproved, memor
     out = scan_file_on(db, "deepseek", "offer", monkeypatch, data=b"word " * (schemas.HANDOFF_MAX_CHARS // 5 + 10),
                        handoff=True)
     assert out["action"] == "BLOCK" and out["handoff_url"] is None and memory_handoffs == []
+
+
+def test_honeytoken_revoke_is_audited_and_unknown_is_404(db, monkeypatch):
+    """Revoking a decoy: the admin who did it is in the security log; an unknown / already revoked
+    one answers 404 and logs nothing.
+    Expected: row returned + honeytoken_revoked event; 404 for the second call"""
+    events = []
+    monkeypatch.setattr(routes_honeytokens.security_log, "event", lambda name, **kw: events.append((name, kw)))
+    rows = {7: {"id": 7, "token_type": "IBAN", "label": "Σύμβαση Beta", "active": False}}
+    monkeypatch.setattr(honeytokens, "revoke", lambda token_id: rows.pop(token_id, None))
+    out = routes_honeytokens.revoke_honeytoken(7, req(cookie="admin-session"))
+    assert out["honeytoken"]["id"] == 7
+    assert events == [("honeytoken_revoked", {"actor": "admin@corp.gr", "honeytoken": 7})]
+    expect_status(lambda: routes_honeytokens.revoke_honeytoken(7, req(cookie="admin-session")), 404)
+    expect_status(lambda: routes_honeytokens.revoke_honeytoken(7, req(cookie="admin-session", origin="https://evil.example")), 403)
+    assert len(events) == 1
