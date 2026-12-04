@@ -249,7 +249,7 @@ def confirm_warning_incident(incident_id: int, user_id: str, tool_name: str) -> 
 # every filter is an optional named parameter (NULL = not used), so nothing is built from strings.
 # A new filter = one line in the WHERE of _SEARCH_SQL + one key in INCIDENT_FILTER_KEYS
 # (api/routes_admin.py validates the values).
-INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types_path", "q", "q_id", "since", "until")
+INCIDENT_FILTER_KEYS = ("statuses", "risk", "provider", "types_path", "q", "q_id", "person", "since", "until")
 _SEARCH_SQL = """
     SELECT id, user_id, tool_name, action, risk, findings, created_at, status, assigned_to,
            resolution_category, resolution_note, status_updated_at, user_confirmed_at, content_type, install_id,
@@ -261,7 +261,8 @@ _SEARCH_SQL = """
       AND (%(provider)s::text IS NULL OR tool_name = %(provider)s::text)
       AND (%(types_path)s::jsonpath IS NULL OR findings @? %(types_path)s::jsonpath)
       AND (%(q)s::text IS NULL OR id = %(q_id)s::bigint OR tool_name ILIKE %(q)s::text
-           OR user_id ILIKE %(q)s::text OR COALESCE(assigned_to, '') ILIKE %(q)s::text)
+           OR COALESCE(assigned_to, '') ILIKE %(q)s::text)
+      AND (%(person)s::text IS NULL OR user_id = %(person)s::text)
       AND (%(since)s::timestamptz IS NULL OR created_at >= %(since)s::timestamptz)
       AND (%(until)s::timestamptz IS NULL OR created_at < %(until)s::timestamptz)
     -- triage: highest risk first, then the one waiting longest; otherwise newest first

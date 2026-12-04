@@ -56,7 +56,7 @@ def test_queue_pages_and_returns_stats(monkeypatch):
     monkeypatch.setattr(routes_admin, "search_incidents",
                         lambda f, limit, offset, triage: calls.append((f, limit, offset, triage)) or ([incident(1)], 321))
     monkeypatch.setattr(routes_admin, "incident_stats", lambda: {"open": 5, "latest_id": 99})
-    out = routes_admin.admin_incidents(status="ACTIVE", limit=10_000, offset=-5)
+    out = routes_admin.admin_incidents(req(method="GET"), status="ACTIVE", limit=10_000, offset=-5)
     assert out["total"] == 321 and out["stats"]["latest_id"] == 99
     assert out["incidents"][0]["primary_category"] == "FINANCIAL"
     assert calls[0][1:] == (200, 0, True)                      # limit and offset clamped, triage order
@@ -95,3 +95,28 @@ def test_csv_respects_the_same_filters(monkeypatch):
     assert seen[0][1] == routes_admin.CSV_MAX_ROWS
     expect_status(lambda: routes_admin.admin_incidents_csv(req(method="GET"), status="nope"), 422)
     assert json.dumps(seen[0][0])                               # plain values only
+
+
+def test_one_persons_incidents_only_under_an_authorised_investigation(monkeypatch):
+    """The analyst types a colleague's identifier: free text never matches people; the `person` filter is
+    refused (403) until legal + DPO approve an investigation of that person, then allowed and logged.
+    Expected: q has no person; 403 without investigation (queue and CSV); with investigation #7 the filter is
+    passed to the database and an audit event names investigation 7 (not the person)"""
+    f, _ = parse_filters(q="maria@corp.gr")
+    assert f["person"] is None
+    assert parse_filters(person="  team:Finance ")[0]["person"] == "team:Finance"
+    expect_status(lambda: parse_filters(person="x" * 201), 422)
+    calls, events = [], []
+    monkeypatch.setattr(routes_admin, "search_incidents", lambda f, limit, offset, triage: calls.append(f) or ([], 0))
+    monkeypatch.setattr(routes_admin, "incident_stats", lambda: {})
+    monkeypatch.setattr(routes_admin.security_log, "event", lambda name, **kw: events.append((name, kw)))
+    monkeypatch.setattr(routes_admin.compliance_store, "investigation_for_person", lambda p: None)
+    expect_status(lambda: routes_admin.admin_incidents(req(method="GET"), person="team:Finance"), 403)
+    expect_status(lambda: routes_admin.admin_incidents_csv(req(method="GET"), person="team:Finance"), 403)
+    assert calls == [] and events == []
+    monkeypatch.setattr(routes_admin.compliance_store, "investigation_for_person",
+                        lambda p: 7 if p == "team:Finance" else None)
+    routes_admin.admin_incidents(req(method="GET"), person="team:Finance")
+    assert calls[0]["person"] == "team:Finance"
+    assert events[0][0] == "investigation_context_viewed" and events[0][1]["investigation_id"] == 7
+    assert "team:Finance" not in json.dumps(events[0][1])

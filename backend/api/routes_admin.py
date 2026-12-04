@@ -53,13 +53,16 @@ def with_categories(incident: dict) -> dict:
 
 
 @router.get("/api/admin/incidents", dependencies=[Depends(require_admin)])
-def admin_incidents(status: str | None = None, risk: str | None = None, provider: str | None = None,
-                    category: str | None = None, q: str | None = None, since: str | None = None,
-                    until: str | None = None, limit: int = 50, offset: int = 0):
+def admin_incidents(request: Request, status: str | None = None, risk: str | None = None,
+                    provider: str | None = None, category: str | None = None, q: str | None = None,
+                    since: str | None = None, until: str | None = None, person: str | None = None,
+                    limit: int = 50, offset: int = 0):
     """The incident queue, filtered, sorted and paged by the server. status=ACTIVE (open work) is
     in triage order (highest risk, then longest waiting); everything else newest first.
-    `stats` covers all incidents (not only this page): KPIs, MTTR, latest id (live updates)."""
-    filters, triage = parse_filters(status, risk, provider, category, q, since, until)
+    `stats` covers all incidents (not only this page): KPIs, MTTR, latest id (live updates).
+    `person` (one person's incidents) needs an authorised investigation of that person."""
+    filters, triage = parse_filters(status, risk, provider, category, q, since, until, person)
+    _require_investigation_for_person(filters, request)
     rows, total = search_incidents(filters, max(1, min(limit, 200)), max(0, min(offset, 100_000)), triage)
     return {"incidents": [with_categories(r) for r in rows], "total": total, "stats": incident_stats(),
             "resolution_categories": RESOLUTION_CATEGORIES}
@@ -92,10 +95,11 @@ def csv_row(incident: dict) -> list[str]:
 @router.get("/api/admin/incidents.csv", dependencies=[Depends(require_admin)])
 def admin_incidents_csv(request: Request, status: str | None = None, risk: str | None = None,
                         provider: str | None = None, category: str | None = None, q: str | None = None,
-                        since: str | None = None, until: str | None = None):
+                        since: str | None = None, until: str | None = None, person: str | None = None):
     """CSV of the incidents matching the same filters as the queue (metadata only, at most
     CSV_MAX_ROWS rows, newest first). Opens in Excel (UTF-8 with BOM)."""
-    filters, _ = parse_filters(status, risk, provider, category, q, since, until)
+    filters, _ = parse_filters(status, risk, provider, category, q, since, until, person)
+    _require_investigation_for_person(filters, request)
     rows, total = search_incidents(filters, CSV_MAX_ROWS, 0, False)
     out = io.StringIO()
     writer = csv.writer(out)
@@ -110,6 +114,19 @@ def admin_incidents_csv(request: Request, status: str | None = None, risk: str |
 
 
 PERSON_CONTEXT = ("same_source_24h", "same_source_open")
+
+
+def _require_investigation_for_person(filters: dict, request: Request) -> None:
+    """One person's incidents (the `person` filter) only under an authorised investigation of that person
+    (ν. 4624/2019 art. 27); each such search is an audit event. 403 otherwise."""
+    if not filters.get("person"):
+        return
+    investigation = compliance_store.investigation_for_person(filters["person"])
+    if investigation is None:
+        raise HTTPException(status_code=403, detail="Η αναζήτηση περιστατικών ενός προσώπου χρειάζεται εγκεκριμένη "
+                                                    "διερεύνηση γι' αυτό το πρόσωπο (Compliance Center, ν. 4624/2019).")
+    actor, _ = admin_actor(request)
+    security_log.event("investigation_context_viewed", actor=actor, investigation_id=investigation, scope="person_search")
 
 
 @router.get("/api/admin/incidents/{incident_id}", dependencies=[Depends(require_admin)])

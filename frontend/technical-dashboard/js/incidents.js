@@ -21,6 +21,7 @@ function filterParams() {
   add("status", $("statusFilter").value); add("risk", $("riskFilter").value);
   add("category", $("categoryFilter").value); add("provider", $("providerFilter").value);
   add("q", $("searchInput").value.trim());
+  add("person", $("personInput").value.trim());   // needs an authorised investigation (server answers 403 otherwise)
   return p;
 }
 async function fetchPage(offset, limit) {
@@ -33,6 +34,7 @@ export function init() {
   $("refreshBtn").onclick = load;
   $("moreBtn").onclick = loadMore;
   $("searchInput").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(resetAndLoad, 300); });
+  $("personInput").addEventListener("change", resetAndLoad);
   ["statusFilter", "riskFilter", "categoryFilter", "providerFilter"].forEach(id => $(id).onchange = resetAndLoad);
   document.querySelectorAll(".kpi").forEach(k => k.onclick = () => { $("statusFilter").value = k.dataset.status; resetAndLoad(); });
   setHtml($("categoryFilter"), html`<option value="">${t("admin.incidents.all_categories")}</option>${

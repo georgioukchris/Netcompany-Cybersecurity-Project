@@ -17,7 +17,8 @@ from psycopg.types.json import Jsonb
 
 from observability import ledger
 from compliance import evidence as ev
-from compliance.model import COMPLIANCE_ADMIN, ROLES
+from compliance import records, registry
+from compliance.model import COMPLIANCE_ADMIN, ROLES, SENSITIVE
 from core.database import get_connection, one
 
 
@@ -262,24 +263,43 @@ RECORD_COLUMNS = "id, register, data, state, version, created_by, created_at, up
 INVESTIGATION_STATES = ("authorized", "in_progress")
 
 
-def authorised_investigation(incident_id: int, today: date | None = None) -> int | None:
-    """The authorised investigation (gr_investigations, ν. 4624/2019) of the installation's organisation (the
-    `default` tenant) that names this incident and whose period covers today, or None. Approval is four-eyes in
-    the register's workflow; this only reads its outcome. incident_ids is a free list ("12, 15 #19")."""
+def _current_investigations(today: date | None) -> list[tuple[int, int, dict[str, Any]]]:
+    """(record id, tenant id, data) of the default organisation's authorised investigations (gr_investigations,
+    approved four-eyes in the register's workflow) whose period covers today."""
     today = today or datetime.now(UTC).date()
     with get_connection() as conn:
         rows = conn.execute(
-            """SELECT r.id, r.data FROM compliance_records r JOIN compliance_tenants t ON t.id = r.tenant_id
+            """SELECT r.id, r.tenant_id, r.data FROM compliance_records r JOIN compliance_tenants t ON t.id = r.tenant_id
                WHERE t.slug = 'default' AND r.register = 'gr_investigations' AND r.state = ANY(%s)
                ORDER BY r.id DESC LIMIT 200""", (list(INVESTIGATION_STATES),)).fetchall()
+    current = []
     for row in rows:
         data = row["data"] or {}
         try:
             start, end = date.fromisoformat(data.get("period_from", "")), date.fromisoformat(data.get("period_to", ""))
         except ValueError:
             continue
-        if start <= today <= end and str(incident_id) in re.findall(r"\d+", str(data.get("incident_ids") or "")):
-            return row["id"]
+        if start <= today <= end:
+            current.append((row["id"], row["tenant_id"], data))
+    return current
+
+
+def authorised_investigation(incident_id: int, today: date | None = None) -> int | None:
+    """The current authorised investigation that names this incident (incident_ids is a free list
+    such as "12, 15 #19"), or None."""
+    return next((rid for rid, _, data in _current_investigations(today)
+                 if str(incident_id) in re.findall(r"\d+", str(data.get("incident_ids") or ""))), None)
+
+
+def investigation_for_person(person: str, today: date | None = None) -> int | None:
+    """The current authorised investigation whose subject is this person (the source identifier shown in
+    the incident queue, e.g. "team:Finance" or an e-mail), or None. subject_ref is stored encrypted."""
+    wanted = person.strip().casefold()
+    spec = registry.load().registers["gr_investigations"]
+    for rid, tenant_id, data in _current_investigations(today):
+        subject = records.unseal(spec, tenant_id, data, frozenset({SENSITIVE})).get("subject_ref") or ""
+        if wanted and str(subject).strip().casefold() == wanted:
+            return rid
     return None
 
 

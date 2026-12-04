@@ -37,7 +37,7 @@ def test_incident_queue_contract(monkeypatch):
              "mttr_seconds": None, "latest_id": 1, "providers": ["chatgpt"]}
     monkeypatch.setattr(routes_admin, "search_incidents", lambda f, limit, offset, triage: ([row], 1))
     monkeypatch.setattr(routes_admin, "incident_stats", lambda: stats)
-    real, mock = routes_admin.admin_incidents(status="ACTIVE"), fake("/api/admin/incidents?status=ACTIVE")
+    real, mock = routes_admin.admin_incidents(req(method="GET"), status="ACTIVE"), fake("/api/admin/incidents?status=ACTIVE")
     assert keys(real) == keys(mock)
     assert keys(real["stats"]) == keys(mock["stats"])
     assert keys(real["incidents"][0]) <= keys(mock["incidents"][0]) | {"resolution_category", "resolution_note"}

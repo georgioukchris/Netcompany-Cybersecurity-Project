@@ -77,7 +77,9 @@ specific employee needs an authorisation recorded by one person and approved by 
 *authorise investigation* permission. The incident view enforces it: a person's other incidents (the
 "same source" context of a case) are shown only while an authorised investigation of the `default`
 organisation names that incident and its period covers today, and each such view is an audit event
-(`investigation_context_viewed`).
+(`investigation_context_viewed`). The same holds for searching the queue for one person (`person` filter):
+refused (403) unless a current authorised investigation has that person as its subject; free-text search never
+matches people.
 
 ### Multi-tenancy and roles
 

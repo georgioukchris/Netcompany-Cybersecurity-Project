@@ -189,3 +189,22 @@ def test_only_an_authorised_current_investigation_unlocks_a_persons_history(real
     assert store.move_record(default["id"], rid, "authorized", "in_progress", admin)
     assert store.move_record(default["id"], rid, "in_progress", "closed", admin)
     assert store.authorised_investigation(9001) is None
+
+
+def test_person_search_matches_the_encrypted_subject_of_a_current_investigation(real_database):
+    """The subject is stored encrypted; the lookup decrypts it on the server, case-insensitively.
+    Expected: match only while authorized and in period; another subject never matches"""
+    from datetime import date, timedelta
+    admin = _user("admin")
+    with database.get_connection() as conn:
+        default = conn.execute("SELECT id FROM compliance_tenants WHERE slug = 'default'").fetchone()
+    today = date.today()  # noqa: DTZ011 - same calendar day as the server code under test
+    subject = unique_email("subject")
+    data = {"title": "Διερεύνηση προσώπου", "incident_ids": "", "subject_ref": subject, "scope": "DLP",
+            "period_from": today.isoformat(), "period_to": (today + timedelta(days=3)).isoformat()}
+    rid = store.create_record(default["id"], "gr_investigations", data, "requested", None, admin)
+    assert store.investigation_for_person(subject) is None
+    assert store.move_record(default["id"], rid, "requested", "authorized", admin)
+    assert store.investigation_for_person(subject.upper()) == rid
+    assert store.investigation_for_person("someone.else@corp.gr") is None
+    assert store.investigation_for_person(subject, today=today + timedelta(days=10)) is None

@@ -334,7 +334,7 @@
  "admin.investigations.9": "Υπό διερεύνηση",
  "admin.investigations.10": "RESOLVED",
  "admin.kpiMttr.1": "Μέσος χρόνος επίλυσης —",
- "admin.searchInput.1.placeholder": "Αναζήτηση ID, provider, ομάδας, analyst…",
+ "admin.searchInput.1.placeholder": "Αναζήτηση αριθμού, provider, analyst…",
  "admin.statusFilter.1": "Ενεργά (Open / Ack / Investigating)",
  "admin.statusFilter.2": "Όλες οι καταστάσεις",
  "admin.statusFilter.3": "OPEN",
@@ -998,5 +998,7 @@
  "compliance.verification.rejected": "Απορρίφθηκε",
  "common.nav_compliance": "Συμμόρφωση",
  "admin.case.person_locked": "Το ιστορικό του προσώπου (άλλα περιστατικά του) εμφανίζεται μόνο με εγκεκριμένη διερεύνηση που αναφέρει αυτό το περιστατικό (ν. 4624/2019, Compliance Center → Εξουσιοδοτημένες διερευνήσεις).",
- "admin.case.person_unlocked": "Ιστορικό προσώπου υπό εξουσιοδοτημένη διερεύνηση #{id} (η προβολή καταγράφεται)."
+ "admin.case.person_unlocked": "Ιστορικό προσώπου υπό εξουσιοδοτημένη διερεύνηση #{id} (η προβολή καταγράφεται).",
+ "admin.incidents.person_placeholder": "Πρόσωπο (με εγκεκριμένη διερεύνηση)",
+ "admin.incidents.person_title": "Τα περιστατικά ενός προσώπου εμφανίζονται μόνο αν υπάρχει εγκεκριμένη διερεύνηση γι' αυτό (Compliance Center, ν. 4624/2019). Η αναζήτηση καταγράφεται."
 }
