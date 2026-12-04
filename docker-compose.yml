@@ -47,7 +47,7 @@ services:
 
   db:
     # Pinned by digest (multi-arch index); Dependabot proposes updates as pull requests.
-    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
     depends_on:
       bootstrap:
@@ -84,7 +84,7 @@ services:
   # One-shot: versioned migrations (migrate.sh) and the API's least-privilege role (app_role.sql), as the database
   # owner. Runs on every `docker compose up` (both scripts are idempotent); the backend starts after it.
   migrate:
-    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: "no"
     depends_on:
       db:
