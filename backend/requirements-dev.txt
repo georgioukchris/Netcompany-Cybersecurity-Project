@@ -1,5 +1,5 @@
 # Test and lint tools only; the application itself: pip install --require-hashes -r requirements.txt
-pytest>=8.0
+pytest>=9.2.0
 python-docx==1.2.0      # test fixtures only
 openpyxl==3.1.5         # test fixtures only
 pip-audit
